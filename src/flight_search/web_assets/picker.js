@@ -6,7 +6,7 @@ function clearButton(label, className) {
   return button;
 }
 
-export function setupPicker(id,name,groups,defaults,placeholder) {
+export function setupPicker(id, name, groups, defaults, placeholder) {
   const picker = document.querySelector(id);
   const summary = picker.querySelector('summary');
   const input = picker.querySelector('[type=search]');
@@ -22,14 +22,16 @@ export function setupPicker(id,name,groups,defaults,placeholder) {
   const checkboxes = new Map();
   const optionGroups = [];
   const pageSize = 5;
-  const choices = new Map(groups.flatMap(([,items]) => items.map(item => [item[0],item[2]])));
-  for (const [heading,items] of groups) {
+  const choices = new Map(
+    groups.flatMap(([, items]) => items.map((item) => [item[0], item[2]])),
+  );
+  for (const [heading, items] of groups) {
     const group = document.createElement('fieldset');
     const legend = document.createElement('legend');
     legend.textContent = heading;
     group.append(legend);
     const fields = new Map();
-    for (const [value,caption,,shortCode] of items) {
+    for (const [value, caption, , shortCode] of items) {
       const row = document.createElement('label');
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
@@ -37,21 +39,21 @@ export function setupPicker(id,name,groups,defaults,placeholder) {
       checkbox.value = value;
       checkbox.checked = selected.has(value);
       checkboxes.set(value, checkbox);
-      row.append(checkbox,shortCode ? caption + ' · ' + shortCode : caption);
-      checkbox.addEventListener('change',() => {
+      row.append(checkbox, shortCode ? caption + ' · ' + shortCode : caption);
+      checkbox.addEventListener('change', () => {
         if (checkbox.checked) selected.add(value);
         else selected.delete(value);
         updateSummary();
       });
-      fields.set(row,caption + ' ' + (shortCode || ''));
+      fields.set(row, caption + ' ' + (shortCode || ''));
       group.append(row);
     }
     const more = document.createElement('button');
     more.className = 'picker-more outline';
     more.type = 'button';
     more.textContent = 'Mehr anzeigen';
-    const optionGroup = {group,fields,more,limit:pageSize};
-    more.addEventListener('click',() => {
+    const optionGroup = { group, fields, more, limit: pageSize };
+    more.addEventListener('click', () => {
       const firstHidden = matchingRows(optionGroup)[optionGroup.limit];
       optionGroup.limit += pageSize;
       filterOptions();
@@ -75,7 +77,7 @@ export function setupPicker(id,name,groups,defaults,placeholder) {
       const label = choices.get(value) ?? value;
       chip.textContent = label;
       const remove = clearButton(`${label} entfernen`, 'chip-remove');
-      remove.addEventListener('click', event => {
+      remove.addEventListener('click', (event) => {
         event.preventDefault();
         const restoreFocus = document.activeElement === remove;
         const checkbox = checkboxes.get(value);
@@ -91,23 +93,29 @@ export function setupPicker(id,name,groups,defaults,placeholder) {
       summary.append(chip);
     }
   }
-  const normalized = value => value.toLocaleLowerCase('de').normalize('NFD').replace(/\p{Diacritic}/gu,'');
-  function matchingRows({fields}) {
+  const normalized = (value) =>
+    value
+      .toLocaleLowerCase('de')
+      .normalize('NFD')
+      .replace(/\p{Diacritic}/gu, '');
+  function matchingRows({ fields }) {
     const query = normalized(input.value.trim());
-    return [...fields].filter(([,keywords]) => normalized(keywords).includes(query)).map(([row]) => row);
+    return [...fields]
+      .filter(([, keywords]) => normalized(keywords).includes(query))
+      .map(([row]) => row);
   }
   function filterOptions() {
     for (const optionGroup of optionGroups) {
-      const {group,fields,more,limit} = optionGroup;
+      const { group, fields, more, limit } = optionGroup;
       const matches = matchingRows(optionGroup);
-      const shown = new Set(matches.slice(0,limit));
+      const shown = new Set(matches.slice(0, limit));
       for (const row of fields.keys()) row.hidden = !shown.has(row);
       group.hidden = !matches.length;
       more.hidden = matches.length <= limit;
     }
-    empty.hidden = optionGroups.some(({group}) => !group.hidden);
+    empty.hidden = optionGroups.some(({ group }) => !group.hidden);
   }
-  input.addEventListener('input',() => {
+  input.addEventListener('input', () => {
     clearSearch.hidden = !input.value;
     for (const optionGroup of optionGroups) optionGroup.limit = pageSize;
     filterOptions();
@@ -117,20 +125,21 @@ export function setupPicker(id,name,groups,defaults,placeholder) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.focus();
   });
-  summary.addEventListener('click', event => {
+  summary.addEventListener('click', (event) => {
     // A second click in a double click would undo the disclosure toggle.
     if (event.detail > 1) event.preventDefault();
   });
   picker.addEventListener('toggle', () => {
     const active = document.activeElement;
-    if (picker.open && (active === summary || !picker.contains(active))) input.focus();
+    if (picker.open && (active === summary || !picker.contains(active)))
+      input.focus();
   });
-  picker.addEventListener('keydown',event => {
+  picker.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || !picker.open) return;
     picker.open = false;
     summary.focus();
   });
-  document.addEventListener('click', event => {
+  document.addEventListener('click', (event) => {
     if (!event.composedPath().includes(picker)) picker.open = false;
   });
   updateSummary();
