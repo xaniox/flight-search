@@ -1,0 +1,15 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Format and lint checks for the browser modules; the browser app itself needs no build.",
+  "scripts": {
+    "format": "prettier --write src/flight_search/web_assets",
+    "check": "prettier --check src/flight_search/web_assets && eslint src/flight_search/web_assets"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.15.0",
+    "globals": "17.14.0",
+    "prettier": "3.10.1"
+  }
+}
