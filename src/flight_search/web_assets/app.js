@@ -1,5 +1,6 @@
+import { json, pollSearch, startSearch } from './api.js';
 import { setupPicker } from './picker.js';
-import { element, showResults } from './results.js';
+import { clearRun, showRun, store } from './store.js';
 
 const form = document.querySelector('#search');
 const submit = form.querySelector('[type=submit]');
@@ -7,7 +8,6 @@ const statusBox = document.querySelector('#status');
 const statusTitle = document.querySelector('#status-title');
 const statusNote = document.querySelector('#status-note');
 const progress = document.querySelector('#progress');
-const results = document.querySelector('#results');
 const dayNames = [
   ['mon', 'Mo'],
   ['tue', 'Di'],
@@ -60,14 +60,10 @@ function pickerSelection(saved, name, groups, defaults) {
   return saved.getAll(name).filter((value) => choices.has(value));
 }
 
-async function json(url, options) {
-  const response = await fetch(url, { cache: 'no-store', ...options });
-  const data = await response.json();
-  if (!response.ok)
-    throw new Error(
-      data.error || 'Die lokale Suche konnte nicht geladen werden.',
-    );
-  return data;
+function element(tag, text) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  return node;
 }
 
 function setStatus(title, note = '', completed = null, error = false) {
@@ -252,7 +248,7 @@ async function initialize() {
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   submit.disabled = true;
-  results.hidden = true;
+  clearRun(store);
   setStatus('Suche wird vorbereitet', '', {});
   try {
     const values = new FormData(form);
@@ -278,28 +274,14 @@ form.addEventListener('submit', async (event) => {
         .map((value) => value.slice(8));
     }
     for (const name of timeFields) fields[name] = values.get(name) || null;
-    const { id } = await json('/api/searches', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(fields),
-    });
-    const url = `/api/searches/${encodeURIComponent(id)}`;
-    let state = await json(url);
-    while (state.status === 'running') {
-      const phase =
-        {
-          'Discovering flights': 'Flüge werden gesucht',
-          'Pricing destinations': 'Ziele werden geprüft',
-          'Confirming options': 'Flugoptionen werden bestätigt',
-          'Confirming candidates': 'Flugoptionen werden bestätigt',
-          Preparing: 'Suche wird vorbereitet',
-        }[state.phase] || state.phase;
-      const note = state.total > 0 ? `${state.done} / ${state.total}` : '';
-      setStatus(phase, note, state);
-      await new Promise((resolve) => setTimeout(resolve, 350));
-      state = await json(url);
-    }
-    if (state.status === 'error') throw new Error(state.error);
+    const url = await startSearch(fields);
+    const state = await pollSearch(url, (running) =>
+      setStatus(
+        running.phase,
+        running.total > 0 ? `${running.done} / ${running.total}` : '',
+        running,
+      ),
+    );
     const pairs = state.result.pairs;
     const warnings = state.warnings.join(' ');
     const pendingCities = Object.keys(state.result.pending || {}).length;
@@ -316,8 +298,7 @@ form.addEventListener('submit', async (event) => {
     }
     if (warnings) setStatus('Suche abgeschlossen', warnings);
     else statusBox.hidden = true;
-    showResults(state.result, url);
-    results.hidden = false;
+    showRun(store, url, state.result);
   } catch (error) {
     setStatus('Suche fehlgeschlagen', error.message, null, true);
   } finally {
