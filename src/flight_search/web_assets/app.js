@@ -9,12 +9,25 @@ const statusNote = document.querySelector('#status-note');
 const progress = document.querySelector('#progress');
 const results = document.querySelector('#results');
 const dayNames = [
-  ['mon', 'Mo'], ['tue', 'Di'], ['wed', 'Mi'], ['thu', 'Do'],
-  ['fri', 'Fr'], ['sat', 'Sa'], ['sun', 'So'],
+  ['mon', 'Mo'],
+  ['tue', 'Di'],
+  ['wed', 'Mi'],
+  ['thu', 'Do'],
+  ['fri', 'Fr'],
+  ['sat', 'Sa'],
+  ['sun', 'So'],
 ];
-const timeFields = ['depart_after', 'depart_before', 'return_depart_after', 'return_arrive_before'];
+const timeFields = [
+  'depart_after',
+  'depart_before',
+  'return_depart_after',
+  'return_arrive_before',
+];
 const searchInputKey = 'flight-search:weekend-search-input';
-const regions = new Map([['europe', 'Europa und angrenzende Länder'], ['weekend', 'Wochenendumkreis']]);
+const regions = new Map([
+  ['europe', 'Europa und angrenzende Länder'],
+  ['weekend', 'Wochenendumkreis'],
+]);
 const countryNames = new Intl.DisplayNames(['de'], { type: 'region' });
 let destinationChanged = false;
 
@@ -30,7 +43,10 @@ function readSearchInput() {
 function saveSearchInput(event) {
   if (!event.target.name) return;
   try {
-    localStorage.setItem(searchInputKey, JSON.stringify([...new FormData(form)]));
+    localStorage.setItem(
+      searchInputKey,
+      JSON.stringify([...new FormData(form)]),
+    );
   } catch {
     // The form remains usable when storage is blocked or full.
   }
@@ -38,14 +54,19 @@ function saveSearchInput(event) {
 
 function pickerSelection(saved, name, groups, defaults) {
   if (!saved) return defaults;
-  const choices = new Set(groups.flatMap(([, items]) => items.map(([value]) => value)));
-  return saved.getAll(name).filter(value => choices.has(value));
+  const choices = new Set(
+    groups.flatMap(([, items]) => items.map(([value]) => value)),
+  );
+  return saved.getAll(name).filter((value) => choices.has(value));
 }
 
 async function json(url, options) {
   const response = await fetch(url, { cache: 'no-store', ...options });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Die lokale Suche konnte nicht geladen werden.');
+  if (!response.ok)
+    throw new Error(
+      data.error || 'Die lokale Suche konnte nicht geladen werden.',
+    );
   return data;
 }
 
@@ -71,7 +92,9 @@ function setupDays(id, name, defaults) {
     checkbox.type = 'checkbox';
     checkbox.name = name;
     checkbox.value = value;
-    checkbox.checked = defaults.some(day => day.toLowerCase().slice(0, 3) === value);
+    checkbox.checked = defaults.some(
+      (day) => day.toLowerCase().slice(0, 3) === value,
+    );
     row.append(checkbox, element('span', label));
     container.append(row);
   }
@@ -80,7 +103,10 @@ function setupDays(id, name, defaults) {
 function setupTimeField(input) {
   const field = input.closest('.time-field');
   const sync = () => {
-    const empty = !input.value && !input.validity.badInput && document.activeElement !== input;
+    const empty =
+      !input.value &&
+      !input.validity.badInput &&
+      document.activeElement !== input;
     field.classList.toggle('empty', empty);
   };
   field.querySelector('.clear').addEventListener('click', () => {
@@ -92,7 +118,8 @@ function setupTimeField(input) {
     input.blur();
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  for (const type of ['input', 'change', 'focus', 'blur']) input.addEventListener(type, sync);
+  for (const type of ['input', 'change', 'focus', 'blur'])
+    input.addEventListener(type, sync);
   sync();
 }
 
@@ -107,17 +134,39 @@ async function initialize() {
   const { defaults } = data;
   const saved = readSearchInput();
   const preset = defaults.configured_destination;
-  const labelForRegion = code => code === preset?.id ? preset.label : (regions.get(code) || code);
+  const labelForRegion = (code) =>
+    code === preset?.id ? preset.label : regions.get(code) || code;
   const targetGroups = [
-    ['Regionen', data.regions.map(code => [`region:${code}`, labelForRegion(code), labelForRegion(code)])],
-    ['Länder', data.countries.map(code => [`country:${code}`, countryNames.of(code), countryNames.of(code), code])],
+    [
+      'Regionen',
+      data.regions.map((code) => [
+        `region:${code}`,
+        labelForRegion(code),
+        labelForRegion(code),
+      ]),
+    ],
+    [
+      'Länder',
+      data.countries.map((code) => [
+        `country:${code}`,
+        countryNames.of(code),
+        countryNames.of(code),
+        code,
+      ]),
+    ],
   ];
   const airports = data.airports.map(({ code, name, city }) => [
-    code, `${code} · ${name}${city && city !== name ? ' · ' + city : ''}`, code,
+    code,
+    `${code} · ${name}${city && city !== name ? ' · ' + city : ''}`,
+    code,
   ]);
-  const airlines = data.airlines.map(({ code, name }) => [code, `${code} · ${name}`, code]);
-  const airportCodes = new Set(data.airports.map(airport => airport.code));
-  const airlineCodes = new Set(data.airlines.map(airline => airline.code));
+  const airlines = data.airlines.map(({ code, name }) => [
+    code,
+    `${code} · ${name}`,
+    code,
+  ]);
+  const airportCodes = new Set(data.airports.map((airport) => airport.code));
+  const airlineCodes = new Set(data.airlines.map((airline) => airline.code));
   for (const code of defaults.home) {
     if (!airportCodes.has(code)) airports.unshift([code, code, code]);
   }
@@ -127,22 +176,53 @@ async function initialize() {
   const homeGroups = [['Flughäfen', airports]];
   const airlineGroups = [['Airlines', airlines]];
   const defaultTargets = [
-    ...defaults.regions.map(code => `region:${code}`),
-    ...defaults.countries.map(code => `country:${code}`),
+    ...defaults.regions.map((code) => `region:${code}`),
+    ...defaults.countries.map((code) => `country:${code}`),
   ];
   const home = pickerSelection(saved, 'home', homeGroups, defaults.home);
-  const targets = pickerSelection(saved, 'destination', targetGroups, defaultTargets);
-  const selectedAirlines = pickerSelection(saved, 'airline_codes', airlineGroups, defaults.airline_codes);
+  const targets = pickerSelection(
+    saved,
+    'destination',
+    targetGroups,
+    defaultTargets,
+  );
+  const selectedAirlines = pickerSelection(
+    saved,
+    'airline_codes',
+    airlineGroups,
+    defaults.airline_codes,
+  );
   setupPicker('#home-picker', 'home', homeGroups, home, 'Abflughäfen wählen');
-  setupPicker('#destination-picker', 'destination', targetGroups, targets, 'Region oder Land wählen');
-  setupPicker('#airline-picker', 'airline_codes', airlineGroups, selectedAirlines, 'Alle Airlines');
-  destinationChanged = targets.length !== defaultTargets.length ||
-    targets.some(value => !defaultTargets.includes(value));
-  document.querySelector('#destination-picker').addEventListener('change', event => {
-    if (event.target.name === 'destination') destinationChanged = true;
-  });
+  setupPicker(
+    '#destination-picker',
+    'destination',
+    targetGroups,
+    targets,
+    'Region oder Land wählen',
+  );
+  setupPicker(
+    '#airline-picker',
+    'airline_codes',
+    airlineGroups,
+    selectedAirlines,
+    'Alle Airlines',
+  );
+  destinationChanged =
+    targets.length !== defaultTargets.length ||
+    targets.some((value) => !defaultTargets.includes(value));
+  document
+    .querySelector('#destination-picker')
+    .addEventListener('change', (event) => {
+      if (event.target.name === 'destination') destinationChanged = true;
+    });
 
-  for (const name of ['start', 'end', 'min_nights', 'max_nights', 'max_requests']) {
+  for (const name of [
+    'start',
+    'end',
+    'min_nights',
+    'max_nights',
+    'max_requests',
+  ]) {
     form.elements.namedItem(name).value = saved?.get(name) ?? defaults[name];
   }
   form.elements.namedItem('start').min = defaults.start;
@@ -152,14 +232,24 @@ async function initialize() {
     input.value = saved?.get(name) ?? timeValue(defaults[name]);
     setupTimeField(input);
   }
-  form.elements.namedItem('allow_codeshare').checked = saved ? saved.has('allow_codeshare') : defaults.allow_codeshare;
-  setupDays('#departure-days', 'depart_days', saved?.getAll('depart_days') ?? defaults.depart_days);
-  setupDays('#return-days', 'return_days', saved?.getAll('return_days') ?? defaults.return_days);
+  form.elements.namedItem('allow_codeshare').checked = saved
+    ? saved.has('allow_codeshare')
+    : defaults.allow_codeshare;
+  setupDays(
+    '#departure-days',
+    'depart_days',
+    saved?.getAll('depart_days') ?? defaults.depart_days,
+  );
+  setupDays(
+    '#return-days',
+    'return_days',
+    saved?.getAll('return_days') ?? defaults.return_days,
+  );
   form.addEventListener('input', saveSearchInput);
   submit.disabled = false;
 }
 
-form.addEventListener('submit', async event => {
+form.addEventListener('submit', async (event) => {
   event.preventDefault();
   submit.disabled = true;
   results.hidden = true;
@@ -180,8 +270,12 @@ form.addEventListener('submit', async event => {
     };
     if (destinationChanged) {
       const targets = values.getAll('destination');
-      fields.regions = targets.filter(value => value.startsWith('region:')).map(value => value.slice(7));
-      fields.countries = targets.filter(value => value.startsWith('country:')).map(value => value.slice(8));
+      fields.regions = targets
+        .filter((value) => value.startsWith('region:'))
+        .map((value) => value.slice(7));
+      fields.countries = targets
+        .filter((value) => value.startsWith('country:'))
+        .map((value) => value.slice(8));
     }
     for (const name of timeFields) fields[name] = values.get(name) || null;
     const { id } = await json('/api/searches', {
@@ -192,24 +286,32 @@ form.addEventListener('submit', async event => {
     const url = `/api/searches/${encodeURIComponent(id)}`;
     let state = await json(url);
     while (state.status === 'running') {
-      const phase = {
-        'Discovering flights': 'Flüge werden gesucht',
-        'Pricing destinations': 'Ziele werden geprüft',
-        'Confirming options': 'Flugoptionen werden bestätigt',
-        'Confirming candidates': 'Flugoptionen werden bestätigt',
-        Preparing: 'Suche wird vorbereitet',
-      }[state.phase] || state.phase;
+      const phase =
+        {
+          'Discovering flights': 'Flüge werden gesucht',
+          'Pricing destinations': 'Ziele werden geprüft',
+          'Confirming options': 'Flugoptionen werden bestätigt',
+          'Confirming candidates': 'Flugoptionen werden bestätigt',
+          Preparing: 'Suche wird vorbereitet',
+        }[state.phase] || state.phase;
       const note = state.total > 0 ? `${state.done} / ${state.total}` : '';
       setStatus(phase, note, state);
-      await new Promise(resolve => setTimeout(resolve, 350));
+      await new Promise((resolve) => setTimeout(resolve, 350));
       state = await json(url);
     }
     if (state.status === 'error') throw new Error(state.error);
     const pairs = state.result.pairs;
     const warnings = state.warnings.join(' ');
     const pendingCities = Object.keys(state.result.pending || {}).length;
-    if (!pairs.length && !state.result.outbound_choices.outbound_groups.length && !pendingCities) {
-      setStatus('Keine bestätigten Paare gefunden', warnings || 'Passe die Suchfilter oder den Zeitraum an.');
+    if (
+      !pairs.length &&
+      !state.result.outbound_choices.outbound_groups.length &&
+      !pendingCities
+    ) {
+      setStatus(
+        'Keine bestätigten Paare gefunden',
+        warnings || 'Passe die Suchfilter oder den Zeitraum an.',
+      );
       return;
     }
     if (warnings) setStatus('Suche abgeschlossen', warnings);
@@ -223,4 +325,6 @@ form.addEventListener('submit', async event => {
   }
 });
 
-initialize().catch(error => setStatus('Kataloge konnten nicht geladen werden', error.message, null, true));
+initialize().catch((error) =>
+  setStatus('Kataloge konnten nicht geladen werden', error.message, null, true),
+);
