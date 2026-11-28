@@ -46,6 +46,7 @@ class _SearchRun:
         self.cache = cache
         self.result: SearchResult | None = None
         self._outbound: OutboundProjection | None = None
+        self._revision = 0
         self._state = {"status": "running", "phase": "Preparing", "done": 0, "total": 0}
 
     def start(self, description: str, total: int) -> Callable[[int], None]:
@@ -74,6 +75,8 @@ class _SearchRun:
         **state,
     ) -> None:
         with self._lock:
+            if "result" in state:
+                state["result"]["revision"] = self._next_revision()
             self._state = state
             self._outbound = outbound
             self.result = result_source
@@ -82,9 +85,14 @@ class _SearchRun:
         self, result: SearchResult, payload: dict, outbound: OutboundProjection
     ) -> None:
         with self._lock:
+            payload["revision"] = self._next_revision()
             self._state = {**self._state, "result": payload}
             self._outbound = outbound
             self.result = result
+
+    def _next_revision(self) -> int:
+        self._revision += 1
+        return self._revision
 
     def booking_url(self, outbound_id: str, return_id: str) -> str | None:
         with self._lock:

@@ -265,6 +265,7 @@ def test_more_endpoint_confirms_the_next_candidates_of_one_city(finished):
         "per_city",
         "pending",
         "currency",
+        "revision",
     }
     assert after["per_city"] == 1
     lisbon_after = [p for p in after["pairs"] if p["city_key"] == LISBON]
@@ -491,3 +492,42 @@ def test_more_endpoint_foreign_origin_text_is_about_loading(finished):
 
     assert response.status_code == 403
     assert "Searches must start" not in response.get_json()["error"]
+
+
+def test_more_endpoint_raises_the_revision_and_keeps_every_option_id(finished):
+    client, path, before = finished
+    assert isinstance(before["revision"], int)
+    old = before["outbound_choices"]["options"]
+    assert any(option["legs"][-1]["destination"] == "LIS" for option in old.values())
+
+    after = client.post(more_url(path)).get_json()
+    state = client.get(path).get_json()
+
+    assert after["revision"] > before["revision"]
+    assert state["result"]["revision"] == after["revision"]
+    new = after["outbound_choices"]["options"]
+    assert {option_id: new.get(option_id) for option_id in old} == old
+    assert len(new) > len(old)
+
+
+def test_option_ids_of_a_city_survive_confirming_more_of_it(searched):
+    from flight_search.search import confirm_more
+    from flight_search.web_results import outbound_choices
+
+    result, cache, budget = searched
+    before = outbound_choices(result)
+
+    more = confirm_more(result, LISBON, 1, cache=cache, budget=budget)
+    after = outbound_choices(more)
+
+    lisbon = [
+        option_id
+        for group in before["outbound_groups"]
+        if group["city_key"] == LISBON
+        for option_id in group["options"]
+    ]
+    assert lisbon
+    assert {key: after["options"].get(key) for key in before["options"]} == before[
+        "options"
+    ]
+    assert len(after["options"]) > len(before["options"])
