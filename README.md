@@ -333,10 +333,20 @@ uv run ruff format --check .
 uv run actionlint
 ```
 
-`uv run ruff format .` fixes a failing format check. CI runs the same
+The browser modules in `src/flight_search/web_assets/` need no build. The
+Prettier and ESLint checks pinned in `package.json` require a supported
+Node.js version (`^20.19.0 || ^22.13.0 || >=24`).
+
+```sh
+npm ci           # once
+npm run check
+```
+
+`npm run format` fixes a failing Prettier check, and
+`uv run ruff format .` fixes a failing Ruff format check. CI runs the same
 checks with Python 3.12, the oldest supported version, on every push to
 `main` and every pull request. GitHub hides the
-formatting commit in its blame view by itself; locally, skip it with:
+formatting commits in its blame view by itself; locally, skip them with:
 
 ```sh
 git blame --ignore-revs-file .git-blame-ignore-revs <file>
