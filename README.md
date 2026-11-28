@@ -357,7 +357,8 @@ checks, metro grouping, batching, candidate selection and open-jaw
 combination — all offline.
 
 A small Playwright suite drives the local browser page against simulated
-flights. It is not part of `uv run pytest`; run it with:
+flights. It is not part of `uv run pytest`, and CI runs it in a job of its
+own; run it locally with:
 
 ```sh
 uv run --group e2e playwright install --only-shell chromium  # once
