@@ -9,11 +9,45 @@
   --blue: #76def0;
   --green: #72dc91;
   --amber: #f1bd66;
+  --primary-text: #09232b;
+  --hover: #1b2a38;
+  --selected: #172b37;
+  --selected-border: #5d9aa8;
+  --selected-hover: #244150;
+  --brand-bg: #102630;
+  --brand-border: #3a6373;
+  --brand-highlight: #76def026;
+  --brand-glow: #72dc9170;
+  --popover-shadow: #0007;
+  --backdrop: #0009;
   font:
     15px/1.5 system-ui,
     sans-serif;
   background: var(--bg);
   color: var(--text);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f0f5f7;
+  --surface: #fff;
+  --raised: #e5eef1;
+  --line: #7a8e9b;
+  --text: #172d39;
+  --muted: #435a6a;
+  --blue: #006775;
+  --green: #196137;
+  --amber: #815000;
+  --primary-text: #fff;
+  --hover: #e0edf0;
+  --selected: #d5eef0;
+  --selected-border: #44808a;
+  --selected-hover: #c1e0e4;
+  --brand-bg: #d7ebef;
+  --brand-border: #7ba9b4;
+  --brand-highlight: #fff8;
+  --brand-glow: #19613740;
+  --popover-shadow: #172d3933;
+  --backdrop: #172d3980;
 }
 * {
   box-sizing: border-box;
@@ -71,6 +105,36 @@ header .shell {
   font-weight: 700;
   letter-spacing: -0.035em;
 }
+.theme-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  min-height: 44px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--bg);
+  color: var(--muted);
+}
+.theme-switch svg {
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+[data-theme='dark'] .theme-switch .moon,
+[data-theme='light'] .theme-switch .sun {
+  border-color: var(--selected-border);
+  background: var(--selected);
+  color: var(--blue);
+}
 .brand-mark {
   display: block;
   position: relative;
@@ -78,10 +142,10 @@ header .shell {
   width: 34px;
   height: 34px;
   flex: none;
-  border: 1px solid #3a6373;
+  border: 1px solid var(--brand-border);
   border-radius: 9px;
-  background: #102630;
-  box-shadow: inset 0 1px #76def026;
+  background: var(--brand-bg);
+  box-shadow: inset 0 1px var(--brand-highlight);
 }
 .brand-mark::before {
   content: '';
@@ -99,7 +163,7 @@ header .shell {
   height: 5px;
   background: var(--green);
   border-radius: 50%;
-  box-shadow: 0 0 9px #72dc9170;
+  box-shadow: 0 0 9px var(--brand-glow);
 }
 .demo,
 .muted,
@@ -109,8 +173,8 @@ small {
 .demo {
   font-size: 0.82rem;
 }
-main {
-  padding-block: 34px 56px;
+main.shell {
+  padding-block: clamp(22px, 3vw, 36px) 56px;
 }
 h1,
 h2,
@@ -122,7 +186,7 @@ h1 {
   font-size: clamp(1.85rem, 4vw, 2.7rem);
   letter-spacing: -0.045em;
   line-height: 1.15;
-  margin-bottom: 22px;
+  margin-bottom: 16px;
 }
 h2 {
   font-size: 1.35rem;
@@ -205,7 +269,7 @@ select {
 }
 .primary {
   background: var(--blue);
-  color: #09232b;
+  color: var(--primary-text);
   border-color: transparent;
 }
 .primary:disabled {
@@ -216,7 +280,7 @@ select {
 .tab:hover,
 .option:hover,
 .trip summary:hover {
-  background: #1b2a38;
+  background: var(--hover);
 }
 .actions {
   justify-content: flex-start;
@@ -350,7 +414,7 @@ dialog {
   padding: 22px;
 }
 dialog::backdrop {
-  background: #0009;
+  background: var(--backdrop);
 }
 dialog p {
   margin: 8px 0 15px;
@@ -361,9 +425,6 @@ dialog p {
   }
 }
 @media (max-width: 540px) {
-  main {
-    padding-top: 24px;
-  }
   .fields,
   .advanced-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -421,8 +482,8 @@ dialog p {
 }
 .day-options input:checked + span {
   color: var(--blue);
-  background: #172b37;
-  border-color: #5d9aa8;
+  background: var(--selected);
+  border-color: var(--selected-border);
 }
 .day-options input:focus-visible + span {
   outline: 2px solid var(--blue);
@@ -470,7 +531,7 @@ dialog p {
 }
 .selected-chip {
   border-radius: 4px;
-  background: #172b37;
+  background: var(--selected);
   color: var(--blue);
   padding: 2px 5px;
   max-width: 100%;
@@ -486,7 +547,7 @@ dialog p {
   top: 100%;
   left: 0;
   width: max(100%, min(300px, 74vw));
-  box-shadow: 0 12px 30px #0007;
+  box-shadow: 0 12px 30px var(--popover-shadow);
 }
 .picker-options {
   overflow: auto;
@@ -517,7 +578,7 @@ dialog p {
   color: var(--text);
 }
 .picker-options label:hover {
-  background: #1b2a38;
+  background: var(--hover);
 }
 .picker-options input {
   width: auto;
@@ -588,7 +649,7 @@ dialog p {
   color: inherit;
 }
 .chip-remove:hover {
-  background: #244150;
+  background: var(--selected-hover);
 }
 @media (min-width: 821px) {
   .airline-field .picker-popover {
@@ -642,7 +703,7 @@ label.check input {
   padding: 10px;
 }
 .option[aria-pressed='true'] {
-  background: #172b37;
+  background: var(--selected);
   border-color: var(--blue);
 }
 .option .route {
@@ -724,7 +785,7 @@ label.check input {
   line-height: 1;
 }
 .time-field .clear:hover {
-  background: #1b2a38;
+  background: var(--hover);
   color: var(--text);
 }
 .time-field .any {
@@ -833,7 +894,7 @@ label.check input {
   font-size: 0.9rem;
 }
 .more-btn:hover {
-  background: #1b2a38;
+  background: var(--hover);
 }
 .more-btn:disabled {
   cursor: wait;

@@ -1,9 +1,18 @@
 <!doctype html>
-<html lang="de">
+<html lang="de" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Wochenendsuche · flight-search</title>
+    <script>
+      try {
+        if (localStorage.getItem('flight-search:theme') === 'light') {
+          document.documentElement.dataset.theme = 'light';
+        }
+      } catch {
+        // Dark is the default when storage is unavailable.
+      }
+    </script>
     <link rel="stylesheet" href="/assets/styles.css" />
     <script type="module" src="/assets/main.js"></script>
   </head>
@@ -13,6 +22,23 @@
         <div class="brand">
           <span class="brand-mark" aria-hidden="true"></span>flight-search
         </div>
+        <button
+          class="theme-switch"
+          type="button"
+          role="switch"
+          aria-label="Heller Modus"
+          aria-checked="false"
+        >
+          <svg class="moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 15A9 9 0 0 1 9 3a9 9 0 1 0 12 12Z" />
+          </svg>
+          <svg class="sun" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path
+              d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+            />
+          </svg>
+        </button>
       </div>
     </header>
     <main class="shell">
