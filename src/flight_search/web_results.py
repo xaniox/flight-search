@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from dataclasses import dataclass, field
 from functools import cache
-from uuid import uuid4
 
 from flight_search.airport_timezones import arrival_utc, departure_utc, stay_minutes
 from flight_search.combine import FlightOption, direction_dict
@@ -15,6 +16,23 @@ from flight_search.links import attach_links, itinerary_url, leg_url
 from flight_search.search import SearchResult, missing_fetches, next_candidates
 
 logger = logging.getLogger(__name__)
+
+
+def _content_id(*parts: object) -> str:
+    """A short id that stays the same as long as its content does."""
+    content = json.dumps(parts, default=str, separators=(",", ":"))
+    return hashlib.blake2b(content.encode(), digest_size=8).hexdigest()
+
+
+def _option_id(flight: FlightOption, *, outbound: bool) -> str:
+    """The id of a flight from its direction, times, flights and price."""
+    return _content_id(
+        "out" if outbound else "ret",
+        flight.departure,
+        flight.arrival,
+        flight.signature,
+        flight.price,
+    )
 
 
 def _compatible_instants(arrival: int | None, departure: int | None) -> bool:
@@ -40,6 +58,11 @@ def pair_results(result: SearchResult, settings: SearchSettings) -> dict:
         "pairs": [
             {
                 **pair.to_dict(),
+                "id": _content_id(
+                    _option_id(pair.out, outbound=True),
+                    _option_id(pair.ret, outbound=False),
+                    pair.total,
+                ),
                 "city_key": pair.city_key,
                 "stay_minutes": stay_minutes(pair.out, pair.ret),
             }
@@ -69,15 +92,17 @@ class OutboundProjection:
         flight_timestamp = arrival_utc if outbound else departure_utc
         ids = []
         for flight in flights:
-            option_id = uuid4().hex
-            ids.append(option_id)
-            self._flights[option_id] = flight
+            flight_id = _option_id(flight, outbound=outbound)
+            if flight_id in ids:
+                continue
+            ids.append(flight_id)
+            self._flights[flight_id] = flight
             url = None
             try:
                 url = leg_url(flight, self.settings)
             except Exception:
                 logger.debug("Could not create one-way booking link", exc_info=True)
-            self.options[option_id] = {
+            self.options[flight_id] = {
                 **direction_dict(flight),
                 "booking_url": url,
                 timestamp_field: flight_timestamp(flight),
@@ -86,8 +111,8 @@ class OutboundProjection:
 
     def add_outbound_group(self, group: dict) -> None:
         self.outbound_groups.append(group)
-        for option_id in group["options"]:
-            self._returns_by_outbound[option_id] = group["return_groups"]
+        for flight_id in group["options"]:
+            self._returns_by_outbound[flight_id] = group["return_groups"]
 
     def booking_url(self, outbound_id: str, return_id: str) -> str | None:
         for group_id in self._returns_by_outbound.get(outbound_id, ()):
@@ -131,7 +156,7 @@ def project_outbound_choices(result: SearchResult) -> OutboundProjection:
         if not outbound or not inbound:
             continue
         if return_key not in return_ids:
-            group_id = uuid4().hex
+            group_id = _content_id(*return_key)
             return_ids[return_key] = group_id
             projection.return_groups[group_id] = {
                 "date": ret.isoformat(),
