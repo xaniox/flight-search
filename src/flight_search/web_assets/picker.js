@@ -25,6 +25,11 @@ export function setupPicker(id, name, groups, defaults, placeholder) {
   const choices = new Map(
     groups.flatMap(([, items]) => items.map((item) => [item[0], item[2]])),
   );
+  const normalized = (value) =>
+    value
+      .toLocaleLowerCase('de')
+      .normalize('NFD')
+      .replace(/\p{Diacritic}/gu, '');
   for (const [heading, items] of groups) {
     const group = document.createElement('fieldset');
     const legend = document.createElement('legend');
@@ -45,14 +50,23 @@ export function setupPicker(id, name, groups, defaults, placeholder) {
         else selected.delete(value);
         updateSummary();
       });
-      fields.set(row, caption + ' ' + (shortCode || ''));
+      // The search keywords, normalised once (design note §5.2).
+      const keywords = normalized(caption + ' ' + (shortCode || ''));
+      fields.set(row, { keywords, words: keywords.split(/[^\p{L}\p{N}]+/u) });
       group.append(row);
     }
     const more = document.createElement('button');
     more.className = 'picker-more outline';
     more.type = 'button';
     more.textContent = 'Mehr anzeigen';
-    const optionGroup = { group, fields, more, limit: pageSize };
+    // `rows` is the order of the rows in the DOM.
+    const optionGroup = {
+      group,
+      fields,
+      more,
+      limit: pageSize,
+      rows: [...fields.keys()],
+    };
     more.addEventListener('click', () => {
       const firstHidden = matchingRows(optionGroup)[optionGroup.limit];
       optionGroup.limit += pageSize;
@@ -93,21 +107,37 @@ export function setupPicker(id, name, groups, defaults, placeholder) {
       summary.append(chip);
     }
   }
-  const normalized = (value) =>
-    value
-      .toLocaleLowerCase('de')
-      .normalize('NFD')
-      .replace(/\p{Diacritic}/gu, '');
+  // A whole word that equals the query (an airport code such as LCA) ranks
+  // first, then a caption that starts with it, then a word that starts with
+  // it, then any other substring; rows of equal rank keep their order.
+  function rank({ keywords, words }, query) {
+    if (!query) return 0;
+    if (words.includes(query)) return 0;
+    if (keywords.startsWith(query)) return 1;
+    if (words.some((word) => word.startsWith(query))) return 2;
+    return 3;
+  }
   function matchingRows({ fields }) {
     const query = normalized(input.value.trim());
     return [...fields]
-      .filter(([, keywords]) => normalized(keywords).includes(query))
+      .filter(([, { keywords }]) => keywords.includes(query))
+      .map(([row, field]) => [row, rank(field, query)])
+      .sort(([, a], [, b]) => a - b)
       .map(([row]) => row);
   }
   function filterOptions() {
     for (const optionGroup of optionGroups) {
       const { group, fields, more, limit } = optionGroup;
       const matches = matchingRows(optionGroup);
+      const matching = new Set(matches);
+      const inOrder = optionGroup.rows.filter((row) => matching.has(row));
+      if (inOrder.some((row, index) => row !== matches[index])) {
+        for (const row of matches) group.insertBefore(row, more);
+        optionGroup.rows = [
+          ...optionGroup.rows.filter((row) => !matching.has(row)),
+          ...matches,
+        ];
+      }
       const shown = new Set(matches.slice(0, limit));
       for (const row of fields.keys()) row.hidden = !shown.has(row);
       group.hidden = !matches.length;
