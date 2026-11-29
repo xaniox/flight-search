@@ -11,10 +11,21 @@ export async function json(
   options,
   fallback = 'Die lokale Suche konnte nicht geladen werden.',
 ) {
-  const response = await fetch(url, { cache: 'no-store', ...options });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || fallback);
-  return data;
+  let response;
+  try {
+    response = await fetch(url, { cache: 'no-store', ...options });
+  } catch (error) {
+    // A network error, for example a stopped server; an abort stays one.
+    if (error.name === 'AbortError') throw error;
+    throw new Error(fallback, { cause: error });
+  }
+  // A body need not be JSON, for example an HTML error page.
+  const data = await response.json().catch(() => null);
+  if (response.ok) {
+    if (data === null) throw new Error(fallback);
+    return data;
+  }
+  throw new Error(data?.error || fallback);
 }
 
 export async function startSearch(fields) {
