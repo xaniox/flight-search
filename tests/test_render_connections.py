@@ -1,4 +1,4 @@
-"""Compact weekend output for direct flights and connections."""
+"""Compact round-trip output for direct flights and connections."""
 
 from __future__ import annotations
 

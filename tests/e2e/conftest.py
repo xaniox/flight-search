@@ -1,4 +1,4 @@
-"""Browser tests of the local weekend search against simulated flights.
+"""Browser tests of the local round-trip search against simulated flights.
 
 Run them with ``uv run --group e2e pytest -m e2e`` after a one-time
 ``uv run --group e2e playwright install --only-shell chromium``. The default
@@ -26,8 +26,8 @@ from werkzeug.serving import make_server
 from flight_search import fli_api
 from flight_search.config import KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
+from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app
-from flight_search.weekend import WeekendQuery
 
 AIRPORTS = (
     airport("BCN", "ES", "EU", municipality="Barcelona", lat=41.30, lon=2.08),
@@ -45,10 +45,10 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.e2e)
 
 
-def _defaults(**changes) -> WeekendQuery:
+def _defaults(**changes) -> RoundtripQuery:
     start = date.today() + timedelta(days=14)
     start += timedelta(days=(4 - start.weekday()) % 7)
-    query = WeekendQuery(
+    query = RoundtripQuery(
         start=start.isoformat(),
         end=(start + timedelta(days=16)).isoformat(),
         depart_days=("fri",),
@@ -78,7 +78,7 @@ def delays() -> dict[str, list[float]]:
 def app_url(monkeypatch, request, delays):
     """A local server whose searches run the real core against fake flights.
 
-    Parametrise it indirectly with a dict to change WeekendQuery defaults, e.g.
+    Parametrise it indirectly with a dict to change RoundtripQuery defaults, e.g.
     ``@pytest.mark.parametrize("app_url", [{"per_city": 1}], indirect=True)``.
     """
 

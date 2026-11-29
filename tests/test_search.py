@@ -374,7 +374,7 @@ def test_run_search_with_max_candidates_below_one_confirms_nothing(
     assert result.itineraries() == []
 
 
-def test_weekend_max_candidates_0_prints_no_itineraries_confirmed_and_exits_1(
+def test_roundtrip_max_candidates_0_prints_no_itineraries_confirmed_and_exits_1(
     monkeypatch, tmp_path, capsys
 ):
     from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate

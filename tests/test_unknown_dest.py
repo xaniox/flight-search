@@ -32,10 +32,10 @@ def _select(*codes):
     return {a.iata for a in selected}, list(warnings)
 
 
-def _weekend_args(*extra):
+def _roundtrip_args(*extra):
     return cli._build_parser().parse_args(
         [
-            "weekend",
+            "roundtrip",
             "--start",
             "2026-12-04",
             "--end",
@@ -62,16 +62,16 @@ def test_several_unknown_codes_warn_once_each():
     assert "YYY" in warnings[1]
 
 
-def test_weekend_dest_unknown_selects_no_airport_and_warns():
-    destinations, warnings = cli._select_airports(_weekend_args("--dest", "ZZZ"))
+def test_roundtrip_dest_unknown_selects_no_airport_and_warns():
+    destinations, warnings = cli._select_airports(_roundtrip_args("--dest", "ZZZ"))
     assert destinations == ()
     assert any("ZZZ" in w for w in warnings)
 
 
-def test_weekend_dest_unknown_ends_with_exit_2_and_no_destination_message(capsys):
+def test_roundtrip_dest_unknown_ends_with_exit_2_and_no_destination_message(capsys):
     code = cli.main(
         [
-            "weekend",
+            "roundtrip",
             "--start",
             "2026-12-04",
             "--end",

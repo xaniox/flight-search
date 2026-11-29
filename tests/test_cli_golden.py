@@ -1,4 +1,4 @@
-"""Approved output of the weekend command (PRTWO-CRITERION-04).
+"""Approved output of the roundtrip command (PRTWO-CRITERION-04).
 
 The safety net of the search-core refactoring: ``cli.main`` runs offline
 against a fake ``fli_api.detail_results``, a fixed airport list, a frozen
@@ -51,7 +51,7 @@ AIRPORTS = (
 # well before, so the start date is never in the past.
 TODAY = date(2027, 1, 15)
 BASE_ARGS = (
-    "weekend",
+    "roundtrip",
     "--from",
     "FRA,STR",
     "--start",
@@ -119,7 +119,7 @@ def _check_golden(filename: str, out: str) -> None:
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_weekend_output_matches_golden(case, offline, capsys, monkeypatch):
+def test_roundtrip_output_matches_golden(case, offline, capsys, monkeypatch):
     if case in FAKES:
         monkeypatch.setattr(fli_api, "detail_results", FAKES[case])
     code = cli.main([*BASE_ARGS, "--cache-dir", str(offline), *CASES[case]])
@@ -264,15 +264,15 @@ def test_debug_logs_confirmation_roundtrip_and_upstream_to_stderr(
 def test_too_many_date_pairs_exit_2_without_expanding_them(
     offline, capsys, monkeypatch
 ):
-    from flight_search import weekend
+    from flight_search import roundtrip
 
     def unexpected_expansion(*args, **kwargs):
         pytest.fail("CLI expanded date pairs before the pair limit check")
 
-    monkeypatch.setattr(weekend, "expand_date_pairs", unexpected_expansion)
+    monkeypatch.setattr(roundtrip, "expand_date_pairs", unexpected_expansion)
     code = cli.main(
         [
-            "weekend",
+            "roundtrip",
             "--from",
             "FRA",
             "--start",
@@ -300,7 +300,7 @@ def test_too_many_date_pairs_exit_2_without_expanding_them(
     assert "date pairs" in (captured.out + captured.err).lower()
 
 
-def test_weekend_still_enforces_max_requests(offline, capsys, monkeypatch):
+def test_roundtrip_still_enforces_max_requests(offline, capsys, monkeypatch):
     fetch = Mock(side_effect=AssertionError("Over-budget CLI run must not fetch"))
     monkeypatch.setattr(fli_api, "detail_results", fetch)
 
@@ -309,3 +309,118 @@ def test_weekend_still_enforces_max_requests(offline, capsys, monkeypatch):
     assert code == 2
     assert "above --max-requests 1" in capsys.readouterr().err
     fetch.assert_not_called()
+
+
+# The documented name roundtrip and its alias weekend (LOG-DECISION-04).
+
+
+@pytest.mark.parametrize("case", sorted(CASES))
+def test_alias_output_matches_golden(case, offline, capsys, monkeypatch):
+    if case in FAKES:
+        monkeypatch.setattr(fli_api, "detail_results", FAKES[case])
+    _, *rest = BASE_ARGS
+    code = cli.main(["weekend", *rest, "--cache-dir", str(offline), *CASES[case]])
+    captured = capsys.readouterr()
+    assert code == EXPECTED_EXIT.get(case, 0)
+    assert captured.out == (GOLDEN_DIR / f"{case}.txt").read_text(encoding="utf-8")
+    assert captured.err == (GOLDEN_DIR / f"{case}.stderr.txt").read_text(
+        encoding="utf-8"
+    )
+
+
+def _requests_of(command, offline, capsys, monkeypatch):
+    calls = []
+
+    def counting(origins, destinations, travel_date, *args, **kwargs):
+        calls.append((tuple(origins), tuple(destinations), travel_date))
+        return fake_detail_results(origins, destinations, travel_date, *args, **kwargs)
+
+    monkeypatch.setattr(fli_api, "detail_results", counting)
+    _, *rest = BASE_ARGS
+    code = cli.main(
+        [command, *rest, "--cache-dir", str(offline / command), "--compare-roundtrip"]
+    )
+    captured = capsys.readouterr()
+    return code, calls, captured.out, captured.err
+
+
+def test_roundtrip_and_alias_send_the_same_requests(offline, capsys, monkeypatch):
+    alias = _requests_of("weekend", offline, capsys, monkeypatch)
+    roundtrip = _requests_of("roundtrip", offline, capsys, monkeypatch)
+
+    assert alias[0] == roundtrip[0] == 0
+    assert alias[1]
+    assert sorted(roundtrip[1]) == sorted(alias[1])
+    assert roundtrip[2:] == alias[2:]
+
+
+CONFIG = """\
+home_airports = "FRA"
+top = 3
+format = "json"
+depart_after = "16"
+airlines = ["LH"]
+max_requests = 400
+
+[home]
+lat = 50.03
+lon = 8.56
+
+[regions.iberia]
+countries = ["ES", "PT"]
+"""
+
+
+def _parsed(command, *extra):
+    dates = ("--start", "2027-03-05", "--end", "2027-03-21")
+    args = cli._build_parser(cli.load()).parse_args([command, *dates, *extra])
+    values = vars(args)
+    values.pop("command")
+    return values
+
+
+def test_roundtrip_and_alias_share_the_defaults(xdg_config_home):
+    assert _parsed("roundtrip") == _parsed("weekend")
+
+
+def test_roundtrip_and_alias_share_the_config_file(xdg_config_home):
+    path = xdg_config_home / "flight-search" / "config.toml"
+    path.parent.mkdir(parents=True)
+    path.write_text(CONFIG, encoding="utf-8")
+
+    roundtrip = _parsed("roundtrip", "--region", "iberia")
+    alias = _parsed("weekend", "--region", "iberia")
+
+    assert roundtrip == alias
+    assert roundtrip["home_airports"] == "FRA"
+    assert roundtrip["top"] == 3
+    assert roundtrip["airlines_config_path"] == path
+
+
+def test_roundtrip_and_alias_runs_with_config_file_match(
+    offline, capsys, xdg_config_home
+):
+    path = xdg_config_home / "flight-search" / "config.toml"
+    path.parent.mkdir(parents=True)
+    # BASE_ARGS sets --top; format comes from the file alone.
+    path.write_text('format = "json"\n', encoding="utf-8")
+    _, *rest = BASE_ARGS
+    outputs = []
+    for command in ("weekend", "roundtrip"):
+        code = cli.main([command, *rest, "--cache-dir", str(offline / command)])
+        outputs.append((code, capsys.readouterr()))
+
+    (alias_code, alias), (roundtrip_code, roundtrip) = outputs
+    assert alias_code == roundtrip_code == 0
+    assert json.loads(roundtrip.out) == json.loads(alias.out)
+    assert json.loads(roundtrip.out)["results"]
+    assert roundtrip.err == alias.err
+
+
+def test_help_documents_roundtrip_alias(capsys, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "200")
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--help"])
+    assert exit_info.value.code == 0
+    out = capsys.readouterr().out
+    assert "roundtrip (weekend)" in out

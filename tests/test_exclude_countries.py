@@ -42,7 +42,7 @@ def _select(**choice):
 def _search_codes(*extra):
     args = cli._build_parser().parse_args(
         [
-            "weekend",
+            "roundtrip",
             "--start",
             "2026-12-04",
             "--end",
@@ -102,19 +102,19 @@ def test_exclude_countries_does_not_touch_explicit_codes():
 # --- CLI -------------------------------------------------------------------
 
 
-def test_weekend_exclude_countries_removes_those_countries():
+def test_roundtrip_exclude_countries_removes_those_countries():
     assert _search_codes("--exclude-countries", "RU,BY") == {"AMS", "IST", "LIS"}
 
 
-def test_weekend_exclude_countries_is_case_insensitive():
+def test_roundtrip_exclude_countries_is_case_insensitive():
     assert _search_codes("--exclude-countries", "ru,By") == {"AMS", "IST", "LIS"}
 
 
-def test_weekend_countries_minus_excluded_country_leaves_only_turkey():
+def test_roundtrip_countries_minus_excluded_country_leaves_only_turkey():
     assert _search_codes("--countries", "RU,TR", "--exclude-countries", "RU") == {"IST"}
 
 
-def test_weekend_explicit_dest_keeps_an_excluded_country():
+def test_roundtrip_explicit_dest_keeps_an_excluded_country():
     assert _search_codes("--dest", "LED", "--exclude-countries", "RU") == {"LED"}
 
 

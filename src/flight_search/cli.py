@@ -54,6 +54,14 @@ from flight_search.render import (
     render_results,
     results_payload,
 )
+from flight_search.roundtrip import (
+    AirlineError,
+    RoundtripBudgetError,
+    RoundtripError,
+    RoundtripQuery,
+    prepare_roundtrip,
+    resolve_roundtrip_destinations,
+)
 from flight_search.search import run_search
 from flight_search.settings_file import (
     BUILT_IN_REGIONS,
@@ -61,14 +69,6 @@ from flight_search.settings_file import (
     Settings,
     apply_defaults,
     load,
-)
-from flight_search.weekend import (
-    AirlineError,
-    WeekendBudgetError,
-    WeekendError,
-    WeekendQuery,
-    prepare_weekend,
-    resolve_weekend_destinations,
 )
 
 logger = logging.getLogger(__name__)
@@ -271,42 +271,43 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         )
     parser = argparse.ArgumentParser(
         prog="flight-search",
-        description="Find cheap weekend getaways and open-jaw itineraries via Google Flights.",
+        description="Find cheap round trips and open-jaw itineraries via Google Flights.",
     )
     parser.add_argument("--version", action="version", version="flight-search 0.1.0")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    weekend = subparsers.add_parser(
-        "weekend",
-        help="Search weekend getaways across a date range.",
+    roundtrip = subparsers.add_parser(
+        "roundtrip",
+        aliases=["weekend"],
+        help="Search round trips and open jaws across a date range.",
         formatter_class=_DefaultsHelpFormatter,
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--from",
         dest="home_airports",
         default=",".join(DEFAULT_HOME_AIRPORTS),
         help="Comma-separated home airports (default: %(default)s).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--dest",
         action=_StoreGiven,
         default=None,
         help="Explicit destination airport codes (comma-separated); overrides --region.",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--region",
         action=_StoreGiven,
         choices=region_choices,
         default="europe",
         help=region_help,
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--max-distance-km",
         type=float,
         default=1200.0,
         help=MAX_DISTANCE_HELP,
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--countries",
         action=_StoreGiven,
         default="",
@@ -315,64 +316,66 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
             "instead of the default region, e.g. ES,IT,IL; --region weekend keeps its radius."
         ),
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--exclude",
         default="",
         help="Additional destination airport codes to exclude (comma-separated).",
     )
-    weekend.add_argument("--exclude-countries", default="", help=EXCLUDE_COUNTRIES_HELP)
-    weekend.add_argument(
+    roundtrip.add_argument(
+        "--exclude-countries", default="", help=EXCLUDE_COUNTRIES_HELP
+    )
+    roundtrip.add_argument(
         "--include-small",
         action=argparse.BooleanOptionalAction,
         default=False,
         help=INCLUDE_SMALL_HELP.format(named="--dest or --from"),
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--depart-days",
         default="fri",
         help="Weekdays allowed for departure (default: %(default)s).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--return-days",
         default="sun",
         help="Weekdays allowed for the return (default: %(default)s).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--start", required=True, help="Start of the date range (YYYY-MM-DD)."
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--end", required=True, help="End of the date range (YYYY-MM-DD)."
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--min-nights", type=int, default=1, help="Fewest nights at the destination."
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--max-nights", type=int, default=4, help="Most nights at the destination."
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--depart-after",
         default=None,
         help="Earliest outbound departure, local time (HH or HH:MM).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--depart-before",
         default=None,
         help="Latest outbound departure, local time (HH or HH:MM).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--return-depart-after",
         default=None,
         help="Earliest return departure from the destination, local time (HH or HH:MM).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--return-arrive-before",
         default=None,
         help="Latest return arrival at the home airport, local time (HH or HH:MM).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--airlines", action=_StoreGiven, default="", help=AIRLINES_HELP
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--allow-codeshare",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -381,43 +384,43 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
             "the operating airline may differ."
         ),
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--max-stops",
         default="ANY",
         help="ANY, 0/NON_STOP, 1/ONE_STOP or 2+ (default: %(default)s).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--cabin",
         default="ECONOMY",
         help="ECONOMY, PREMIUM_ECONOMY, BUSINESS or FIRST.",
     )
-    weekend.add_argument("--adults", type=int, default=1, help="Number of adults.")
-    weekend.add_argument(
+    roundtrip.add_argument("--adults", type=int, default=1, help="Number of adults.")
+    roundtrip.add_argument(
         "--currency", default=DEFAULT_CURRENCY, help="Currency of the prices."
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--country",
         default=DEFAULT_COUNTRY,
         help="Country (market) of the Google Flights request.",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--language",
         default=DEFAULT_LANGUAGE,
         help="Language of the Google Flights request.",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--top",
         type=int,
         default=20,
         help="Number of results to display (default: %(default)s).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--best-per-city",
         action=argparse.BooleanOptionalAction,
         default=False,
         help="Also show the cheapest confirmed itinerary per destination city.",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--compare-roundtrip",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -426,19 +429,19 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
             "all airlines, even when --airlines filters the itinerary."
         ),
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--format",
         choices=("text", "json"),
         default="text",
         help="Output format (default: %(default)s).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--output",
         type=Path,
         default=None,
         help="Also write the JSON payload to this file.",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--cache-dir",
         type=Path,
         default=None,
@@ -448,66 +451,66 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
             else "Cache directory (default: ~/.cache/flight-search)."
         ),
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--cache-ttl",
         default="12h",
         help="Cache lifetime, e.g. 30m, 12h, 2d or 0 to disable (default: %(default)s).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--cache",
         action=argparse.BooleanOptionalAction,
         default=True,
         help="Use the disk cache; --no-cache neither reads nor writes it.",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--concurrency",
         type=int,
         default=6,
         help="Parallel requests (Google is limited to 10/s globally; default: %(default)s).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--max-requests",
         type=int,
         default=6000,
         help="Search request budget before transport retries (default: %(default)s).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--max-candidates",
         type=int,
         default=60,
         help="City/date-pair candidates confirmed in phase 2 (default: %(default)s).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--per-city",
         type=int,
         default=3,
         help="Maximum date pairs per city among the confirmed candidates (default: %(default)s).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--batch-size",
         type=int,
         default=None,
         help="Destination airports per discovery batch (max 10, and 14 airports total).",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--dry-run",
         action=argparse.BooleanOptionalAction,
         default=False,
         help="Show the plan and request estimate without searching.",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--verbose",
         action=argparse.BooleanOptionalAction,
         default=False,
         help="Print full leg details.",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--debug",
         action=argparse.BooleanOptionalAction,
         default=False,
         help="Log all search phases, cache activity and transport diagnostics to stderr.",
     )
-    weekend.add_argument(
+    roundtrip.add_argument(
         "--quiet",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -557,7 +560,9 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         ),
     )
 
-    web = subparsers.add_parser("web", help="Serve weekend search in a local browser.")
+    web = subparsers.add_parser(
+        "web", help="Serve round-trip search in a local browser."
+    )
     web.add_argument(
         "--port", type=int, default=8765, help="Local port (default: %(default)s)."
     )
@@ -574,14 +579,14 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
     )
     refresh.add_argument("--url", default=None)
 
-    for subparser in (weekend, airports):
+    for subparser in (roundtrip, airports):
         subparser.set_defaults(
             center=settings.home or KARLSRUHE,
             regions=settings.regions,
             given=frozenset(),
         )
-    weekend.set_defaults(airlines_config_path=settings.path)
-    apply_defaults(settings, {"weekend": weekend, "airports": airports})
+    roundtrip.set_defaults(airlines_config_path=settings.path)
+    apply_defaults(settings, {"roundtrip": roundtrip, "airports": airports})
     return parser
 
 
@@ -608,7 +613,7 @@ def _countries(args) -> frozenset[str]:
 
 
 def _destination_choice(args, **extra) -> DestinationChoice:
-    """The destination options of ``weekend`` and ``airports`` as one choice."""
+    """The destination options of ``roundtrip`` and ``airports`` as one choice."""
     return DestinationChoice(
         codes=_csv_tuple(args.dest) if args.dest else (),
         countries=_countries(args),
@@ -621,7 +626,7 @@ def _destination_choice(args, **extra) -> DestinationChoice:
 
 
 def _select_airports(args) -> tuple[tuple[AirportInfo, ...], list[str]]:
-    return resolve_weekend_destinations(
+    return resolve_roundtrip_destinations(
         _csv_tuple(args.home_airports),
         _destination_choice(args, exclude_codes=frozenset(_csv_tuple(args.exclude))),
         center=args.center,
@@ -641,8 +646,8 @@ def _build_settings(args) -> SearchSettings:
     )
 
 
-def _weekend_query(args) -> WeekendQuery:
-    return WeekendQuery(
+def _roundtrip_query(args) -> RoundtripQuery:
+    return RoundtripQuery(
         start=args.start,
         end=args.end,
         depart_days=(args.depart_days,),
@@ -669,7 +674,7 @@ def _weekend_query(args) -> WeekendQuery:
     )
 
 
-def _run_weekend(args, *, error_console: Console | None = None) -> int:
+def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
     started = monotonic()
     console = Console()
     error_console = error_console or Console(stderr=True)
@@ -680,15 +685,15 @@ def _run_weekend(args, *, error_console: Console | None = None) -> int:
         if args.airlines_config_path is not None and "airlines" not in args.given
         else "--airlines"
     )
-    query = _weekend_query(args)
+    query = _roundtrip_query(args)
     try:
-        plan = prepare_weekend(
+        plan = prepare_roundtrip(
             query,
             today=date.today(),
             destination_resolver=lambda: _select_airports(args),
             airline_source=airline_source,
         )
-    except WeekendError as exc:
+    except RoundtripError as exc:
         for warning in exc.warnings:
             error_console.print(f"[yellow]warning:[/yellow] {warning}")
         error_console.print(
@@ -736,7 +741,7 @@ def _run_weekend(args, *, error_console: Console | None = None) -> int:
 
     if args.format == "text":
         console.print()
-        console.print(f"[bold]Weekend getaways from {', '.join(home)}[/bold]")
+        console.print(f"[bold]Round trips from {', '.join(home)}[/bold]")
         console.print(
             f"{_date_label(start)} – {_date_label(end)} · depart {_weekday_label(depart_days)}"
             f" · return {_weekday_label(return_days)} · {args.min_nights}–{args.max_nights} nights"
@@ -764,7 +769,7 @@ def _run_weekend(args, *, error_console: Console | None = None) -> int:
         cache, budget = plan.create_resources(
             cache_dir=args.cache_dir, cache_ttl=args.cache_ttl, cache_enabled=args.cache
         )
-    except WeekendBudgetError as exc:
+    except RoundtripBudgetError as exc:
         error_console.print(
             f"[bold red]Error:[/bold red] this run needs ~{exc.estimated_requests} requests, "
             f"above --max-requests {exc.max_requests}. Narrow the region or raise the limit."
@@ -970,7 +975,8 @@ def _run_refresh(args) -> int:
     return 0
 
 
-CONFIGURED_COMMANDS = ("weekend", "airports", "web")
+ROUNDTRIP_COMMANDS = ("roundtrip", "weekend")
+CONFIGURED_COMMANDS = (*ROUNDTRIP_COMMANDS, "airports", "web")
 
 
 def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
@@ -984,7 +990,7 @@ def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
     today = date.today()
     defaults = parser.parse_args(
         [
-            "weekend",
+            "roundtrip",
             "--start",
             today.isoformat(),
             "--end",
@@ -992,7 +998,7 @@ def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
         ]
     )
     app = create_app(
-        _weekend_query(defaults),
+        _roundtrip_query(defaults),
         configured_regions=defaults.regions,
         cache_dir=defaults.cache_dir,
         cache_ttl=defaults.cache_ttl,
@@ -1021,11 +1027,11 @@ def main(argv: list[str] | None = None) -> int:
             return _run_web(parser, args.port)
     if args.command in CONFIGURED_COMMANDS:
         _drop_file_selection(args)
-    if args.command == "weekend":
+    if args.command in ROUNDTRIP_COMMANDS:
         if not args.debug:
-            return _run_weekend(args)
+            return _run_roundtrip(args)
         with _debug_logging(args.debug) as error_console:
-            return _run_weekend(args, error_console=error_console)
+            return _run_roundtrip(args, error_console=error_console)
     if args.command == "airports":
         return _run_airports(args)
     if args.command == "refresh-airports":

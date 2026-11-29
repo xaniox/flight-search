@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 from test_web import app_for
 
-from flight_search import weekend
+from flight_search import roundtrip
 
 
 def test_browser_rejects_too_many_date_pairs_before_expanding_them(monkeypatch):
@@ -16,7 +16,7 @@ def test_browser_rejects_too_many_date_pairs_before_expanding_them(monkeypatch):
     def unexpected_expansion(*args, **kwargs):
         pytest.fail("Search with too many date pairs expanded them before admission")
 
-    monkeypatch.setattr(weekend, "expand_date_pairs", unexpected_expansion)
+    monkeypatch.setattr(roundtrip, "expand_date_pairs", unexpected_expansion)
     response = client.post(
         "/api/searches",
         json={

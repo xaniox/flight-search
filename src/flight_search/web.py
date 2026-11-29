@@ -1,4 +1,4 @@
-"""Local browser adapter for the weekend search."""
+"""Local browser adapter for the round-trip search."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from flight_search.airports import AirportDataError, load_airports
 from flight_search.cache import Cache
 from flight_search.destinations import BrowserDestinationChoice, DestinationChoice
 from flight_search.fli_api import RequestBudget
+from flight_search.roundtrip import RoundtripQuery, prepare_roundtrip
 from flight_search.search import SearchResult, confirm_more, run_search
 from flight_search.settings_file import BUILT_IN_REGIONS
 from flight_search.web_results import (
@@ -26,7 +27,6 @@ from flight_search.web_results import (
     pending_by_city,
     project_outbound_choices,
 )
-from flight_search.weekend import WeekendQuery, prepare_weekend
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +125,7 @@ def _result_payload(result, settings, per_city: int):
 
 
 def _json_defaults(
-    defaults: WeekendQuery, configured_regions: Mapping[str, frozenset[str]]
+    defaults: RoundtripQuery, configured_regions: Mapping[str, frozenset[str]]
 ) -> dict:
     fields = {
         name: getattr(defaults, name)
@@ -174,10 +174,10 @@ def _json_defaults(
 
 def _parse_fields(
     fields: dict,
-    defaults: WeekendQuery,
+    defaults: RoundtripQuery,
     configured_regions: Mapping[str, frozenset[str]],
     default_fields: dict,
-) -> WeekendQuery:
+) -> RoundtripQuery:
     changes = {}
     for name, value in fields.items():
         if name in _LIST_FIELDS or name in {"regions", "countries"}:
@@ -233,7 +233,7 @@ def _parse_fields(
 
 
 def create_app(
-    defaults: WeekendQuery,
+    defaults: RoundtripQuery,
     *,
     configured_regions: Mapping[str, frozenset[str]],
     search_runner=run_search,
@@ -255,7 +255,7 @@ def create_app(
     if rolling_dates:
         window = date.fromisoformat(defaults.end) - date.fromisoformat(defaults.start)
 
-    def current_defaults(today: date) -> WeekendQuery:
+    def current_defaults(today: date) -> RoundtripQuery:
         if not rolling_dates:
             return defaults
         return replace(
@@ -333,7 +333,7 @@ def create_app(
             query = _parse_fields(
                 fields, current_defaults(today), configured_regions, default_fields
             )
-            plan = prepare_weekend(
+            plan = prepare_roundtrip(
                 query,
                 today=today,
                 airport_loader=airport_loader,
