@@ -40,6 +40,18 @@ function fromCatalogs(data) {
   const preset = defaults.configured_destination;
   const labelForRegion = (code) =>
     code === preset?.id ? preset.label : regions.get(code) || code;
+  const airports = data.airports.map(({ code, name, city }) => [
+    code,
+    `${code} · ${name}${city && city !== name ? ' · ' + city : ''}`,
+    code,
+  ]);
+  // Individual destination airports join regions and countries
+  // (LOG-DECISION-37); a configured add_dest is preselected (LOG-DECISION-90).
+  const destinationAirports = airports.map(([code, caption, chip]) => [
+    `airport:${code}`,
+    caption,
+    chip,
+  ]);
   const destination = [
     [
       'Regionen',
@@ -58,12 +70,8 @@ function fromCatalogs(data) {
         code,
       ]),
     ],
+    ['Flughäfen', destinationAirports],
   ];
-  const airports = data.airports.map(({ code, name, city }) => [
-    code,
-    `${code} · ${name}${city && city !== name ? ' · ' + city : ''}`,
-    code,
-  ]);
   const airlines = data.airlines.map(({ code, name }) => [
     code,
     `${code} · ${name}`,
@@ -73,6 +81,10 @@ function fromCatalogs(data) {
   const airlineCodes = new Set(data.airlines.map((airline) => airline.code));
   for (const code of defaults.home) {
     if (!airportCodes.has(code)) airports.unshift([code, code, code]);
+  }
+  for (const code of defaults.airports) {
+    if (!airportCodes.has(code))
+      destinationAirports.unshift([`airport:${code}`, code, code]);
   }
   for (const code of defaults.airline_codes) {
     if (!airlineCodes.has(code)) airlines.unshift([code, code, code]);
@@ -93,6 +105,7 @@ function fromCatalogs(data) {
     destination: [
       ...defaults.regions.map((code) => `region:${code}`),
       ...defaults.countries.map((code) => `country:${code}`),
+      ...defaults.airports.map((code) => `airport:${code}`),
     ],
   };
   return { groups, choices, formDefaults };

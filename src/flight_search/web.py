@@ -53,6 +53,8 @@ _TIME_FIELDS = frozenset(
 )
 _FORM_INT_FIELDS = frozenset({"min_nights", "max_nights"})
 _INT_FIELDS = _FORM_INT_FIELDS | {"max_requests"}
+# The destination fields; a missing one takes its default (LOG-DECISION-137).
+_DESTINATION_FIELDS = frozenset({"regions", "countries", "airports"})
 _ROUNDTRIP_FIELDS = _INT_FIELDS | {
     "return_days",
     "return_depart_after",
@@ -284,6 +286,17 @@ def _json_defaults(
     regions = []
     countries = sorted(choice.countries)
     preset = None
+    # add_dest of the config is a form default (LOG-DECISION-90).
+    airports = list(
+        dict.fromkeys(
+            code.upper()
+            for code in (
+                choice.codes
+                if isinstance(choice, BrowserDestinationChoice)
+                else choice.added_codes
+            )
+        )
+    )
     if isinstance(choice, BrowserDestinationChoice):
         regions = list(choice.regions)
     elif choice.codes or (choice.region == "weekend" and countries):
@@ -307,6 +320,7 @@ def _json_defaults(
         **fields,
         "regions": regions,
         "countries": countries,
+        "airports": airports,
         "configured_destination": preset,
     }
 
@@ -323,7 +337,7 @@ def _parse_fields(
     for name, value in fields.items():
         if search_type == "oneway" and name in _ROUNDTRIP_FIELDS:
             raise ValueError(f"Unknown search field: {name}.")
-        if name in _LIST_FIELDS or name in {"regions", "countries"}:
+        if name in _LIST_FIELDS or name in _DESTINATION_FIELDS:
             if not isinstance(value, list) or not all(
                 isinstance(item, str) and item.strip() for item in value
             ):
@@ -352,19 +366,27 @@ def _parse_fields(
 
     if "home" in changes:
         changes["home"] = tuple(dict.fromkeys(code.upper() for code in changes["home"]))
-    if {"regions", "countries"} & changes.keys():
+    if _DESTINATION_FIELDS & changes.keys():
         source = defaults.destination
         regions = changes.pop("regions", default_fields["regions"])
         preset = default_fields["configured_destination"]
         preset_id = preset["id"] if preset else None
         changes["destination"] = BrowserDestinationChoice(
             regions=tuple(region for region in regions if region != preset_id),
-            configured_default=source
+            # The added codes of the preset travel as airports, so the form can
+            # remove them.
+            configured_default=replace(source, added_codes=())
             if isinstance(source, DestinationChoice) and preset_id in regions
             else None,
             countries=frozenset(
                 code.upper()
                 for code in changes.pop("countries", default_fields["countries"])
+            ),
+            codes=tuple(
+                dict.fromkeys(
+                    code.upper()
+                    for code in changes.pop("airports", default_fields["airports"])
+                )
             ),
             configured_regions=configured_regions,
             max_distance_km=source.max_distance_km,
@@ -382,9 +404,10 @@ def _oneway_query(
     if isinstance(source, BrowserDestinationChoice):
         regions = source.regions
         countries = source.countries
+        airports = source.codes
         preset = source.configured_default
     else:
-        regions, countries, preset = (), frozenset(), source
+        regions, countries, airports, preset = (), frozenset(), (), source
     return OnewayQuery(
         origins=query.home,
         start=query.start,
@@ -395,6 +418,7 @@ def _oneway_query(
         configured_regions=configured_regions,
         center=query.center,
         max_distance_km=source.max_distance_km,
+        airports=airports,
         configured_destination=preset,
         exclude_countries=source.exclude_countries,
         exclude_codes=source.exclude_codes,

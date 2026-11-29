@@ -173,8 +173,9 @@ export function saveForm(store) {
   }
 }
 
-// The body of search and estimate requests. Regions and countries go along only once
-// the destination differs from, or was changed away from, the configured one.
+// The body of search and estimate requests. Regions, countries and airports go
+// along only once the destination differs from, or was changed away from, the
+// configured one.
 export function searchFields(form, mode = 'roundtrip') {
   const fields = {
     start: form.start,
@@ -195,6 +196,9 @@ export function searchFields(form, mode = 'roundtrip') {
       .map((value) => value.slice(7));
     fields.countries = form.destination
       .filter((value) => value.startsWith('country:'))
+      .map((value) => value.slice(8));
+    fields.airports = form.destination
+      .filter((value) => value.startsWith('airport:'))
       .map((value) => value.slice(8));
   }
   for (const name of timeNames) {
