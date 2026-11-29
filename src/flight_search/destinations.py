@@ -36,10 +36,15 @@ class DestinationChoice:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BrowserDestinationChoice:
-    """The union of selected regions and countries in the browser."""
+    """The union of selected regions, countries and airports in the browser.
+
+    ``codes`` are the individually chosen airports (LOG-DECISION-37), each
+    fetched alone (LOG-DECISION-41).
+    """
 
     regions: tuple[str, ...] = ()
     countries: frozenset[str] = frozenset()
+    codes: tuple[str, ...] = ()
     configured_regions: Mapping[str, frozenset[str]] = field(default_factory=dict)
     configured_default: DestinationChoice | None = None
     max_distance_km: float | None = None
@@ -80,10 +85,14 @@ def explicit_codes(
     """The codes a choice names one by one, fetched alone (LOG-DECISION-41).
 
     Codes of ``--dest`` count like those of ``--add-dest`` (LOG-DECISION-99);
-    a browser choice names none.
+    a browser choice names its individually chosen airports and those of its
+    configured preset (LOG-DECISION-138).
     """
     if isinstance(choice, BrowserDestinationChoice):
-        return frozenset()
+        preset = choice.configured_default
+        return frozenset(code.upper() for code in choice.codes) | (
+            explicit_codes(preset) if preset is not None else frozenset()
+        )
     return frozenset(code.upper() for code in (*choice.added_codes, *choice.codes))
 
 
@@ -176,6 +185,8 @@ def _select_browser_destinations(
         )
     if choice.countries:
         subsets.append(replace(common, countries=choice.countries))
+    if choice.codes:
+        subsets.append(replace(common, codes=choice.codes))
     for region in choice.regions:
         if region in ("europe", "weekend"):
             subsets.append(replace(common, region=region))

@@ -41,6 +41,7 @@ from flight_search.dates import DateError, parse_date, parse_weekdays
 from flight_search.destinations import (
     BrowserDestinationChoice,
     DestinationChoice,
+    explicit_codes,
     select_destinations,
 )
 from flight_search.discover import batch_key, plan_batches
@@ -237,41 +238,30 @@ def _dates(
 def _destinations(
     query: OnewayQuery, origins: tuple[str, ...], catalogue: tuple[AirportInfo, ...]
 ) -> tuple[tuple[AirportInfo, ...], tuple[AirportInfo, ...], list[str]]:
-    """The broad and the explicit destinations, and the warnings."""
-    exclude = frozenset(origins) | query.exclude_codes
-    preset = query.configured_destination
-    explicit_codes = query.airports
-    if preset is not None:
-        explicit_codes += (*preset.codes, *preset.added_codes)
-        preset = None if preset.codes else replace(preset, added_codes=())
+    """All destinations, the explicit ones among them, and the warnings.
+
+    The codes named one by one, chosen or from the configured preset, are
+    explicit as in roundtrip (``explicit_codes``).
+    """
+    choice = BrowserDestinationChoice(
+        regions=query.regions,
+        countries=query.countries,
+        codes=query.airports,
+        configured_regions=query.configured_regions,
+        configured_default=query.configured_destination,
+        max_distance_km=query.max_distance_km,
+        exclude_codes=frozenset(origins) | query.exclude_codes,
+        include_small=query.include_small,
+        exclude_countries=query.exclude_countries,
+    )
     try:
-        broad, warnings = select_destinations(
-            BrowserDestinationChoice(
-                regions=query.regions,
-                countries=query.countries,
-                configured_regions=query.configured_regions,
-                configured_default=preset,
-                max_distance_km=query.max_distance_km,
-                exclude_codes=exclude,
-                include_small=query.include_small,
-                exclude_countries=query.exclude_countries,
-            ),
-            airports=catalogue,
-            center=query.center,
+        selected, warnings = select_destinations(
+            choice, airports=catalogue, center=query.center
         )
     except ValueError as exc:
         raise OnewayError(str(exc)) from exc
-    explicit: tuple[AirportInfo, ...] = ()
-    if explicit_codes:
-        explicit, explicit_warnings = select_destinations(
-            DestinationChoice(
-                codes=tuple(dict.fromkeys(explicit_codes)), exclude_codes=exclude
-            ),
-            airports=catalogue,
-            center=query.center,
-        )
-        warnings += explicit_warnings
-    return broad, explicit, warnings
+    named = explicit_codes(choice)
+    return selected, tuple(a for a in selected if a.iata in named), warnings
 
 
 def prepare_oneway(
@@ -295,22 +285,21 @@ def prepare_oneway(
     origins = _origins(query.origins)
 
     catalogue = airport_loader(include_small=True)
-    broad, explicit, warnings = _destinations(query, origins, catalogue)
-    if not broad and not explicit:
+    selected, explicit, warnings = _destinations(query, origins, catalogue)
+    if not selected:
         raise OnewayError("no destination airports selected.", tuple(warnings))
 
     size = destination_batch_size(len(origins), query.batch_size)
     batches, _ = plan_batches(
-        (a.iata for a in (*broad, *explicit)), {a.iata for a in explicit}, size
+        (a.iata for a in selected), {a.iata for a in explicit}, size
     )
-    by_code = {a.iata: a for a in (*broad, *explicit)}
     return OnewayPlan(
         start=start,
         end=end,
         depart_days=depart_days,
         origins=origins,
         days=days,
-        destinations=tuple(by_code[code] for code in sorted(by_code)),
+        destinations=tuple(sorted(selected, key=lambda a: a.iata)),
         explicit=explicit,
         batches=tuple(batches),
         estimated_requests=len(days) * (len(batches) + len(explicit)),

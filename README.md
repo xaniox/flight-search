@@ -76,6 +76,10 @@ uv run flight-search web
 Open `http://127.0.0.1:8765` and choose **Einweg** (one-way) or
 **Hin & zurück** (round-trip). Use `--port` to pick another local port.
 The browser uses the existing search defaults, configuration and disk cache.
+In **Ziele**, the group **Flughäfen** adds single destination airports to the
+chosen regions and countries in both modes. Each chosen airport is fetched
+alone per day (one-way) or per day and direction (round trip), and a
+configured `add_dest` shows there as removable airports.
 Each mode keeps its own form, including unsent edits, across reloads and
 server restarts at the same address and port. Starting a search in the other
 mode while one is running prompts you to cancel the running search. In-flight
