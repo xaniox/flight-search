@@ -8,7 +8,7 @@ import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from copy import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 from time import monotonic
@@ -34,23 +34,38 @@ from flight_search.airports import (
     distance_km,
     load_airports,
 )
+from flight_search.cache import Cache, default_cache_dir, parse_duration
 from flight_search.config import (
     DEFAULT_COUNTRY,
     DEFAULT_CURRENCY,
     DEFAULT_HOME_AIRPORTS,
     DEFAULT_LANGUAGE,
+    DEFAULT_MAX_DISTANCE_KM,
     KARLSRUHE,
+    WEEKDAY_NAMES,
     SearchSettings,
 )
+from flight_search.dates import parse_date, parse_weekdays
 from flight_search.destinations import DestinationChoice, select_destinations
 from flight_search.detail import add_roundtrip_comparison
 from flight_search.discover import DiscoveryAborted, plan_batches
+from flight_search.fli_api import RequestBudget
 from flight_search.links import attach_links
+from flight_search.oneway import (
+    OnewayAborted,
+    OnewayError,
+    OnewayPlan,
+    OnewayQuery,
+    prepare_oneway,
+    run_oneway,
+)
 from flight_search.refresh import refresh_airports
 from flight_search.render import (
     dump_json,
     format_window_line,
+    oneway_payload,
     render_best_per_city,
+    render_oneway,
     render_results,
     results_payload,
 )
@@ -59,6 +74,7 @@ from flight_search.roundtrip import (
     RoundtripBudgetError,
     RoundtripError,
     RoundtripQuery,
+    parse_airline_codes,
     prepare_roundtrip,
     resolve_roundtrip_destinations,
 )
@@ -135,12 +151,13 @@ def _debug_logging(enabled: bool) -> Iterator[Console | None]:
             target.propagate = propagate
 
 
+def _csv(value: str) -> tuple[str, ...]:
+    """The non-empty parts of a comma-separated value, stripped."""
+    return tuple(part.strip() for part in value.split(",") if part.strip())
+
+
 def _csv_tuple(value: str) -> tuple[str, ...]:
-    return tuple(part.strip().upper() for part in value.split(",") if part.strip())
-
-
-def _csv_lower(value: str) -> tuple[str, ...]:
-    return tuple(part.strip().lower() for part in value.split(",") if part.strip())
+    return tuple(part.upper() for part in _csv(value))
 
 
 def _airline_line(airlines: frozenset[str], allow_codeshare: bool) -> str:
@@ -443,6 +460,111 @@ def _add_run_options(parser: argparse.ArgumentParser, *, verbose_help: str) -> N
     )
 
 
+# oneway takes only these keys of config.toml as defaults (LOG-DECISION-39,
+# -99 and -103), named regions only through --region NAME, and the region
+# weekend with the radius and home of roundtrip. Origins, destinations and
+# every other key stay with roundtrip.
+ONEWAY_CONFIG_KEYS = (
+    "airlines",
+    "exclude_countries",
+    "allow_codeshare",
+    "max_requests",
+    "cache_dir",
+    "cache_ttl",
+    "cache",
+    "currency",
+    "country",
+    "language",
+)
+ONEWAY_NO_DESTINATION = (
+    "oneway needs a destination: --countries, --region, --add-dest or --dest."
+)
+ONEWAY_REGION_HELP = (
+    "Destination regions (comma-separated), united with --countries and "
+    "--add-dest: europe = Europe including Cyprus, the Greek islands and the "
+    "Canaries, plus North Africa, Turkey and the Caucasus; weekend = the same "
+    "within the radius of roundtrip (max_distance_km and home of the config "
+    "file)."
+)
+
+
+def _oneway_settings(settings: Settings) -> Settings:
+    """The part of the config file that applies to oneway."""
+    return replace(
+        settings,
+        options={
+            key: value
+            for key, value in settings.options.items()
+            if key in ONEWAY_CONFIG_KEYS
+        },
+    )
+
+
+def _add_oneway_parser(subparsers, settings: Settings) -> argparse.ArgumentParser:
+    """The ``oneway`` command; ``settings`` are the applicable part of the file."""
+    region_help = ONEWAY_REGION_HELP
+    if settings.regions:
+        region_help += f" From the config file: {', '.join(settings.regions)}."
+    oneway = subparsers.add_parser(
+        "oneway",
+        help="Search one-way flights from any airports across a date range.",
+        formatter_class=_DefaultsHelpFormatter,
+    )
+    oneway.add_argument(
+        "--from",
+        dest="origins",
+        required=True,
+        help="Comma-separated origin airports, at most 13.",
+    )
+    _add_dest_options(oneway)
+    oneway.add_argument("--region", action=_StoreGiven, default=None, help=region_help)
+    oneway.add_argument(
+        "--countries",
+        action=_StoreGiven,
+        default="",
+        help=(
+            "Choose destinations by ISO country code from the worldwide dataset "
+            "(comma-separated), e.g. ES,IT,IL."
+        ),
+    )
+    _add_exclude_options(oneway, named="--dest, --add-dest or --from")
+    oneway.add_argument(
+        "--depart-days",
+        default="",
+        help="Weekdays allowed for departure, e.g. fri,sat (default: every day).",
+    )
+    _add_date_range(oneway)
+    _add_departure_window(oneway)
+    _add_airline_and_market_options(oneway)
+    oneway.add_argument(
+        "--top",
+        type=int,
+        default=20,
+        help="Number of cities to display (default: %(default)s).",
+    )
+    oneway.add_argument(
+        "--best-per-city",
+        action="store_const",
+        const=argparse.SUPPRESS,
+        dest=argparse.SUPPRESS,
+        help="Show the cheapest flight per city (the default).",
+    )
+    _add_output_and_cache_options(oneway, settings)
+    _add_run_options(
+        oneway,
+        verbose_help="Also print further flights of each city with full leg details.",
+    )
+    oneway.set_defaults(
+        regions=settings.regions,
+        given=frozenset(),
+        airlines_config_path=settings.path,
+        # A usage error of oneway shows the usage of oneway.
+        usage_error=oneway.error,
+    )
+    apply_defaults(settings, {"oneway": oneway})
+    return oneway
+
+
 def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
     """The parser; ``settings`` from the config file add regions and defaults."""
     settings = settings or Settings()
@@ -455,7 +577,10 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         )
     parser = argparse.ArgumentParser(
         prog="flight-search",
-        description="Find cheap round trips and open-jaw itineraries via Google Flights.",
+        description=(
+            "Find cheap round trips, open-jaw itineraries and one-way "
+            "flights via Google Flights."
+        ),
     )
     parser.add_argument("--version", action="version", version="flight-search 0.1.0")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -483,7 +608,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
     roundtrip.add_argument(
         "--max-distance-km",
         type=float,
-        default=1200.0,
+        default=DEFAULT_MAX_DISTANCE_KM,
         help=MAX_DISTANCE_HELP,
     )
     roundtrip.add_argument(
@@ -561,6 +686,8 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
     )
     _add_run_options(roundtrip, verbose_help="Print full leg details.")
 
+    oneway = _add_oneway_parser(subparsers, _oneway_settings(settings))
+
     airports = subparsers.add_parser(
         "airports",
         help="List the airport dataset.",
@@ -592,7 +719,10 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         help=region_help,
     )
     airports.add_argument(
-        "--max-distance-km", type=float, default=1200.0, help=MAX_DISTANCE_HELP
+        "--max-distance-km",
+        type=float,
+        default=DEFAULT_MAX_DISTANCE_KM,
+        help=MAX_DISTANCE_HELP,
     )
     airports.add_argument(
         "--dest",
@@ -631,6 +761,11 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         )
     roundtrip.set_defaults(airlines_config_path=settings.path)
     apply_defaults(settings, {"roundtrip": roundtrip, "airports": airports})
+    # LOG-DECISION-99: the region weekend of oneway is the radius of roundtrip.
+    oneway.set_defaults(
+        center=roundtrip.get_default("center"),
+        max_distance_km=roundtrip.get_default("max_distance_km"),
+    )
     return parser
 
 
@@ -738,17 +873,40 @@ def _roundtrip_query(args) -> RoundtripQuery:
     )
 
 
+def _airline_source(args) -> str:
+    """Where ``--airlines`` came from, for the message of an invalid code."""
+    if args.airlines_config_path is not None and "airlines" not in args.given:
+        return f"{args.airlines_config_path}: 'airlines'"
+    return "--airlines"
+
+
+def _write_output(payload: dict, path: Path, error_console: Console) -> bool:
+    """Write the JSON payload to ``--output``; False after reporting a failure."""
+    import json
+
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+    except OSError as exc:
+        error_console.print(
+            f"[bold red]Error:[/bold red] --output {escape(str(path))}: "
+            f"{escape(str(exc))}",
+            soft_wrap=True,
+        )
+        return False
+    error_console.print(f"Wrote {escape(str(path))}", soft_wrap=True)
+    return True
+
+
 def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
     started = monotonic()
     console = Console()
     error_console = error_console or Console(stderr=True)
     reporter = Reporter(console=error_console, quiet=args.quiet)
 
-    airline_source = (
-        f"{args.airlines_config_path}: 'airlines'"
-        if args.airlines_config_path is not None and "airlines" not in args.given
-        else "--airlines"
-    )
+    airline_source = _airline_source(args)
     query = _roundtrip_query(args)
     try:
         plan = prepare_roundtrip(
@@ -965,14 +1123,8 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
         windows=windows,
     )
 
-    if args.output:
-        import json
-
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
-        error_console.print(f"Wrote {args.output}")
+    if args.output and not _write_output(payload, args.output, error_console):
+        return 2
 
     if args.format == "json":
         dump_json(payload, console)
@@ -1007,6 +1159,273 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
         cache.stats.misses,
         cache.stats.writes,
         len(failures),
+    )
+    return 0
+
+
+def _oneway_query(args) -> OnewayQuery:
+    """The query of ``oneway``; explicit codes are upper-cased here."""
+    return OnewayQuery(
+        origins=_csv_tuple(args.origins),
+        start=args.start,
+        end=args.end,
+        depart_days=(args.depart_days,) if args.depart_days else (),
+        regions=_csv(args.region or ""),
+        countries=frozenset(_csv_tuple(args.countries)),
+        configured_regions=args.regions,
+        center=args.center,
+        max_distance_km=args.max_distance_km,
+        # --dest is alone (DEST_CONFLICT), so both name the explicit airports.
+        airports=_csv_tuple(args.dest or args.add_dest or ""),
+        exclude_countries=frozenset(_csv_tuple(args.exclude_countries)),
+        exclude_codes=frozenset(_csv_tuple(args.exclude)),
+        include_small=args.include_small,
+        depart_after=args.depart_after,
+        depart_before=args.depart_before,
+        airline_codes=tuple(args.airlines.split(",")),
+        allow_codeshare=args.allow_codeshare,
+        settings=_build_settings(args),
+        batch_size=args.batch_size,
+        concurrency=args.concurrency,
+    )
+
+
+def _cities(count: int) -> str:
+    return "city" if count == 1 else "cities"
+
+
+def _oneway_fetch_groups(plan: OnewayPlan) -> str:
+    batches, singles = len(plan.batches), len(plan.explicit)
+    parts = []
+    if batches:
+        parts.append(f"{batches} {'batch' if batches == 1 else 'batches'}")
+    if singles:
+        parts.append(f"{singles} single {'airport' if singles == 1 else 'airports'}")
+    return parts[0] if len(parts) == 1 else f"({' + '.join(parts)})"
+
+
+def _print_oneway_header(
+    plan: OnewayPlan, args, weekdays: frozenset[int], console: Console
+) -> None:
+    days = len(plan.days)
+    cities = build_city_groups(plan.destinations)
+    depart = "every day" if len(weekdays) == 7 else _weekday_label(weekdays)
+    window = plan.window.label()
+    console.print()
+    console.print(f"[bold]One-way flights from {', '.join(plan.origins)}[/bold]")
+    console.print(
+        f"{_date_label(parse_date(args.start))} – {_date_label(parse_date(args.end))}"
+        f" · depart {depart}"
+    )
+    console.print(
+        "Any departure time"
+        if window == "any time"
+        else format_window_line(window, "any time")
+    )
+    if plan.airlines:
+        console.print(_airline_line(plan.airlines, plan.allow_codeshare))
+    console.print(
+        f"{len(plan.destinations)} destination airports in {len(cities)} {_cities(len(cities))} · "
+        f"{days} departure {'day' if days == 1 else 'days'} · up to "
+        f"~{plan.estimated_requests} requests ({days} {'day' if days == 1 else 'days'}"
+        f" × {_oneway_fetch_groups(plan)})"
+    )
+    console.print()
+
+
+def _run_oneway(args, *, error_console: Console | None = None) -> int:
+    started = monotonic()
+    console = Console()
+    error_console = error_console or Console(stderr=True)
+    reporter = Reporter(console=error_console, quiet=args.quiet)
+
+    try:
+        parse_airline_codes(
+            tuple(args.airlines.split(",")), source=_airline_source(args)
+        )
+        plan = prepare_oneway(
+            _oneway_query(args), today=date.today(), airport_loader=load_airports
+        )
+        weekdays = parse_weekdays(
+            (args.depart_days,) if args.depart_days else WEEKDAY_NAMES
+        )
+    except (OnewayError, AirlineError) as exc:
+        for warning in getattr(exc, "warnings", ()):
+            error_console.print(f"[yellow]warning:[/yellow] {warning}")
+        error_console.print(
+            f"[bold red]Error:[/bold red] {escape(str(exc))}", soft_wrap=True
+        )
+        return 2
+    except AirportDataError as exc:
+        error_console.print(f"[bold red]Error:[/bold red] {exc}")
+        return 2
+
+    for warning in plan.warnings:
+        error_console.print(f"[yellow]warning:[/yellow] {warning}")
+    logger.debug(
+        "%s: %s · %s to %s · %d departure days, %d destinations · %d batches + %d "
+        "single airports · estimated requests: %d (budget: %d)",
+        "Dry run" if args.dry_run else "Plan",
+        ", ".join(plan.origins),
+        args.start,
+        args.end,
+        len(plan.days),
+        len(plan.destinations),
+        len(plan.batches),
+        len(plan.explicit),
+        plan.estimated_requests,
+        args.max_requests,
+    )
+    if args.format == "text":
+        _print_oneway_header(plan, args, weekdays, console)
+
+    if args.dry_run:
+        if args.format == "json":
+            dump_json({"estimated_requests": plan.estimated_requests}, console)
+        error_console.print("[bold]Dry run — no requests made.[/bold]")
+        for day in plan.days[:10]:
+            error_console.print(f"  {_date_label(day)}")
+        if len(plan.days) > 10:
+            error_console.print(f"  … and {len(plan.days) - 10} more departure days")
+        return 0
+
+    if plan.estimated_requests > args.max_requests:
+        error_console.print(
+            f"[bold red]Error:[/bold red] this run needs ~{plan.estimated_requests} "
+            f"requests, above --max-requests {args.max_requests}. Narrow the "
+            "destinations or the dates, or raise the limit."
+        )
+        return 2
+    try:
+        cache = Cache(
+            directory=args.cache_dir or default_cache_dir(),
+            ttl=parse_duration(args.cache_ttl),
+            enabled=args.cache,
+        )
+    except (ValueError, OverflowError) as exc:
+        error_console.print(
+            f"[bold red]Error:[/bold red] --cache-ttl {escape(repr(args.cache_ttl))}: "
+            f"{escape(str(exc))}",
+            soft_wrap=True,
+        )
+        return 2
+    budget = RequestBudget(args.max_requests)
+
+    try:
+        result = run_oneway(plan, cache=cache, budget=budget, progress=reporter)
+    except KeyboardInterrupt:
+        # run_oneway cancelled the queued fetches; running ones have ended.
+        error_console.print("[bold red]Cancelled.[/bold red]")
+        return 130
+    except OnewayAborted as exc:
+        error_console.print(
+            f"[bold red]Error:[/bold red] {escape(str(exc))}", soft_wrap=True
+        )
+        return 2
+    except Exception as exc:
+        logger.debug("Search failed", exc_info=True)
+        error_console.print(f"[bold red]Error:[/bold red] {type(exc).__name__}: {exc}")
+        return 2
+
+    failed = [
+        f"{failure.day.isoformat()} {','.join(failure.codes)}: {failure.message}"
+        for failure in result.failures
+    ]
+    if failed and len(failed) == len(plan.fetches):
+        error_console.print(
+            f"[bold red]Error:[/bold red] all {len(failed)} one-way requests "
+            f"failed; first: {escape(failed[0])}",
+            soft_wrap=True,
+        )
+        return 2
+    if failed:
+        error_console.print(
+            f"[yellow]warning:[/yellow] {len(failed)} one-way requests failed; "
+            f"first: {escape(failed[0])}",
+            soft_wrap=True,
+        )
+    if not result.cities:
+        explanation = (
+            "No flight matched the search with "
+            f"--airlines {','.join(sorted(plan.airlines))}. Try adjusting the "
+            "airline filter or widening the dates or destinations."
+            if plan.airlines
+            else "Google returned no flights for the selected airports and dates. "
+            "Try wider dates or destinations."
+        )
+        error_console.print(
+            f"[bold red]No one-way flights found.[/bold red] {explanation}"
+        )
+        return 1
+
+    shown = list(result.cities[: args.top])
+    cities = build_city_groups(plan.destinations)
+    stats = {
+        "destination_airports": len(plan.destinations),
+        "cities": len(cities),
+        "departure_days": len(plan.days),
+        "batches": len(plan.batches),
+        "single_airports": len(plan.explicit),
+        "estimated_requests": plan.estimated_requests,
+        "cities_found": len(result.cities),
+        "requests": result.requests,
+        "cache_hits": cache.stats.hits,
+        "cache_misses": cache.stats.misses,
+        "failures": len(failed),
+    }
+    query = {
+        "origins": list(plan.origins),
+        "depart_days": sorted(weekdays),
+        "start": parse_date(args.start).isoformat(),
+        "end": parse_date(args.end).isoformat(),
+        "regions": list(_csv(args.region)) if args.region else None,
+        "countries": list(_csv_tuple(args.countries)) if args.countries else None,
+        "destinations": list(_csv_tuple(args.dest)) if args.dest else None,
+        "added_destinations": (
+            list(_csv_tuple(args.add_dest)) if args.add_dest else None
+        ),
+        "airlines": sorted(plan.airlines),
+        "allow_codeshare": bool(plan.airlines) and plan.allow_codeshare,
+        "settings": plan.settings.cache_key(),
+    }
+    payload = oneway_payload(
+        shown,
+        settings=plan.settings,
+        query=query,
+        stats=stats,
+        failed=failed,
+        windows={"departure": plan.window.label()},
+    )
+
+    if args.output and not _write_output(payload, args.output, error_console):
+        return 2
+
+    if args.format == "json":
+        dump_json(payload, console)
+    else:
+        render_oneway(
+            shown,
+            settings=plan.settings,
+            console=console,
+            query_lines=[
+                (
+                    f"{len(plan.destinations)} airports · {len(cities)} {_cities(len(cities))} · "
+                    f"{stats['requests']} requests · cache {stats['cache_hits']} hits"
+                )
+            ],
+            verbose=args.verbose,
+        )
+
+    logger.debug(
+        "Finished in %.0f ms · cities shown: %d · requests: %d · cache: %d hits, "
+        "%d misses, %d writes · failures: %d",
+        (monotonic() - started) * 1000,
+        len(shown),
+        result.requests,
+        cache.stats.hits,
+        cache.stats.misses,
+        cache.stats.writes,
+        len(failed),
     )
     return 0
 
@@ -1058,7 +1477,7 @@ def _run_refresh(args) -> int:
 
 
 ROUNDTRIP_COMMANDS = ("roundtrip", "weekend")
-CONFIGURED_COMMANDS = (*ROUNDTRIP_COMMANDS, "airports", "web")
+CONFIGURED_COMMANDS = (*ROUNDTRIP_COMMANDS, "oneway", "airports", "web")
 
 
 def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
@@ -1109,7 +1528,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "web":
         with _debug_logging(args.debug):
             return _run_web(parser, args.port)
-    if args.command in CONFIGURED_COMMANDS:
+    if args.command in (*ROUNDTRIP_COMMANDS, "airports"):
         _drop_file_selection(args)
     if args.command in ROUNDTRIP_COMMANDS:
         if _dest_conflict(args):
@@ -1118,6 +1537,17 @@ def main(argv: list[str] | None = None) -> int:
             return _run_roundtrip(args)
         with _debug_logging(args.debug) as error_console:
             return _run_roundtrip(args, error_console=error_console)
+    if args.command == "oneway":
+        if _dest_conflict(args):
+            args.usage_error(DEST_CONFLICT)
+        if not (args.dest or args.add_dest or args.region or args.countries):
+            args.usage_error(ONEWAY_NO_DESTINATION)
+        if args.top < 1:
+            args.usage_error("--top must be at least 1")
+        if not args.debug:
+            return _run_oneway(args)
+        with _debug_logging(args.debug) as error_console:
+            return _run_oneway(args, error_console=error_console)
     if args.command == "airports":
         return _run_airports(args)
     if args.command == "refresh-airports":

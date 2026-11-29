@@ -1,0 +1,25 @@
+
+One-way flights from FRA, STR
+Fri 05 Mar 2027 – Sun 07 Mar 2027 · depart every day
+depart 15:00–23:59 (local times)
+2 destination airports in 1 city · 3 departure days · up to ~3 requests (3 days × 1 batch)
+
+
+2 airports · 1 city · 3 requests · cache 0 hits
+
+1  €44  Rome (IT) · 1 segment · 12 flights
+        Fri 05.03.  FRA → CIA  18:40 – 20:17  VY 523
+        flight link: https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDQ0lBKgJWWTIDNTIzagcIARIDRlJBcgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
+        €50 · 1 segment
+        Fri 05.03.  STR → CIA  18:40 – 20:49  FR 555
+        flight link: https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDQ0lBKgJGUjIDNTU1agcIARIDU1RScgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
+        €53 · 1 segment
+        Sat 06.03.  FRA → CIA  18:40 – 20:17  VY 523
+        flight link: https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDQ0lBKgJWWTIDNTIzagcIARIDRlJBcgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
+        €59 · 1 segment
+        Fri 05.03.  FRA → FCO  18:40 – 20:28  FR 534
+        flight link: https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDRkNPKgJGUjIDNTM0agcIARIDRlJBcgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
+        €59 · 1 segment
+        Sat 06.03.  STR → CIA  18:40 – 20:49  FR 555
+        flight link: https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDQ0lBKgJGUjIDNTU1agcIARIDU1RScgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
+        … and 7 more flights

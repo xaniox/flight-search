@@ -1,0 +1,2922 @@
+{
+  "query": {
+    "origins": [
+      "FRA",
+      "STR"
+    ],
+    "depart_days": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "start": "2027-03-05",
+    "end": "2027-03-07",
+    "regions": null,
+    "countries": [
+      "IT",
+      "ES"
+    ],
+    "destinations": null,
+    "added_destinations": [
+      "LIS"
+    ],
+    "airlines": [],
+    "allow_codeshare": false,
+    "settings": {
+      "cabin": "ECONOMY",
+      "max_stops": "ANY",
+      "adults": 1,
+      "currency": "EUR",
+      "country": "DE",
+      "language": "de-DE"
+    }
+  },
+  "windows": {
+    "departure": "any time"
+  },
+  "stats": {
+    "destination_airports": 6,
+    "cities": 4,
+    "departure_days": 3,
+    "batches": 1,
+    "single_airports": 1,
+    "estimated_requests": 6,
+    "cities_found": 4,
+    "requests": 6,
+    "cache_hits": 0,
+    "cache_misses": 6,
+    "failures": 0
+  },
+  "count": 72,
+  "results": [
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 32.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 32.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T08:47:00",
+        "stops": 0,
+        "duration": 97,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "522",
+            "origin": "FRA",
+            "destination": "CIA",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T08:47:00",
+            "duration": 97,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDQ0lBKgJWWTIDNTIyagcIARIDRlJBcgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 38.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 38.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T09:19:00",
+        "stops": 0,
+        "duration": 129,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "554",
+            "origin": "STR",
+            "destination": "CIA",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T09:19:00",
+            "duration": 129,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDQ0lBKgJGUjIDNTU0agcIARIDU1RScgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 41.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 41.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T07:10:00",
+        "arrival": "2027-03-06T08:47:00",
+        "stops": 0,
+        "duration": 97,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "522",
+            "origin": "FRA",
+            "destination": "CIA",
+            "departure": "2027-03-06T07:10:00",
+            "arrival": "2027-03-06T08:47:00",
+            "duration": 97,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDQ0lBKgJWWTIDNTIyagcIARIDRlJBcgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 44.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 44.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T18:40:00",
+        "arrival": "2027-03-05T20:17:00",
+        "stops": 0,
+        "duration": 97,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "523",
+            "origin": "FRA",
+            "destination": "CIA",
+            "departure": "2027-03-05T18:40:00",
+            "arrival": "2027-03-05T20:17:00",
+            "duration": 97,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDQ0lBKgJWWTIDNTIzagcIARIDRlJBcgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 47.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 47.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T08:58:00",
+        "stops": 0,
+        "duration": 108,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "533",
+            "origin": "FRA",
+            "destination": "FCO",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T08:58:00",
+            "duration": 108,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDRkNPKgJGUjIDNTMzagcIARIDRlJBcgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 47.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 47.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T07:10:00",
+        "arrival": "2027-03-06T09:19:00",
+        "stops": 0,
+        "duration": 129,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "554",
+            "origin": "STR",
+            "destination": "CIA",
+            "departure": "2027-03-06T07:10:00",
+            "arrival": "2027-03-06T09:19:00",
+            "duration": 129,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDQ0lBKgJGUjIDNTU0agcIARIDU1RScgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 50.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 50.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T07:10:00",
+        "arrival": "2027-03-07T08:47:00",
+        "stops": 0,
+        "duration": 97,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "522",
+            "origin": "FRA",
+            "destination": "CIA",
+            "departure": "2027-03-07T07:10:00",
+            "arrival": "2027-03-07T08:47:00",
+            "duration": 97,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0ZSQRIKMjAyNy0wMy0wNxoDQ0lBKgJWWTIDNTIyagcIARIDRlJBcgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 50.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 50.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T18:40:00",
+        "arrival": "2027-03-05T20:49:00",
+        "stops": 0,
+        "duration": 129,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "555",
+            "origin": "STR",
+            "destination": "CIA",
+            "departure": "2027-03-05T18:40:00",
+            "arrival": "2027-03-05T20:49:00",
+            "duration": 129,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDQ0lBKgJGUjIDNTU1agcIARIDU1RScgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 53.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 53.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T18:40:00",
+        "arrival": "2027-03-06T20:17:00",
+        "stops": 0,
+        "duration": 97,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "523",
+            "origin": "FRA",
+            "destination": "CIA",
+            "departure": "2027-03-06T18:40:00",
+            "arrival": "2027-03-06T20:17:00",
+            "duration": 97,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDQ0lBKgJWWTIDNTIzagcIARIDRlJBcgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 53.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 53.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T09:30:00",
+        "stops": 0,
+        "duration": 140,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "565",
+            "origin": "STR",
+            "destination": "FCO",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T09:30:00",
+            "duration": 140,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDRkNPKgJMSDIDNTY1agcIARIDU1RScgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 56.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 56.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T07:10:00",
+        "arrival": "2027-03-06T08:58:00",
+        "stops": 0,
+        "duration": 108,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "533",
+            "origin": "FRA",
+            "destination": "FCO",
+            "departure": "2027-03-06T07:10:00",
+            "arrival": "2027-03-06T08:58:00",
+            "duration": 108,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDRkNPKgJGUjIDNTMzagcIARIDRlJBcgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 56.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 56.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T07:10:00",
+        "arrival": "2027-03-07T09:19:00",
+        "stops": 0,
+        "duration": 129,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "554",
+            "origin": "STR",
+            "destination": "CIA",
+            "departure": "2027-03-07T07:10:00",
+            "arrival": "2027-03-07T09:19:00",
+            "duration": 129,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA1NUUhIKMjAyNy0wMy0wNxoDQ0lBKgJGUjIDNTU0agcIARIDU1RScgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 59.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 59.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T18:40:00",
+        "arrival": "2027-03-05T20:28:00",
+        "stops": 0,
+        "duration": 108,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "534",
+            "origin": "FRA",
+            "destination": "FCO",
+            "departure": "2027-03-05T18:40:00",
+            "arrival": "2027-03-05T20:28:00",
+            "duration": 108,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDRkNPKgJGUjIDNTM0agcIARIDRlJBcgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 59.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 59.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T18:40:00",
+        "arrival": "2027-03-06T20:49:00",
+        "stops": 0,
+        "duration": 129,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "555",
+            "origin": "STR",
+            "destination": "CIA",
+            "departure": "2027-03-06T18:40:00",
+            "arrival": "2027-03-06T20:49:00",
+            "duration": 129,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDQ0lBKgJGUjIDNTU1agcIARIDU1RScgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 62.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 62.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T18:40:00",
+        "arrival": "2027-03-07T20:17:00",
+        "stops": 0,
+        "duration": 97,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "523",
+            "origin": "FRA",
+            "destination": "CIA",
+            "departure": "2027-03-07T18:40:00",
+            "arrival": "2027-03-07T20:17:00",
+            "duration": 97,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0ZSQRIKMjAyNy0wMy0wNxoDQ0lBKgJWWTIDNTIzagcIARIDRlJBcgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 62.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 62.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T07:10:00",
+        "arrival": "2027-03-06T09:30:00",
+        "stops": 0,
+        "duration": 140,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "565",
+            "origin": "STR",
+            "destination": "FCO",
+            "departure": "2027-03-06T07:10:00",
+            "arrival": "2027-03-06T09:30:00",
+            "duration": 140,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDRkNPKgJMSDIDNTY1agcIARIDU1RScgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 65.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 65.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T07:10:00",
+        "arrival": "2027-03-07T08:58:00",
+        "stops": 0,
+        "duration": 108,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "533",
+            "origin": "FRA",
+            "destination": "FCO",
+            "departure": "2027-03-07T07:10:00",
+            "arrival": "2027-03-07T08:58:00",
+            "duration": 108,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0ZSQRIKMjAyNy0wMy0wNxoDRkNPKgJGUjIDNTMzagcIARIDRlJBcgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 65.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 65.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T18:40:00",
+        "arrival": "2027-03-05T21:00:00",
+        "stops": 0,
+        "duration": 140,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "566",
+            "origin": "STR",
+            "destination": "FCO",
+            "departure": "2027-03-05T18:40:00",
+            "arrival": "2027-03-05T21:00:00",
+            "duration": 140,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDRkNPKgJMSDIDNTY2agcIARIDU1RScgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 68.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 68.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T18:40:00",
+        "arrival": "2027-03-06T20:28:00",
+        "stops": 0,
+        "duration": 108,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "534",
+            "origin": "FRA",
+            "destination": "FCO",
+            "departure": "2027-03-06T18:40:00",
+            "arrival": "2027-03-06T20:28:00",
+            "duration": 108,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDRkNPKgJGUjIDNTM0agcIARIDRlJBcgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 68.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 68.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T18:40:00",
+        "arrival": "2027-03-07T20:49:00",
+        "stops": 0,
+        "duration": 129,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "555",
+            "origin": "STR",
+            "destination": "CIA",
+            "departure": "2027-03-07T18:40:00",
+            "arrival": "2027-03-07T20:49:00",
+            "duration": 129,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA1NUUhIKMjAyNy0wMy0wNxoDQ0lBKgJGUjIDNTU1agcIARIDU1RScgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 71.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 71.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T07:10:00",
+        "arrival": "2027-03-07T09:30:00",
+        "stops": 0,
+        "duration": 140,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "565",
+            "origin": "STR",
+            "destination": "FCO",
+            "departure": "2027-03-07T07:10:00",
+            "arrival": "2027-03-07T09:30:00",
+            "duration": 140,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA1NUUhIKMjAyNy0wMy0wNxoDRkNPKgJMSDIDNTY1agcIARIDU1RScgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 74.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 74.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T18:40:00",
+        "arrival": "2027-03-06T21:00:00",
+        "stops": 0,
+        "duration": 140,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "566",
+            "origin": "STR",
+            "destination": "FCO",
+            "departure": "2027-03-06T18:40:00",
+            "arrival": "2027-03-06T21:00:00",
+            "duration": 140,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDRkNPKgJMSDIDNTY2agcIARIDU1RScgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 77.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 77.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T18:40:00",
+        "arrival": "2027-03-07T20:28:00",
+        "stops": 0,
+        "duration": 108,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "534",
+            "origin": "FRA",
+            "destination": "FCO",
+            "departure": "2027-03-07T18:40:00",
+            "arrival": "2027-03-07T20:28:00",
+            "duration": 108,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0ZSQRIKMjAyNy0wMy0wNxoDRkNPKgJGUjIDNTM0agcIARIDRlJBcgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 83.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 83.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T18:40:00",
+        "arrival": "2027-03-07T21:00:00",
+        "stops": 0,
+        "duration": 140,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "566",
+            "origin": "STR",
+            "destination": "FCO",
+            "departure": "2027-03-07T18:40:00",
+            "arrival": "2027-03-07T21:00:00",
+            "duration": 140,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA1NUUhIKMjAyNy0wMy0wNxoDRkNPKgJMSDIDNTY2agcIARIDU1RScgcIARIDRkNPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 33.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 33.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T09:12:00",
+        "stops": 0,
+        "duration": 122,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "547",
+            "origin": "FRA",
+            "destination": "PMI",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T09:12:00",
+            "duration": 122,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDUE1JKgJMSDIDNTQ3agcIARIDRlJBcgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 39.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 39.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T09:44:00",
+        "stops": 0,
+        "duration": 154,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "579",
+            "origin": "STR",
+            "destination": "PMI",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T09:44:00",
+            "duration": 154,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDUE1JKgJWWTIDNTc5agcIARIDU1RScgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 42.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 42.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T07:10:00",
+        "arrival": "2027-03-06T09:12:00",
+        "stops": 0,
+        "duration": 122,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "547",
+            "origin": "FRA",
+            "destination": "PMI",
+            "departure": "2027-03-06T07:10:00",
+            "arrival": "2027-03-06T09:12:00",
+            "duration": 122,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDUE1JKgJMSDIDNTQ3agcIARIDRlJBcgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 45.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 45.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T18:40:00",
+        "arrival": "2027-03-05T20:42:00",
+        "stops": 0,
+        "duration": 122,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "548",
+            "origin": "FRA",
+            "destination": "PMI",
+            "departure": "2027-03-05T18:40:00",
+            "arrival": "2027-03-05T20:42:00",
+            "duration": 122,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDUE1JKgJMSDIDNTQ4agcIARIDRlJBcgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 48.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 48.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T07:10:00",
+        "arrival": "2027-03-06T09:44:00",
+        "stops": 0,
+        "duration": 154,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "579",
+            "origin": "STR",
+            "destination": "PMI",
+            "departure": "2027-03-06T07:10:00",
+            "arrival": "2027-03-06T09:44:00",
+            "duration": 154,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDUE1JKgJWWTIDNTc5agcIARIDU1RScgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 51.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 51.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T07:10:00",
+        "arrival": "2027-03-07T09:12:00",
+        "stops": 0,
+        "duration": 122,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "547",
+            "origin": "FRA",
+            "destination": "PMI",
+            "departure": "2027-03-07T07:10:00",
+            "arrival": "2027-03-07T09:12:00",
+            "duration": 122,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0ZSQRIKMjAyNy0wMy0wNxoDUE1JKgJMSDIDNTQ3agcIARIDRlJBcgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 51.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 51.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T18:40:00",
+        "arrival": "2027-03-05T21:14:00",
+        "stops": 0,
+        "duration": 154,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "580",
+            "origin": "STR",
+            "destination": "PMI",
+            "departure": "2027-03-05T18:40:00",
+            "arrival": "2027-03-05T21:14:00",
+            "duration": 154,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDUE1JKgJWWTIDNTgwagcIARIDU1RScgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 54.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 54.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T18:40:00",
+        "arrival": "2027-03-06T20:42:00",
+        "stops": 0,
+        "duration": 122,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "548",
+            "origin": "FRA",
+            "destination": "PMI",
+            "departure": "2027-03-06T18:40:00",
+            "arrival": "2027-03-06T20:42:00",
+            "duration": 122,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDUE1JKgJMSDIDNTQ4agcIARIDRlJBcgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 57.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 57.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T07:10:00",
+        "arrival": "2027-03-07T09:44:00",
+        "stops": 0,
+        "duration": 154,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "579",
+            "origin": "STR",
+            "destination": "PMI",
+            "departure": "2027-03-07T07:10:00",
+            "arrival": "2027-03-07T09:44:00",
+            "duration": 154,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA1NUUhIKMjAyNy0wMy0wNxoDUE1JKgJWWTIDNTc5agcIARIDU1RScgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 60.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 60.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T18:40:00",
+        "arrival": "2027-03-06T21:14:00",
+        "stops": 0,
+        "duration": 154,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "580",
+            "origin": "STR",
+            "destination": "PMI",
+            "departure": "2027-03-06T18:40:00",
+            "arrival": "2027-03-06T21:14:00",
+            "duration": 154,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDUE1JKgJWWTIDNTgwagcIARIDU1RScgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 63.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 63.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T18:40:00",
+        "arrival": "2027-03-07T20:42:00",
+        "stops": 0,
+        "duration": 122,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "548",
+            "origin": "FRA",
+            "destination": "PMI",
+            "departure": "2027-03-07T18:40:00",
+            "arrival": "2027-03-07T20:42:00",
+            "duration": 122,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0ZSQRIKMjAyNy0wMy0wNxoDUE1JKgJMSDIDNTQ4agcIARIDRlJBcgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 69.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 69.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T18:40:00",
+        "arrival": "2027-03-07T21:14:00",
+        "stops": 0,
+        "duration": 154,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "580",
+            "origin": "STR",
+            "destination": "PMI",
+            "departure": "2027-03-07T18:40:00",
+            "arrival": "2027-03-07T21:14:00",
+            "duration": 154,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA1NUUhIKMjAyNy0wMy0wNxoDUE1JKgJWWTIDNTgwagcIARIDU1RScgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 52.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 52.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T09:14:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "549",
+            "origin": "FRA",
+            "destination": "LIS",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T09:14:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDTElTKgJWWTIDNTQ5agcIARIDRlJBcgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 58.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 58.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T08:46:00",
+        "stops": 0,
+        "duration": 96,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "581",
+            "origin": "STR",
+            "destination": "LIS",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T08:46:00",
+            "duration": 96,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDTElTKgJGUjIDNTgxagcIARIDU1RScgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 61.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 61.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T07:10:00",
+        "arrival": "2027-03-06T09:14:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "549",
+            "origin": "FRA",
+            "destination": "LIS",
+            "departure": "2027-03-06T07:10:00",
+            "arrival": "2027-03-06T09:14:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDTElTKgJWWTIDNTQ5agcIARIDRlJBcgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 64.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 64.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T18:40:00",
+        "arrival": "2027-03-05T20:44:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "550",
+            "origin": "FRA",
+            "destination": "LIS",
+            "departure": "2027-03-05T18:40:00",
+            "arrival": "2027-03-05T20:44:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDTElTKgJWWTIDNTUwagcIARIDRlJBcgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 67.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 67.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T07:10:00",
+        "arrival": "2027-03-06T08:46:00",
+        "stops": 0,
+        "duration": 96,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "581",
+            "origin": "STR",
+            "destination": "LIS",
+            "departure": "2027-03-06T07:10:00",
+            "arrival": "2027-03-06T08:46:00",
+            "duration": 96,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDTElTKgJGUjIDNTgxagcIARIDU1RScgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 70.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 70.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T18:40:00",
+        "arrival": "2027-03-05T20:16:00",
+        "stops": 0,
+        "duration": 96,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "582",
+            "origin": "STR",
+            "destination": "LIS",
+            "departure": "2027-03-05T18:40:00",
+            "arrival": "2027-03-05T20:16:00",
+            "duration": 96,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDTElTKgJGUjIDNTgyagcIARIDU1RScgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 70.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 70.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T07:10:00",
+        "arrival": "2027-03-07T09:14:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "549",
+            "origin": "FRA",
+            "destination": "LIS",
+            "departure": "2027-03-07T07:10:00",
+            "arrival": "2027-03-07T09:14:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0ZSQRIKMjAyNy0wMy0wNxoDTElTKgJWWTIDNTQ5agcIARIDRlJBcgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 73.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 73.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T18:40:00",
+        "arrival": "2027-03-06T20:44:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "550",
+            "origin": "FRA",
+            "destination": "LIS",
+            "departure": "2027-03-06T18:40:00",
+            "arrival": "2027-03-06T20:44:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDTElTKgJWWTIDNTUwagcIARIDRlJBcgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 76.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 76.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T07:10:00",
+        "arrival": "2027-03-07T08:46:00",
+        "stops": 0,
+        "duration": 96,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "581",
+            "origin": "STR",
+            "destination": "LIS",
+            "departure": "2027-03-07T07:10:00",
+            "arrival": "2027-03-07T08:46:00",
+            "duration": 96,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA1NUUhIKMjAyNy0wMy0wNxoDTElTKgJGUjIDNTgxagcIARIDU1RScgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 79.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 79.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T18:40:00",
+        "arrival": "2027-03-06T20:16:00",
+        "stops": 0,
+        "duration": 96,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "582",
+            "origin": "STR",
+            "destination": "LIS",
+            "departure": "2027-03-06T18:40:00",
+            "arrival": "2027-03-06T20:16:00",
+            "duration": 96,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDTElTKgJGUjIDNTgyagcIARIDU1RScgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 82.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 82.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T18:40:00",
+        "arrival": "2027-03-07T20:44:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "550",
+            "origin": "FRA",
+            "destination": "LIS",
+            "departure": "2027-03-07T18:40:00",
+            "arrival": "2027-03-07T20:44:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0ZSQRIKMjAyNy0wMy0wNxoDTElTKgJWWTIDNTUwagcIARIDRlJBcgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 88.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 88.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T18:40:00",
+        "arrival": "2027-03-07T20:16:00",
+        "stops": 0,
+        "duration": 96,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "582",
+            "origin": "STR",
+            "destination": "LIS",
+            "departure": "2027-03-07T18:40:00",
+            "arrival": "2027-03-07T20:16:00",
+            "duration": 96,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA1NUUhIKMjAyNy0wMy0wNxoDTElTKgJGUjIDNTgyagcIARIDU1RScgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 55.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 55.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T08:53:00",
+        "stops": 0,
+        "duration": 103,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "528",
+            "origin": "FRA",
+            "destination": "BCN",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T08:53:00",
+            "duration": 103,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDQkNOKgJWWTIDNTI4agcIARIDRlJBcgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 61.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 61.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T09:14:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "549",
+            "origin": "FRA",
+            "destination": "GRO",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T09:14:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDR1JPKgJWWTIDNTQ5agcIARIDRlJBcgcIARIDR1JPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 61.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 61.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T09:25:00",
+        "stops": 0,
+        "duration": 135,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "560",
+            "origin": "STR",
+            "destination": "BCN",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T09:25:00",
+            "duration": 135,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDQkNOKgJGUjIDNTYwagcIARIDU1RScgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 64.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 64.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T07:10:00",
+        "arrival": "2027-03-06T08:53:00",
+        "stops": 0,
+        "duration": 103,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "528",
+            "origin": "FRA",
+            "destination": "BCN",
+            "departure": "2027-03-06T07:10:00",
+            "arrival": "2027-03-06T08:53:00",
+            "duration": 103,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDQkNOKgJWWTIDNTI4agcIARIDRlJBcgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 67.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 67.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T08:46:00",
+        "stops": 0,
+        "duration": 96,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "581",
+            "origin": "STR",
+            "destination": "GRO",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T08:46:00",
+            "duration": 96,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDR1JPKgJGUjIDNTgxagcIARIDU1RScgcIARIDR1JPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 67.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 67.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T18:40:00",
+        "arrival": "2027-03-05T20:23:00",
+        "stops": 0,
+        "duration": 103,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "529",
+            "origin": "FRA",
+            "destination": "BCN",
+            "departure": "2027-03-05T18:40:00",
+            "arrival": "2027-03-05T20:23:00",
+            "duration": 103,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDQkNOKgJWWTIDNTI5agcIARIDRlJBcgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 70.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 70.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T07:10:00",
+        "arrival": "2027-03-06T09:14:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "549",
+            "origin": "FRA",
+            "destination": "GRO",
+            "departure": "2027-03-06T07:10:00",
+            "arrival": "2027-03-06T09:14:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDR1JPKgJWWTIDNTQ5agcIARIDRlJBcgcIARIDR1JPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 70.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 70.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T07:10:00",
+        "arrival": "2027-03-06T09:25:00",
+        "stops": 0,
+        "duration": 135,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "560",
+            "origin": "STR",
+            "destination": "BCN",
+            "departure": "2027-03-06T07:10:00",
+            "arrival": "2027-03-06T09:25:00",
+            "duration": 135,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDQkNOKgJGUjIDNTYwagcIARIDU1RScgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 73.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 73.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T07:10:00",
+        "arrival": "2027-03-07T08:53:00",
+        "stops": 0,
+        "duration": 103,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "528",
+            "origin": "FRA",
+            "destination": "BCN",
+            "departure": "2027-03-07T07:10:00",
+            "arrival": "2027-03-07T08:53:00",
+            "duration": 103,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0ZSQRIKMjAyNy0wMy0wNxoDQkNOKgJWWTIDNTI4agcIARIDRlJBcgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 73.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 73.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T18:40:00",
+        "arrival": "2027-03-05T20:44:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "550",
+            "origin": "FRA",
+            "destination": "GRO",
+            "departure": "2027-03-05T18:40:00",
+            "arrival": "2027-03-05T20:44:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDR1JPKgJWWTIDNTUwagcIARIDRlJBcgcIARIDR1JPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 73.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 73.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T18:40:00",
+        "arrival": "2027-03-05T20:55:00",
+        "stops": 0,
+        "duration": 135,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "561",
+            "origin": "STR",
+            "destination": "BCN",
+            "departure": "2027-03-05T18:40:00",
+            "arrival": "2027-03-05T20:55:00",
+            "duration": 135,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDQkNOKgJGUjIDNTYxagcIARIDU1RScgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 76.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 76.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T07:10:00",
+        "arrival": "2027-03-06T08:46:00",
+        "stops": 0,
+        "duration": 96,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "581",
+            "origin": "STR",
+            "destination": "GRO",
+            "departure": "2027-03-06T07:10:00",
+            "arrival": "2027-03-06T08:46:00",
+            "duration": 96,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDR1JPKgJGUjIDNTgxagcIARIDU1RScgcIARIDR1JPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 76.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 76.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T18:40:00",
+        "arrival": "2027-03-06T20:23:00",
+        "stops": 0,
+        "duration": 103,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "529",
+            "origin": "FRA",
+            "destination": "BCN",
+            "departure": "2027-03-06T18:40:00",
+            "arrival": "2027-03-06T20:23:00",
+            "duration": 103,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDQkNOKgJWWTIDNTI5agcIARIDRlJBcgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 79.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 79.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T18:40:00",
+        "arrival": "2027-03-05T20:16:00",
+        "stops": 0,
+        "duration": 96,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "582",
+            "origin": "STR",
+            "destination": "GRO",
+            "departure": "2027-03-05T18:40:00",
+            "arrival": "2027-03-05T20:16:00",
+            "duration": 96,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA1NUUhIKMjAyNy0wMy0wNRoDR1JPKgJGUjIDNTgyagcIARIDU1RScgcIARIDR1JPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 79.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 79.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T07:10:00",
+        "arrival": "2027-03-07T09:14:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "549",
+            "origin": "FRA",
+            "destination": "GRO",
+            "departure": "2027-03-07T07:10:00",
+            "arrival": "2027-03-07T09:14:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0ZSQRIKMjAyNy0wMy0wNxoDR1JPKgJWWTIDNTQ5agcIARIDRlJBcgcIARIDR1JPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 79.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 79.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T07:10:00",
+        "arrival": "2027-03-07T09:25:00",
+        "stops": 0,
+        "duration": 135,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "560",
+            "origin": "STR",
+            "destination": "BCN",
+            "departure": "2027-03-07T07:10:00",
+            "arrival": "2027-03-07T09:25:00",
+            "duration": 135,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA1NUUhIKMjAyNy0wMy0wNxoDQkNOKgJGUjIDNTYwagcIARIDU1RScgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 82.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 82.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T18:40:00",
+        "arrival": "2027-03-06T20:44:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "550",
+            "origin": "FRA",
+            "destination": "GRO",
+            "departure": "2027-03-06T18:40:00",
+            "arrival": "2027-03-06T20:44:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA0ZSQRIKMjAyNy0wMy0wNhoDR1JPKgJWWTIDNTUwagcIARIDRlJBcgcIARIDR1JPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 82.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 82.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T18:40:00",
+        "arrival": "2027-03-06T20:55:00",
+        "stops": 0,
+        "duration": 135,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "561",
+            "origin": "STR",
+            "destination": "BCN",
+            "departure": "2027-03-06T18:40:00",
+            "arrival": "2027-03-06T20:55:00",
+            "duration": 135,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDQkNOKgJGUjIDNTYxagcIARIDU1RScgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 85.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 85.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T07:10:00",
+        "arrival": "2027-03-07T08:46:00",
+        "stops": 0,
+        "duration": 96,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "581",
+            "origin": "STR",
+            "destination": "GRO",
+            "departure": "2027-03-07T07:10:00",
+            "arrival": "2027-03-07T08:46:00",
+            "duration": 96,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA1NUUhIKMjAyNy0wMy0wNxoDR1JPKgJGUjIDNTgxagcIARIDU1RScgcIARIDR1JPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 85.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 85.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T18:40:00",
+        "arrival": "2027-03-07T20:23:00",
+        "stops": 0,
+        "duration": 103,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "529",
+            "origin": "FRA",
+            "destination": "BCN",
+            "departure": "2027-03-07T18:40:00",
+            "arrival": "2027-03-07T20:23:00",
+            "duration": 103,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0ZSQRIKMjAyNy0wMy0wNxoDQkNOKgJWWTIDNTI5agcIARIDRlJBcgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-06",
+      "total": 88.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 88.0,
+        "currency": "EUR",
+        "departure": "2027-03-06T18:40:00",
+        "arrival": "2027-03-06T20:16:00",
+        "stops": 0,
+        "duration": 96,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "582",
+            "origin": "STR",
+            "destination": "GRO",
+            "departure": "2027-03-06T18:40:00",
+            "arrival": "2027-03-06T20:16:00",
+            "duration": 96,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA2Ih8KA1NUUhIKMjAyNy0wMy0wNhoDR1JPKgJGUjIDNTgyagcIARIDU1RScgcIARIDR1JPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 91.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 91.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T18:40:00",
+        "arrival": "2027-03-07T20:44:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "550",
+            "origin": "FRA",
+            "destination": "GRO",
+            "departure": "2027-03-07T18:40:00",
+            "arrival": "2027-03-07T20:44:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA0ZSQRIKMjAyNy0wMy0wNxoDR1JPKgJWWTIDNTUwagcIARIDRlJBcgcIARIDR1JPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 91.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 91.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T18:40:00",
+        "arrival": "2027-03-07T20:55:00",
+        "stops": 0,
+        "duration": 135,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "561",
+            "origin": "STR",
+            "destination": "BCN",
+            "departure": "2027-03-07T18:40:00",
+            "arrival": "2027-03-07T20:55:00",
+            "duration": 135,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA1NUUhIKMjAyNy0wMy0wNxoDQkNOKgJGUjIDNTYxagcIARIDU1RScgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-07",
+      "total": 97.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 97.0,
+        "currency": "EUR",
+        "departure": "2027-03-07T18:40:00",
+        "arrival": "2027-03-07T20:16:00",
+        "stops": 0,
+        "duration": 96,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "FR",
+            "airline_name": "Ryanair",
+            "flight_number": "582",
+            "origin": "STR",
+            "destination": "GRO",
+            "departure": "2027-03-07T18:40:00",
+            "arrival": "2027-03-07T20:16:00",
+            "duration": 96,
+            "aircraft": null,
+            "operating_airline": "FR",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA3Ih8KA1NUUhIKMjAyNy0wMy0wNxoDR1JPKgJGUjIDNTgyagcIARIDU1RScgcIARIDR1JPQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    }
+  ],
+  "best_per_city": [
+    {
+      "city": "Rome",
+      "country": "IT",
+      "city_codes": [
+        "CIA",
+        "FCO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 32.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 32.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T08:47:00",
+        "stops": 0,
+        "duration": 97,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "522",
+            "origin": "FRA",
+            "destination": "CIA",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T08:47:00",
+            "duration": 97,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDQ0lBKgJWWTIDNTIyagcIARIDRlJBcgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 33.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 33.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T09:12:00",
+        "stops": 0,
+        "duration": 122,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "Lufthansa",
+            "flight_number": "547",
+            "origin": "FRA",
+            "destination": "PMI",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T09:12:00",
+            "duration": 122,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDUE1JKgJMSDIDNTQ3agcIARIDRlJBcgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Lisbon",
+      "country": "PT",
+      "city_codes": [
+        "LIS"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 52.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 52.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T09:14:00",
+        "stops": 0,
+        "duration": 124,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "549",
+            "origin": "FRA",
+            "destination": "LIS",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T09:14:00",
+            "duration": 124,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDTElTKgJWWTIDNTQ5agcIARIDRlJBcgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    },
+    {
+      "city": "Barcelona",
+      "country": "ES",
+      "city_codes": [
+        "BCN",
+        "GRO"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 55.0,
+      "currency": "EUR",
+      "outbound": {
+        "price": 55.0,
+        "currency": "EUR",
+        "departure": "2027-03-05T07:10:00",
+        "arrival": "2027-03-05T08:53:00",
+        "stops": 0,
+        "duration": 103,
+        "self_transfer": false,
+        "segments": 1,
+        "layovers": [],
+        "legs": [
+          {
+            "airline": "VY",
+            "airline_name": "Vueling",
+            "flight_number": "528",
+            "origin": "FRA",
+            "destination": "BCN",
+            "departure": "2027-03-05T07:10:00",
+            "arrival": "2027-03-05T08:53:00",
+            "duration": 103,
+            "aircraft": null,
+            "operating_airline": "VY",
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDQkNOKgJWWTIDNTI4agcIARIDRlJBcgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    }
+  ],
+  "failed": []
+}

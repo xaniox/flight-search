@@ -1,0 +1,6 @@
+
+One-way flights from FRA, STR
+Fri 05 Mar 2027 – Sun 07 Mar 2027 · depart every day
+Any departure time
+6 destination airports in 4 cities · 3 departure days · up to ~6 requests (3 days × (1 batch + 1 single airport))
+
