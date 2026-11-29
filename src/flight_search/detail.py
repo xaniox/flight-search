@@ -18,11 +18,10 @@ from flight_search.combine import (
     filter_airlines,
     filter_departures,
     filter_return_legs,
-    options_from_cache,
-    options_from_results,
 )
 from flight_search.config import SearchSettings
 from flight_search.fli_api import RequestBudget
+from flight_search.leg_options import fetch_leg_options
 from flight_search.windows import DepartureWindow, ReturnWindow, restrictions_key
 
 logger = logging.getLogger(__name__)
@@ -63,22 +62,33 @@ def fetch_options(
     airports = ", ".join(city_codes)
     route = "Outbound" if direction == "out" else "Return"
     key = _detail_key(home, city_codes, day, direction, settings, restrictions)
-    options = options_from_cache(cache.get(key))
     source = "cache"
-    if options is None:
+
+    def announce() -> None:
         logger.debug(
             "Fetching %s %s from Google · %s",
             route.lower(),
             day,
             airports,
         )
-        budget.acquire()
+
+    def send() -> None:
+        nonlocal source
         source = "Google"
-        results = fli_api.fetch_leg(
-            home, city_codes, day, direction, restrictions, settings
-        )
-        options = options_from_results(results)
-        cache.put(key, [option.to_dict() for option in options])
+
+    options = fetch_leg_options(
+        key,
+        home=home,
+        codes=city_codes,
+        day=day,
+        direction=direction,
+        restrictions=restrictions,
+        settings=settings,
+        cache=cache,
+        budget=budget,
+        before_acquire=announce,
+        before_request=send,
+    )
     logger.debug(
         "%s %s · %s · %s in %.0f ms · options: %d",
         route,

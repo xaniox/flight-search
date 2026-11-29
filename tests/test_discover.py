@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import date, datetime, time, timedelta
 
 from flight_search import fli_api
@@ -348,3 +349,112 @@ def test_discovery_counts_old_format_entry_without_version_as_miss(
     assert result.failures == []
     assert cache.stats.hits == 0
     assert cache.stats.misses == 1
+
+
+# Characterization of the cached fetch flow inside the discovery worker (slice K1).
+
+
+def _failing_transport(monkeypatch, calls, error):
+    def fake_fetch_leg(home, codes, day, direction, restrictions, settings):
+        calls.append((tuple(home), tuple(codes), day, direction))
+        raise error
+
+    monkeypatch.setattr(fli_api, "fetch_leg", fake_fetch_leg)
+
+
+def _discover_with_budget(cache, budget):
+    return run_discovery(
+        destinations=("BCN",),
+        home=("FRA",),
+        depart_dates=[date(2026, 11, 13)],
+        return_dates=[],
+        depart_window=DepartureWindow(),
+        return_window=ReturnWindow(),
+        settings=SearchSettings(),
+        cache=cache,
+        budget=budget,
+        batch_size=10,
+        concurrency=1,
+    )
+
+
+def test_discovery_warm_cache_charges_no_budget(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(fli_api, "detail_results", _two_flight_detail(calls))
+    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    budget = RequestBudget(10)
+
+    first = _discover_with_budget(cache, budget)
+    second = _discover_with_budget(cache, budget)
+
+    assert len(calls) == 1
+    assert budget.used == 1
+    assert (first.requests, second.requests) == (1, 0)
+    assert second.screens["BCN"].out == first.screens["BCN"].out
+
+
+def test_discovery_cached_empty_list_is_a_hit(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(fli_api, "detail_results", _two_flight_detail(calls))
+    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    budget = RequestBudget(10)
+    _seed_out_key_payload(cache, [], DepartureWindow())
+
+    result = _discover_with_budget(cache, budget)
+
+    assert calls == []
+    assert budget.used == 0
+    assert result.requests == 0
+    assert result.failures == []
+    assert result.screens["BCN"].out == {}
+
+
+def test_discovery_budget_error_skips_transport(monkeypatch, tmp_path, caplog):
+    calls = []
+    _failing_transport(monkeypatch, calls, RuntimeError("unreachable"))
+    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    caplog.set_level(logging.DEBUG, logger="flight_search.discover")
+
+    result = _discover_with_budget(cache, RequestBudget(0))
+
+    assert calls == []
+    assert result.requests == 0
+    budget_message = (
+        "Request budget of 0 exhausted. "
+        "Narrow the date range, region or destinations, or raise --max-requests."
+    )
+    assert result.failures == [f"out 2026-11-13 BCN: {budget_message}"]
+    assert result.screens["BCN"].errors == [budget_message]
+    assert list(tmp_path.glob("*.json")) == []
+    assert any(
+        record.getMessage().startswith(
+            "Outbound 2026-11-13 · BCN · request budget failed after "
+        )
+        for record in caplog.records
+    )
+
+
+def test_discovery_transport_error_is_counted_and_reported(
+    monkeypatch, tmp_path, caplog
+):
+    calls = []
+    _failing_transport(monkeypatch, calls, RuntimeError("boom"))
+    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    budget = RequestBudget(10)
+    caplog.set_level(logging.DEBUG, logger="flight_search.discover")
+
+    result = _discover_with_budget(cache, budget)
+
+    assert len(calls) == 1
+    assert budget.used == 1
+    assert result.requests == 1
+    assert result.failures == ["out 2026-11-13 BCN: RuntimeError: boom"]
+    assert result.screens["BCN"].errors == ["RuntimeError: boom"]
+    assert list(tmp_path.glob("*.json")) == []
+    assert any(
+        record.getMessage().startswith(
+            "Outbound 2026-11-13 · BCN · Google failed after "
+        )
+        and record.getMessage().endswith(" ms · RuntimeError: boom")
+        for record in caplog.records
+    )
