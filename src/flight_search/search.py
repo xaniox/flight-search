@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from threading import Event
 from typing import Protocol
 
 from flight_search.airports import AirportInfo, build_city_groups
@@ -29,6 +30,7 @@ from flight_search.detail import (
 )
 from flight_search.discover import plan_batches, run_discovery
 from flight_search.fli_api import RequestBudget, destination_batch_size
+from flight_search.leg_options import LegTransport, check_cancelled
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 logger = logging.getLogger(__name__)
@@ -124,6 +126,8 @@ def run_search(
     cache: Cache,
     budget: RequestBudget,
     progress: SearchProgress | None = None,
+    cancel: Event | None = None,
+    transport: LegTransport | None = None,
 ) -> SearchResult:
     """Run discovery, select the shortlist and confirm it."""
     destinations = request.destinations
@@ -162,11 +166,14 @@ def run_search(
             airlines=request.airlines,
             allow_codeshare=request.allow_codeshare,
             explicit=explicit,
+            cancel=cancel,
+            transport=transport,
         )
     finally:
         if progress:
             progress.stop()
     failures = tuple(discovery.failures)
+    check_cancelled(cancel)
     if progress:
         progress.discovered(failures)
 
@@ -199,6 +206,8 @@ def run_search(
                 return_window=request.return_window,
                 progress=update,
                 singles=discovery.singles,
+                cancel=cancel,
+                transport=transport,
             )
         finally:
             if progress:

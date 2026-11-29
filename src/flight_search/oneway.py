@@ -50,7 +50,12 @@ from flight_search.fli_api import (
     destination_batch_size,
     resolve_airport,
 )
-from flight_search.leg_options import fetch_leg_options
+from flight_search.leg_options import (
+    LegTransport,
+    OnewayCancelled,
+    SearchCancelled,
+    fetch_leg_options,
+)
 from flight_search.search import SearchProgress
 from flight_search.search_setup import (
     AirportLoader,
@@ -73,10 +78,6 @@ class OnewayError(ValueError):
         self.warnings = tuple(warnings)
 
 
-class OnewayCancelled(RuntimeError):
-    """The search was cancelled; no partial result is published."""
-
-
 class OnewayAborted(RuntimeError):
     """Too many fetches failed to continue usefully; no result is published."""
 
@@ -93,10 +94,12 @@ class OnewayQuery:
     countries: frozenset[str] = frozenset()
     configured_regions: Mapping[str, frozenset[str]] = field(default_factory=dict)
     center: Coordinate = KARLSRUHE
-    max_distance_km: float = DEFAULT_MAX_DISTANCE_KM
+    max_distance_km: float | None = DEFAULT_MAX_DISTANCE_KM
     """The radius of the region ``weekend`` around ``center``, as in roundtrip."""
     airports: tuple[str, ...] = ()
     """Explicitly chosen destination airports, each fetched alone."""
+    configured_destination: DestinationChoice | None = None
+    """The browser's configured destination preset, if one was selected."""
     exclude_countries: frozenset[str] = frozenset()
     exclude_codes: frozenset[str] = frozenset()
     """Airports left out of the broad and the explicit destinations."""
@@ -234,12 +237,18 @@ def _destinations(
 ) -> tuple[tuple[AirportInfo, ...], tuple[AirportInfo, ...], list[str]]:
     """The broad and the explicit destinations, and the warnings."""
     exclude = frozenset(origins) | query.exclude_codes
+    preset = query.configured_destination
+    explicit_codes = query.airports
+    if preset is not None:
+        explicit_codes += (*preset.codes, *preset.added_codes)
+        preset = None if preset.codes else replace(preset, added_codes=())
     try:
         broad, warnings = select_destinations(
             BrowserDestinationChoice(
                 regions=query.regions,
                 countries=query.countries,
                 configured_regions=query.configured_regions,
+                configured_default=preset,
                 max_distance_km=query.max_distance_km,
                 exclude_codes=exclude,
                 include_small=query.include_small,
@@ -251,9 +260,11 @@ def _destinations(
     except ValueError as exc:
         raise OnewayError(str(exc)) from exc
     explicit: tuple[AirportInfo, ...] = ()
-    if query.airports:
+    if explicit_codes:
         explicit, explicit_warnings = select_destinations(
-            DestinationChoice(codes=query.airports, exclude_codes=exclude),
+            DestinationChoice(
+                codes=tuple(dict.fromkeys(explicit_codes)), exclude_codes=exclude
+            ),
             airports=catalogue,
             center=query.center,
         )
@@ -360,6 +371,7 @@ def run_oneway(
     budget: RequestBudget,
     progress: SearchProgress | None = None,
     cancel: threading.Event | None = None,
+    transport: LegTransport | None = None,
     failure_ratio: float = 0.1,
     min_consecutive_failures: int = 8,
 ) -> OnewayResult:
@@ -406,8 +418,13 @@ def run_oneway(
                 settings=plan.settings,
                 cache=cache,
                 budget=budget,
+                transport=transport,
+                cancel=cancel,
                 before_request=sent,
             )
+        except SearchCancelled:
+            outcome.skipped = True
+            return outcome
         except Exception as exc:  # noqa: BLE001 - one bad fetch must not kill the run
             message = (
                 str(exc)

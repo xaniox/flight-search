@@ -439,3 +439,69 @@ def test_confirm_options_docstring_says_the_cache_answers_a_repeat_only_when_on(
 
     doc = " ".join((confirm_options.__doc__ or "").split()).lower()
     assert "only when the cache is on" in doc or "with the cache on" in doc
+
+
+def test_cancel_during_last_discovery_fetch_never_starts_confirmation(tmp_path):
+    from threading import Event
+    from unittest.mock import Mock
+
+    from fake_flights import fake_leg_transport
+
+    from flight_search.leg_options import SearchCancelled
+    from flight_search.search import run_search
+
+    cancel = Event()
+    calls = []
+
+    def transport(home, codes, day, direction, restrictions, settings):
+        calls.append((direction, day))
+        if (direction, day) == ("ret", PAIRS[-1].ret):
+            cancel.set()
+        return fake_leg_transport(home, codes, day, direction, restrictions, settings)
+
+    progress = Mock()
+    with pytest.raises(SearchCancelled):
+        run_search(
+            _request(batch_size=10),
+            cache=Cache(tmp_path, timedelta(0)),
+            budget=RequestBudget(None),
+            progress=progress,
+            cancel=cancel,
+            transport=transport,
+        )
+
+    assert calls == [
+        ("out", PAIRS[0].depart),
+        ("out", PAIRS[1].depart),
+        ("ret", PAIRS[0].ret),
+        ("ret", PAIRS[1].ret),
+    ]
+    progress.start.assert_called_once_with("Pricing destinations", 4)
+
+
+def test_cancel_with_two_workers_leaves_the_other_discovery_fetches_queued(tmp_path):
+    from threading import Barrier, Event
+
+    from flight_search.leg_options import SearchCancelled
+    from flight_search.search import run_search
+
+    cancel = Event()
+    both_in_flight = Barrier(2, action=cancel.set)
+    calls = []
+
+    def transport(home, codes, day, direction, restrictions, settings):
+        calls.append((direction, day))
+        if day == PAIRS[0].depart:
+            both_in_flight.wait(5)
+        return []
+
+    with pytest.raises(SearchCancelled):
+        run_search(
+            _request(concurrency=2),
+            cache=Cache(tmp_path, timedelta(0)),
+            budget=RequestBudget(None),
+            cancel=cancel,
+            transport=transport,
+        )
+
+    assert calls == [("out", PAIRS[0].depart)] * 2

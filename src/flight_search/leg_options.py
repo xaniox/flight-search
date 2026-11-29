@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date
+from threading import Event
 
 from fli.models import TimeRestrictions
 
@@ -26,6 +27,19 @@ LegTransport = Callable[
 ]
 
 
+class SearchCancelled(RuntimeError):
+    """A cancelled search cannot start another fetch."""
+
+
+class OnewayCancelled(SearchCancelled):
+    """The one-way search was cancelled; no partial result is published."""
+
+
+def check_cancelled(cancel: Event | None) -> None:
+    if cancel is not None and cancel.is_set():
+        raise SearchCancelled
+
+
 def fetch_leg_options(
     key: dict,
     *,
@@ -38,6 +52,7 @@ def fetch_leg_options(
     cache: Cache,
     budget: RequestBudget,
     transport: LegTransport | None = None,
+    cancel: Event | None = None,
     before_acquire: Callable[[], None] | None = None,
     before_request: Callable[[], None] | None = None,
 ) -> list[FlightOption]:
@@ -46,11 +61,13 @@ def fetch_leg_options(
     On a cache miss, ``before_acquire`` runs before the budget is charged and
     ``before_request`` after it, right before the transport call.
     """
+    check_cancelled(cancel)
     options = options_from_cache(cache.get(key))
     if options is not None:
         return options
     if before_acquire:
         before_acquire()
+    check_cancelled(cancel)
     budget.acquire()
     if before_request:
         before_request()

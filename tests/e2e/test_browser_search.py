@@ -576,26 +576,31 @@ def test_loading_state_survives_the_rerender_of_another_cities_answer(
 
 
 @ONE_PER_CITY
-def test_a_late_answer_does_not_replace_the_results_of_a_newer_search(
+def test_a_new_search_aborts_the_old_load_more_and_keeps_its_own_results(
     page: Page, app_url: str, delays: dict
 ):
     search(page, app_url)
     lisbon = city_group(page, "#pairs", "Lisbon")
     expect(lisbon.locator("button.more-btn")).to_have_count(1, timeout=2000)
+    original = pairs_card_count(page)
     delays["LIS"] = [3.0]
 
-    with page.expect_response(
-        lambda r: r.url.endswith("/more") and r.request.method == "POST",
-        timeout=15_000,
-    ) as late:
-        lisbon.locator("button.more-btn").click()
-        page.get_by_role("button", name="Flüge suchen").click()
-        expect(page.locator("#results")).to_be_visible(timeout=15_000)
-        fresh = pairs_card_count(page)
-    assert late.value.ok
-    page.wait_for_timeout(500)
+    def is_load_more(request):
+        return request.url.endswith("/more") and request.method == "POST"
 
-    assert pairs_card_count(page) == fresh
+    with page.expect_event(
+        "requestfailed", predicate=is_load_more, timeout=5_000
+    ) as failed:
+        with page.expect_request(is_load_more):
+            lisbon.locator("button.more-btn").click()
+        submit = page.get_by_role("button", name="Flüge suchen")
+        submit.click()
+    assert failed.value.failure == "net::ERR_ABORTED"
+
+    expect(submit).to_be_enabled(timeout=15_000)
+    expect(page.locator("#results")).to_be_visible(timeout=15_000)
+    expect(lisbon.locator("button.more-btn")).to_be_enabled()
+    assert pairs_card_count(page) == original
 
 
 @ONE_PER_CITY

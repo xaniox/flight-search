@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
+from threading import Event
 from time import monotonic
 from typing import Literal
 
@@ -22,7 +23,7 @@ from flight_search.combine import (
 from flight_search.config import SearchSettings
 from flight_search.discover import SingleKey
 from flight_search.fli_api import RequestBudget
-from flight_search.leg_options import fetch_leg_options
+from flight_search.leg_options import LegTransport, check_cancelled, fetch_leg_options
 from flight_search.windows import DepartureWindow, ReturnWindow, restrictions_key
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,8 @@ def fetch_options(
     settings: SearchSettings,
     cache: Cache,
     budget: RequestBudget,
+    cancel: Event | None = None,
+    transport: LegTransport | None = None,
 ) -> list[FlightOption]:
     started = monotonic()
     airports = ", ".join(city_codes)
@@ -87,6 +90,8 @@ def fetch_options(
         settings=settings,
         cache=cache,
         budget=budget,
+        transport=transport,
+        cancel=cancel,
         before_acquire=announce,
         before_request=send,
     )
@@ -193,6 +198,8 @@ def confirm_options(
     return_window: ReturnWindow,
     progress: Callable[[int], None] | None = None,
     singles: Mapping[SingleKey, Sequence[FlightOption]] | None = None,
+    cancel: Event | None = None,
+    transport: LegTransport | None = None,
 ) -> dict[OptionKey, tuple[FlightOption, ...]]:
     """Fetch the complete, unfiltered options of every shortlisted candidate.
 
@@ -220,6 +227,7 @@ def confirm_options(
             (candidate.pair.depart, "out", depart_window),
             (candidate.pair.ret, "ret", return_window),
         ):
+            check_cancelled(cancel)
             key = (city.key, day, direction)
             reused, remaining = reuse_singles(key, city.codes, singles or {})
             fetched = (
@@ -232,6 +240,8 @@ def confirm_options(
                     settings=settings,
                     cache=cache,
                     budget=budget,
+                    cancel=cancel,
+                    transport=transport,
                 )
                 if remaining
                 else []

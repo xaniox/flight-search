@@ -1,5 +1,10 @@
 import { computed, nextTick } from '../vendor/vue.esm-browser.prod.js';
-import { currentRun, useStore } from '../store.js';
+import {
+  currentRun,
+  hasRoundtripResults,
+  searchFields,
+  useStore,
+} from '../store.js';
 import {
   citiesOf,
   cityGroups,
@@ -29,7 +34,21 @@ export default {
   components: { CityGroup, OutboundFirst, PairCard, SortBar },
   setup() {
     const store = useStore();
-    const run = computed(() => currentRun(store));
+    const run = computed(() => {
+      const run = currentRun(store);
+      return store.mode === 'roundtrip' &&
+        store.active?.mode !== store.mode &&
+        run &&
+        hasRoundtripResults(run.data)
+        ? run
+        : null;
+    });
+    const formChanged = computed(
+      () =>
+        run.value?.submitted &&
+        run.value.submitted !==
+          JSON.stringify(searchFields(store.forms[store.mode], store.mode)),
+    );
     const data = computed(() => run.value.data);
     const currency = computed(() => currencyOf(data.value));
     const pairs = computed(() => pairRows(data.value.pairs));
@@ -77,6 +96,7 @@ export default {
       pairPending,
       outboundPending,
       context,
+      formChanged,
       tabs,
       buttons,
       onTabKey,
@@ -89,6 +109,9 @@ export default {
           <div>
             <h2 id="results-title">Suchergebnisse</h2>
             <p class="context muted" id="context">{{ context }}</p>
+            <p v-if="formChanged" class="context muted">
+              Formular geändert – neu suchen
+            </p>
           </div>
           <div class="results-controls">
             <sort-bar />

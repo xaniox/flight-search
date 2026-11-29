@@ -185,3 +185,41 @@ def test_detail_and_discovery_cache_entries_stay_separate(monkeypatch, tmp_path)
     assert _detail_key(("FRA",), ("BCN",), DAY, "out", settings, None) != (
         discovery_key
     )
+
+
+def test_cancel_after_first_confirmation_fetch(tmp_path):
+    from threading import Event
+
+    from airport_factory import airport
+
+    from flight_search.airports import build_city_groups
+    from flight_search.candidates import Candidate
+    from flight_search.dates import DatePair
+    from flight_search.detail import confirm_options
+    from flight_search.leg_options import SearchCancelled
+    from flight_search.windows import DepartureWindow, ReturnWindow
+
+    cancel = Event()
+    out, ret = date(2027, 3, 5), date(2027, 3, 7)
+    [city] = build_city_groups([airport("LIS", "PT", municipality="Lisbon")])
+    candidate = Candidate(city, DatePair(out, ret), 100, 100, 200)
+    calls = []
+
+    def transport(home, codes, day, direction, restrictions, settings):
+        calls.append((direction, day))
+        cancel.set()
+        return []
+
+    with pytest.raises(SearchCancelled):
+        confirm_options(
+            [candidate],
+            home=("FRA",),
+            settings=SearchSettings(),
+            cache=Cache(tmp_path, timedelta(0)),
+            budget=RequestBudget(None),
+            depart_window=DepartureWindow(),
+            return_window=ReturnWindow(),
+            cancel=cancel,
+            transport=transport,
+        )
+    assert calls == [("out", out)]

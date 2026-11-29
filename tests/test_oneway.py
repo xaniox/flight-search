@@ -743,3 +743,43 @@ def test_the_order_of_the_origins_shares_the_cache(monkeypatch, tmp_path):
     _run(monkeypatch, tmp_path, reversed_plan, transport, cache=cache)
 
     assert transport.calls == []
+
+
+@pytest.mark.parametrize(
+    ("preset", "batches", "singles"),
+    [
+        ({"codes": ("ATH", "SKG")}, (), (("ATH",), ("SKG",))),
+        (
+            {"region": "weekend", "max_distance_km": 1000, "added_codes": ("BEY",)},
+            (("CIA", "FCO"),),
+            (("BEY",),),
+        ),
+    ],
+)
+def test_configured_destination_fetches_preset_codes_separately(
+    tmp_path, preset, batches, singles
+):
+    from flight_search.destinations import DestinationChoice
+
+    plan = _prepare(
+        start=FRI.isoformat(),
+        end=FRI.isoformat(),
+        countries=frozenset(),
+        configured_destination=DestinationChoice(**preset),
+        concurrency=1,
+    )
+    calls = []
+
+    def transport(home, codes, day, direction, restrictions, settings):
+        calls.append((day, codes))
+        return []
+
+    _oneway().run_oneway(
+        plan,
+        cache=Cache(tmp_path, timedelta(0)),
+        budget=RequestBudget(None),
+        transport=transport,
+    )
+
+    assert plan.batches == batches
+    assert calls == [(FRI, codes) for codes in (*batches, *singles)]
