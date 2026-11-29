@@ -22,7 +22,7 @@ from flight_search.config import KARLSRUHE, SearchSettings
 from flight_search.dates import DatePair
 from flight_search.destinations import DestinationChoice
 from flight_search.fli_api import RequestBudget
-from flight_search.weekend import WeekendQuery
+from flight_search.roundtrip import RoundtripQuery
 
 BARCELONA = "metro:barcelona"
 PALMA = "city:ES:palma"
@@ -160,7 +160,7 @@ def real_app(*, extra_airports=(), **options):
     )
     start = date.today() + timedelta(days=14)
     start += timedelta(days=(4 - start.weekday()) % 7)
-    query = WeekendQuery(
+    query = RoundtripQuery(
         start=start.isoformat(),
         end=(start + timedelta(days=16)).isoformat(),
         depart_days=("fri",),

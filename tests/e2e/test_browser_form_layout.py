@@ -1,4 +1,4 @@
-"""Layout and pointer interaction on the weekend search form."""
+"""Layout and pointer interaction on the round-trip search form."""
 
 import pytest
 from playwright.sync_api import Locator, Page, expect

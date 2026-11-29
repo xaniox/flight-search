@@ -44,7 +44,7 @@ README = Path(__file__).resolve().parent.parent / "README.md"
 
 @pytest.fixture
 def offline(monkeypatch, tmp_path):
-    """The offline setup of the golden-master test of ``weekend``."""
+    """The offline setup of the golden-master test of ``roundtrip``."""
     monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
     monkeypatch.setattr(cli, "date", FrozenDate)
@@ -64,7 +64,7 @@ def _run(argv: list[str]) -> int | str | None:
         return exc.code
 
 
-def _weekend(offline, capsys, *extra: str) -> tuple[object, str, str]:
+def _roundtrip(offline, capsys, *extra: str) -> tuple[object, str, str]:
     capsys.readouterr()
     code = _run([*BASE_ARGS, "--cache-dir", str(offline), *extra])
     captured = capsys.readouterr()
@@ -72,7 +72,7 @@ def _weekend(offline, capsys, *extra: str) -> tuple[object, str, str]:
 
 
 def _json_payload(offline, capsys, *extra: str) -> dict:
-    code, out, err = _weekend(offline, capsys, "--format", "json", *extra)
+    code, out, err = _roundtrip(offline, capsys, "--format", "json", *extra)
     assert code == 0, err
     return json.loads(out)
 
@@ -90,7 +90,7 @@ class _Stop(Exception):
     """Raised by the fake run_search once it has the request."""
 
 
-def _weekend_request(monkeypatch, offline, *extra: str) -> SearchRequest:
+def _roundtrip_request(monkeypatch, offline, *extra: str) -> SearchRequest:
     captured = {}
 
     def fake_run_search(request, **_kwargs):
@@ -231,13 +231,13 @@ def test_airlines_keeps_only_itineraries_whose_every_leg_is_listed(offline, caps
 
 
 def test_airlines_are_parsed_case_insensitive_and_trimmed(monkeypatch, offline):
-    request = _weekend_request(monkeypatch, offline, "--airlines", " a3 , oA ")
+    request = _roundtrip_request(monkeypatch, offline, "--airlines", " a3 , oA ")
 
     assert request.airlines == frozenset({"A3", "OA"})
 
 
 def test_without_airlines_the_request_has_an_empty_list(monkeypatch, offline):
-    request = _weekend_request(monkeypatch, offline)
+    request = _roundtrip_request(monkeypatch, offline)
 
     assert request.airlines == frozenset()
     assert request.allow_codeshare is False
@@ -321,7 +321,7 @@ def test_an_airline_entry_that_is_not_two_letters_or_digits_ends_with_exit_2(
 
     monkeypatch.setattr(cli, "run_search", fake_run_search)
 
-    code, out, err = _weekend(offline, capsys, "--airlines", f"A3,{entry}")
+    code, out, err = _roundtrip(offline, capsys, "--airlines", f"A3,{entry}")
 
     assert code == 2
     assert reached == []
@@ -331,7 +331,7 @@ def test_an_airline_entry_that_is_not_two_letters_or_digits_ends_with_exit_2(
 
 
 def test_an_airline_code_with_a_digit_is_accepted(monkeypatch, offline):
-    request = _weekend_request(monkeypatch, offline, "--airlines", "3U,A3")
+    request = _roundtrip_request(monkeypatch, offline, "--airlines", "3U,A3")
 
     assert request.airlines == frozenset({"3U", "A3"})
 
@@ -349,7 +349,7 @@ def test_an_airline_code_with_a_digit_is_accepted(monkeypatch, offline):
     ids=["default", "on", "off-again"],
 )
 def test_allow_codeshare_is_an_on_off_switch(monkeypatch, offline, extra, expected):
-    request = _weekend_request(monkeypatch, offline, "--airlines", "A3", *extra)
+    request = _roundtrip_request(monkeypatch, offline, "--airlines", "A3", *extra)
 
     assert request.allow_codeshare is expected
 
@@ -623,7 +623,7 @@ def test_config_airlines_become_the_default(
 ):
     _write_config(xdg_config_home, line + "\n")
 
-    request = _weekend_request(monkeypatch, offline)
+    request = _roundtrip_request(monkeypatch, offline)
 
     assert request.airlines == frozenset({"A3", "OA"})
 
@@ -633,7 +633,7 @@ def test_config_allow_codeshare_becomes_the_default(
 ):
     _write_config(xdg_config_home, 'airlines = ["A3"]\nallow_codeshare = true\n')
 
-    request = _weekend_request(monkeypatch, offline)
+    request = _roundtrip_request(monkeypatch, offline)
 
     assert request.allow_codeshare is True
 
@@ -643,7 +643,7 @@ def test_airlines_on_the_command_line_win_over_the_config(
 ):
     _write_config(xdg_config_home, 'airlines = ["A3", "OA"]\n')
 
-    request = _weekend_request(monkeypatch, offline, "--airlines", "LH")
+    request = _roundtrip_request(monkeypatch, offline, "--airlines", "LH")
 
     assert request.airlines == frozenset({"LH"})
 
@@ -651,12 +651,12 @@ def test_airlines_on_the_command_line_win_over_the_config(
 def test_no_allow_codeshare_wins_over_the_config(monkeypatch, offline, xdg_config_home):
     _write_config(xdg_config_home, 'airlines = ["A3"]\nallow_codeshare = true\n')
 
-    request = _weekend_request(monkeypatch, offline, "--no-allow-codeshare")
+    request = _roundtrip_request(monkeypatch, offline, "--no-allow-codeshare")
 
     assert request.allow_codeshare is False
 
 
-def test_the_airports_command_ignores_the_weekend_only_airline_keys(
+def test_the_airports_command_ignores_the_roundtrip_only_airline_keys(
     monkeypatch, capsys, xdg_config_home
 ):
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
@@ -665,9 +665,9 @@ def test_the_airports_command_ignores_the_weekend_only_airline_keys(
     assert _run(["airports"]) == 0
 
 
-def _weekend_help(capsys) -> str:
+def _roundtrip_help(capsys) -> str:
     capsys.readouterr()
-    assert _run(["weekend", "--help"]) == 0
+    assert _run(["roundtrip", "--help"]) == 0
     return " ".join(capsys.readouterr().out.split())
 
 
@@ -684,7 +684,7 @@ def _option_help(help_text: str, option: str) -> str:
 def test_help_describes_the_airline_filter(capsys, monkeypatch):
     monkeypatch.setenv("COLUMNS", "1000")
 
-    help_text = _weekend_help(capsys)
+    help_text = _roundtrip_help(capsys)
 
     assert "--airlines" in help_text
     assert "--allow-codeshare" in help_text
@@ -707,7 +707,7 @@ def test_help_describes_the_airline_filter(capsys, monkeypatch):
 
 
 def test_the_header_names_the_strict_filter(offline, capsys):
-    code, out, err = _weekend(offline, capsys, "--airlines", "FR,LH,VY")
+    code, out, err = _roundtrip(offline, capsys, "--airlines", "FR,LH,VY")
 
     assert code == 0, err
     assert "airlines FR, LH, VY (selling and operating airline of every leg)" in [
@@ -716,7 +716,7 @@ def test_the_header_names_the_strict_filter(offline, capsys):
 
 
 def test_the_header_names_the_codeshare_filter(offline, capsys):
-    code, out, err = _weekend(
+    code, out, err = _roundtrip(
         offline, capsys, "--airlines", "FR,LH,VY", "--allow-codeshare"
     )
 
@@ -728,7 +728,7 @@ def test_the_header_names_the_codeshare_filter(offline, capsys):
 
 def test_without_airlines_the_header_has_no_airline_line(offline, capsys):
     # Guard: holds before the change too.
-    code, out, err = _weekend(offline, capsys)
+    code, out, err = _roundtrip(offline, capsys)
 
     assert code == 0, err
     assert not any(line.strip().startswith("airlines") for line in out.splitlines())
@@ -786,7 +786,7 @@ def test_the_readme_config_section_lists_the_airline_keys():
 
 
 def test_no_priced_candidates_names_the_airline_filter(offline, capsys):
-    code, _, err = _weekend(offline, capsys, "--airlines", "A3")
+    code, _, err = _roundtrip(offline, capsys, "--airlines", "A3")
 
     assert code == 1, err
     assert "No priced candidates" in err
@@ -808,7 +808,7 @@ def test_no_confirmed_itineraries_names_the_airline_filter(
 
     monkeypatch.setattr(fli_api, "detail_results", detail_results)
 
-    code, _, err = _weekend(offline, capsys, "--dest", "BCN,PMI", "--airlines", "A3")
+    code, _, err = _roundtrip(offline, capsys, "--dest", "BCN,PMI", "--airlines", "A3")
 
     assert code == 1, err
     assert "No itineraries confirmed" in err
@@ -838,7 +838,7 @@ def test_invalid_config_airline_names_its_source_and_accepts_a_cli_override(
         "FR"
     ]
 
-    code, _, err = _weekend(offline, capsys)
+    code, _, err = _roundtrip(offline, capsys)
 
     assert code == 2, err
     assert "config.toml" in err and re.search(r"\bairlines\b", err), err
@@ -876,7 +876,7 @@ def test_roundtrip_benchmark_identifies_its_unfiltered_airline_scope(
         "--compare-roundtrip",
     )
     payload = _json_payload(offline, capsys, *flags)
-    code, out, err = _weekend(offline, capsys, *flags)
+    code, out, err = _roundtrip(offline, capsys, *flags)
 
     assert code == 0, err
     assert "+€20" in out
@@ -887,7 +887,7 @@ def test_roundtrip_benchmark_identifies_its_unfiltered_airline_scope(
         assert result["roundtrip_price"] == 70.0
         assert result["roundtrip_delta"] == 20.0
 
-    help_text = _option_help(_weekend_help(capsys), "--no-compare-roundtrip").lower()
+    help_text = _option_help(_roundtrip_help(capsys), "--no-compare-roundtrip").lower()
     assert {
         "JSON benchmark airlines": payload["query"].get("roundtrip_airlines"),
         "benchmark note near the table": any(

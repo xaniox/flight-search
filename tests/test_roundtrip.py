@@ -18,10 +18,10 @@ LISBON = AirportInfo(
 )
 
 
-def weekend_query(*, max_requests: int = 20):
-    from flight_search.weekend import WeekendQuery
+def roundtrip_query(*, max_requests: int = 20):
+    from flight_search.roundtrip import RoundtripQuery
 
-    return WeekendQuery(
+    return RoundtripQuery(
         start="2026-12-04",
         end="2026-12-13",
         depart_days=("fri",),
@@ -37,11 +37,11 @@ def weekend_query(*, max_requests: int = 20):
     )
 
 
-def test_prepare_weekend_resolves_structured_search():
-    from flight_search.weekend import prepare_weekend
+def test_prepare_roundtrip_resolves_structured_search():
+    from flight_search.roundtrip import prepare_roundtrip
 
     query = replace(
-        weekend_query(),
+        roundtrip_query(),
         destination=DestinationChoice(codes=("LIS", "ZZZ")),
         depart_after="17:30",
         return_arrive_before="22:15",
@@ -51,7 +51,7 @@ def test_prepare_weekend_resolves_structured_search():
     )
     airport_loader = Mock(return_value=(LISBON,))
 
-    plan = prepare_weekend(query, today=TODAY, airport_loader=airport_loader)
+    plan = prepare_roundtrip(query, today=TODAY, airport_loader=airport_loader)
 
     airport_loader.assert_called_once()
     assert isinstance(plan.request, SearchRequest)
@@ -72,32 +72,34 @@ def test_prepare_weekend_resolves_structured_search():
     assert plan.estimated_requests == 10
 
 
-def test_prepare_weekend_rejects_past_start_before_loading_airports():
-    from flight_search.weekend import WeekendError, prepare_weekend
+def test_prepare_roundtrip_rejects_past_start_before_loading_airports():
+    from flight_search.roundtrip import RoundtripError, prepare_roundtrip
 
     airport_loader = Mock(side_effect=AssertionError("unexpected airport load"))
 
-    with pytest.raises(WeekendError, match="in the past"):
-        prepare_weekend(
-            weekend_query(), today=date(2026, 12, 5), airport_loader=airport_loader
+    with pytest.raises(RoundtripError, match="in the past"):
+        prepare_roundtrip(
+            roundtrip_query(), today=date(2026, 12, 5), airport_loader=airport_loader
         )
 
     airport_loader.assert_not_called()
 
 
-def test_weekend_resources_apply_the_preview_estimate_at_the_budget_boundary(tmp_path):
-    from flight_search.weekend import WeekendBudgetError, prepare_weekend
+def test_roundtrip_resources_apply_the_preview_estimate_at_the_budget_boundary(
+    tmp_path,
+):
+    from flight_search.roundtrip import RoundtripBudgetError, prepare_roundtrip
 
     airport_loader = Mock(return_value=(LISBON,))
-    at_limit = prepare_weekend(
-        weekend_query(max_requests=10), today=TODAY, airport_loader=airport_loader
+    at_limit = prepare_roundtrip(
+        roundtrip_query(max_requests=10), today=TODAY, airport_loader=airport_loader
     )
-    over_limit = prepare_weekend(
-        weekend_query(max_requests=9), today=TODAY, airport_loader=airport_loader
+    over_limit = prepare_roundtrip(
+        roundtrip_query(max_requests=9), today=TODAY, airport_loader=airport_loader
     )
 
     assert at_limit.estimated_requests == over_limit.estimated_requests == 10
-    cache_dir = tmp_path / "weekend"
+    cache_dir = tmp_path / "roundtrip"
     cache, budget = at_limit.create_resources(
         cache_dir=cache_dir, cache_ttl="30m", cache_enabled=False
     )
@@ -110,22 +112,22 @@ def test_weekend_resources_apply_the_preview_estimate_at_the_budget_boundary(tmp
     assert budget.limit == at_limit.estimated_requests
     assert budget.used == 0
 
-    with pytest.raises(WeekendBudgetError):
+    with pytest.raises(RoundtripBudgetError):
         over_limit.create_resources(
             cache_dir=cache_dir, cache_ttl="30m", cache_enabled=False
         )
 
 
-def test_prepare_weekend_rejects_too_many_date_pairs_even_without_budget(monkeypatch):
-    from flight_search import weekend
-    from flight_search.weekend import WeekendDatePairError, prepare_weekend
+def test_prepare_roundtrip_rejects_too_many_date_pairs_even_without_budget(monkeypatch):
+    from flight_search import roundtrip
+    from flight_search.roundtrip import RoundtripDatePairError, prepare_roundtrip
 
     def unexpected_expansion(*args, **kwargs):
         pytest.fail("expanded date pairs before the pair limit check")
 
-    monkeypatch.setattr(weekend, "expand_date_pairs", unexpected_expansion)
+    monkeypatch.setattr(roundtrip, "expand_date_pairs", unexpected_expansion)
     query = replace(
-        weekend_query(max_requests=1_000_000),
+        roundtrip_query(max_requests=1_000_000),
         start="2027-01-01",
         end="2035-01-01",
         depart_days=("mon", "tue", "wed", "thu", "fri", "sat", "sun"),
@@ -135,9 +137,9 @@ def test_prepare_weekend_rejects_too_many_date_pairs_even_without_budget(monkeyp
     )
     airport_loader = Mock(return_value=(LISBON,))
 
-    with pytest.raises(WeekendDatePairError) as raised:
-        prepare_weekend(query, today=TODAY, airport_loader=airport_loader)
+    with pytest.raises(RoundtripDatePairError) as raised:
+        prepare_roundtrip(query, today=TODAY, airport_loader=airport_loader)
 
     assert raised.value.date_pairs == 4_273_426
-    assert raised.value.max_date_pairs == weekend.MAX_DATE_PAIRS == 100_000
+    assert raised.value.max_date_pairs == roundtrip.MAX_DATE_PAIRS == 100_000
     assert "Date pairs (4273426) exceed the limit (100000)" in str(raised.value)

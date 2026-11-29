@@ -1,8 +1,8 @@
 """The optional config file (PRTWO-CRITERION-11, -12, -13).
 
 ``$XDG_CONFIG_HOME/flight-search/config.toml`` (else ``~/.config/...``) sets
-the defaults of the ``weekend`` and ``airports`` options, the home coordinate
-and named regions. Every test drives ``cli.main``; the weekend search is
+the defaults of the ``roundtrip`` and ``airports`` options, the home coordinate
+and named regions. Every test drives ``cli.main``; the round-trip search is
 stopped at ``run_search``, whose ``SearchRequest`` shows what the run would
 search. The conftest points ``XDG_CONFIG_HOME`` at an empty directory, and
 each test writes its own file below it.
@@ -79,11 +79,11 @@ def _run(argv: list[str]) -> int | str | None:
         return exc.code
 
 
-def _weekend_args(*extra: str) -> list[str]:
-    return ["weekend", "--start", "2027-03-05", "--end", "2027-03-21", *extra]
+def _roundtrip_args(*extra: str) -> list[str]:
+    return ["roundtrip", "--start", "2027-03-05", "--end", "2027-03-21", *extra]
 
 
-def _weekend_request(monkeypatch, *extra: str):
+def _roundtrip_request(monkeypatch, *extra: str):
     captured = {}
 
     def fake_run_search(request, **_kwargs):
@@ -91,13 +91,13 @@ def _weekend_request(monkeypatch, *extra: str):
         raise _Stop
 
     monkeypatch.setattr(cli, "run_search", fake_run_search)
-    code = _run(_weekend_args(*extra))
+    code = _run(_roundtrip_args(*extra))
     assert "request" in captured, f"the search was not reached (exit {code})"
     return captured["request"]
 
 
 def _destination_codes(monkeypatch, *extra: str) -> set[str]:
-    return {a.iata for a in _weekend_request(monkeypatch, *extra).destinations}
+    return {a.iata for a in _roundtrip_request(monkeypatch, *extra).destinations}
 
 
 def _listed(capsys, *extra: str) -> dict[str, str]:
@@ -124,27 +124,27 @@ def _error(capsys, argv: list[str]) -> tuple[int | str | None, str]:
 # --- PRTWO-CRITERION-11: defaults from the file, the command line wins ---------
 
 
-def test_without_a_config_file_the_weekend_search_is_unchanged(monkeypatch):
-    request = _weekend_request(monkeypatch)
+def test_without_a_config_file_the_roundtrip_search_is_unchanged(monkeypatch):
+    request = _roundtrip_request(monkeypatch)
     assert tuple(request.home) == ("FKB", "STR", "SXB", "FRA")
     assert request.settings.currency == "EUR"
 
 
 def test_config_home_airports_become_the_default_home(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, 'home_airports = ["MUC"]\n')
-    assert tuple(_weekend_request(monkeypatch).home) == ("MUC",)
+    assert tuple(_roundtrip_request(monkeypatch).home) == ("MUC",)
 
 
 def test_config_home_airports_list_becomes_a_comma_separated_default(
     monkeypatch, xdg_config_home
 ):
     _write_config(xdg_config_home, 'home_airports = ["MUC", "FRA"]\n')
-    assert tuple(_weekend_request(monkeypatch).home) == ("MUC", "FRA")
+    assert tuple(_roundtrip_request(monkeypatch).home) == ("MUC", "FRA")
 
 
 def test_from_on_the_command_line_overrides_the_config(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, 'home_airports = ["MUC"]\ncurrency = "USD"\n')
-    request = _weekend_request(monkeypatch, "--from", "FRA")
+    request = _roundtrip_request(monkeypatch, "--from", "FRA")
     assert tuple(request.home) == ("FRA",)
     # The other values of the file still apply.
     assert request.settings.currency == "USD"
@@ -152,14 +152,14 @@ def test_from_on_the_command_line_overrides_the_config(monkeypatch, xdg_config_h
 
 def test_config_currency_becomes_the_default(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, 'currency = "USD"\n')
-    assert _weekend_request(monkeypatch).settings.currency == "USD"
+    assert _roundtrip_request(monkeypatch).settings.currency == "USD"
 
 
 def test_currency_on_the_command_line_overrides_the_config(
     monkeypatch, xdg_config_home
 ):
     _write_config(xdg_config_home, 'currency = "USD"\nhome_airports = ["MUC"]\n')
-    request = _weekend_request(monkeypatch, "--currency", "CHF")
+    request = _roundtrip_request(monkeypatch, "--currency", "CHF")
     assert request.settings.currency == "CHF"
     assert tuple(request.home) == ("MUC",)
 
@@ -203,7 +203,9 @@ def test_config_include_small_applies_to_the_airports_command(capsys, xdg_config
     assert "SML" in _listed(capsys)
 
 
-def test_a_weekend_only_key_is_ignored_by_the_airports_command(capsys, xdg_config_home):
+def test_a_roundtrip_only_key_is_ignored_by_the_airports_command(
+    capsys, xdg_config_home
+):
     _write_config(
         xdg_config_home,
         'home_airports = ["MUC"]\ncurrency = "USD"\ninclude_small = true\n',
@@ -213,7 +215,7 @@ def test_a_weekend_only_key_is_ignored_by_the_airports_command(capsys, xdg_confi
 
 def test_an_unknown_key_ends_with_exit_2_naming_key_and_file(capsys, xdg_config_home):
     path = _write_config(xdg_config_home, 'colour = "blue"\n')
-    code, message = _error(capsys, _weekend_args("--from", "FRA"))
+    code, message = _error(capsys, _roundtrip_args("--from", "FRA"))
     assert code == 2
     assert "colour" in message
     assert str(path) in message
@@ -238,7 +240,7 @@ def test_a_value_of_the_wrong_type_ends_with_exit_2_naming_the_key(
     capsys, xdg_config_home, key, line
 ):
     path = _write_config(xdg_config_home, line + "\n")
-    code, message = _error(capsys, _weekend_args("--from", "FRA"))
+    code, message = _error(capsys, _roundtrip_args("--from", "FRA"))
     assert code == 2
     assert key in message
     assert str(path) in message
@@ -250,7 +252,7 @@ def test_without_xdg_config_home_the_file_is_read_from_dot_config(
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     _write_config(tmp_path / ".config", 'home_airports = ["MUC"]\n')
-    assert tuple(_weekend_request(monkeypatch).home) == ("MUC",)
+    assert tuple(_roundtrip_request(monkeypatch).home) == ("MUC",)
 
 
 # --- PRTWO-CRITERION-12: the home coordinate -----------------------------------
@@ -270,7 +272,7 @@ def test_without_home_the_weekend_radius_stays_at_karlsruhe(
     monkeypatch, xdg_config_home
 ):
     _write_config(xdg_config_home, 'currency = "USD"\n')
-    request = _weekend_request(
+    request = _roundtrip_request(
         monkeypatch, "--from", "FRA", "--region", "weekend", "--max-distance-km", "100"
     )
     assert request.settings.currency == "USD"
@@ -304,7 +306,7 @@ def test_a_home_without_both_numbers_ends_with_exit_2_naming_home(
     capsys, xdg_config_home, line
 ):
     _write_config(xdg_config_home, line + "\n")
-    code, message = _error(capsys, _weekend_args("--from", "FRA"))
+    code, message = _error(capsys, _roundtrip_args("--from", "FRA"))
     assert code == 2
     assert "home" in message
 
@@ -373,7 +375,7 @@ def test_the_airports_command_honours_exclude_countries_in_a_named_region(
     assert set(rows) == {"TLV", "AMM"}
 
 
-@pytest.mark.parametrize("command", ["weekend", "airports"])
+@pytest.mark.parametrize("command", ["roundtrip", "airports"])
 def test_help_lists_a_named_region_among_the_choices(capsys, xdg_config_home, command):
     _write_config(xdg_config_home, LEVANT)
     capsys.readouterr()
@@ -456,31 +458,33 @@ def test_a_home_outside_the_coordinate_range_ends_with_exit_2_naming_home(
     assert str(path) in message
 
 
-# --- PRTWO-CRITERION-18: the file is read safely, only for weekend and airports
+# --- PRTWO-CRITERION-18: the file is read safely, only for roundtrip and airports
 
 
-@pytest.mark.parametrize("command", ["weekend", "airports"])
+@pytest.mark.parametrize("command", ["roundtrip", "airports"])
 def test_a_config_file_that_is_not_utf8_ends_with_exit_2_naming_the_file(
     capsys, xdg_config_home, command
 ):
     path = _config_file(xdg_config_home)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b'currency = "\xff\xfe"\n')
-    argv = _weekend_args("--from", "FRA") if command == "weekend" else ["airports"]
+    argv = _roundtrip_args("--from", "FRA") if command == "roundtrip" else ["airports"]
     code, message = _error_or_crash(capsys, argv)
     assert code == 2
     assert str(path) in message
     assert "Traceback" not in message
 
 
-@pytest.mark.parametrize("command", ["weekend", "airports"])
+@pytest.mark.parametrize("command", ["roundtrip", "airports"])
 def test_a_config_file_that_cannot_be_read_ends_with_exit_2_naming_the_file(
     capsys, xdg_config_home, command
 ):
     path = _write_config(xdg_config_home, 'currency = "USD"\n')
     path.chmod(0)
     try:
-        argv = _weekend_args("--from", "FRA") if command == "weekend" else ["airports"]
+        argv = (
+            _roundtrip_args("--from", "FRA") if command == "roundtrip" else ["airports"]
+        )
         code, message = _error_or_crash(capsys, argv)
     finally:
         path.chmod(0o644)
@@ -512,16 +516,16 @@ def test_version_and_help_work_with_a_broken_config_file(
     assert code == 0, (code, message)
 
 
-def _weekend_namespace(monkeypatch, *extra: str):
+def _roundtrip_namespace(monkeypatch, *extra: str):
     captured = {}
 
-    def fake_run_weekend(args):
+    def fake_run_roundtrip(args):
         captured["args"] = args
         return 0
 
-    monkeypatch.setattr(cli, "_run_weekend", fake_run_weekend)
-    code = _run(_weekend_args(*extra))
-    assert "args" in captured, f"the weekend command was not reached (exit {code})"
+    monkeypatch.setattr(cli, "_run_roundtrip", fake_run_roundtrip)
+    code = _run(_roundtrip_args(*extra))
+    assert "args" in captured, f"the roundtrip command was not reached (exit {code})"
     return captured["args"]
 
 
@@ -534,13 +538,13 @@ def test_a_path_option_from_the_file_expands_the_home_directory(
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
     _write_config(xdg_config_home, f'{key} = "~/flight-search-files"\n')
-    args = _weekend_namespace(monkeypatch, "--from", "FRA")
+    args = _roundtrip_namespace(monkeypatch, "--from", "FRA")
     assert Path(getattr(args, attribute)) == home / "flight-search-files"
 
 
 # --- PRTWO-CRITERION-19: the command line wins over every value of the file ----
 
-WEEKEND_FLAGS = (
+ROUNDTRIP_FLAGS = (
     "include-small",
     "best-per-city",
     "compare-roundtrip",
@@ -551,9 +555,9 @@ WEEKEND_FLAGS = (
 )
 
 
-@pytest.mark.parametrize("flag", WEEKEND_FLAGS)
-def test_every_weekend_on_off_option_has_a_negative_form(flag):
-    args = cli._build_parser().parse_args(_weekend_args(f"--{flag}", f"--no-{flag}"))
+@pytest.mark.parametrize("flag", ROUNDTRIP_FLAGS)
+def test_every_roundtrip_on_off_option_has_a_negative_form(flag):
+    args = cli._build_parser().parse_args(_roundtrip_args(f"--{flag}", f"--no-{flag}"))
     assert getattr(args, flag.replace("-", "_")) is False
 
 
@@ -575,7 +579,7 @@ def test_no_include_small_switches_off_include_small_from_the_file(
 
 def test_no_dry_run_switches_off_dry_run_from_the_file(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, "dry_run = true\n")
-    request = _weekend_request(monkeypatch, "--from", "FRA", "--no-dry-run")
+    request = _roundtrip_request(monkeypatch, "--from", "FRA", "--no-dry-run")
     assert request.destinations
 
 
@@ -587,8 +591,8 @@ def test_airports_no_include_small_switches_off_include_small_from_the_file(
 
 
 def test_without_a_config_file_the_on_off_defaults_are_unchanged():
-    args = cli._build_parser().parse_args(_weekend_args())
-    for flag in WEEKEND_FLAGS:
+    args = cli._build_parser().parse_args(_roundtrip_args())
+    for flag in ROUNDTRIP_FLAGS:
         expected = flag == "cache"
         assert getattr(args, flag.replace("-", "_")) is expected, flag
 
@@ -629,7 +633,7 @@ def test_a_required_option_in_the_file_is_an_unknown_key(
     capsys, xdg_config_home, key, line
 ):
     path = _write_config(xdg_config_home, line + "\n")
-    code, message = _error(capsys, _weekend_args("--from", "FRA"))
+    code, message = _error(capsys, _roundtrip_args("--from", "FRA"))
     assert code == 2
     assert key in message
     assert str(path) in message
@@ -639,21 +643,21 @@ def test_a_required_option_in_the_file_is_an_unknown_key(
 def test_help_shows_the_default_from_the_file(capsys, xdg_config_home):
     _write_config(xdg_config_home, "max_candidates = 25\n")
     capsys.readouterr()
-    assert _run(["weekend", "--help"]) == 0
+    assert _run(["roundtrip", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
     assert "(default: 25)" in out
     assert "(default: 60)" not in out
 
 
 HELP_FILE_DEFAULTS = [
-    ('currency = "CHF"\n', "weekend", "(default: CHF)"),
-    ('countries = ["ES", "PT"]\n', "weekend", "(default: ES,PT)"),
-    ('exclude_countries = ["RU"]\n', "weekend", "(default: RU)"),
-    ('region = "weekend"\n', "weekend", "(default: weekend)"),
-    ('region = "levant"\n' + LEVANT, "weekend", "(default: levant)"),
-    ("include_small = true\n", "weekend", "(default: True)"),
-    ("verbose = true\n", "weekend", "(default: True)"),
-    ("dry_run = true\n", "weekend", "(default: True)"),
+    ('currency = "CHF"\n', "roundtrip", "(default: CHF)"),
+    ('countries = ["ES", "PT"]\n', "roundtrip", "(default: ES,PT)"),
+    ('exclude_countries = ["RU"]\n', "roundtrip", "(default: RU)"),
+    ('region = "weekend"\n', "roundtrip", "(default: weekend)"),
+    ('region = "levant"\n' + LEVANT, "roundtrip", "(default: levant)"),
+    ("include_small = true\n", "roundtrip", "(default: True)"),
+    ("verbose = true\n", "roundtrip", "(default: True)"),
+    ("dry_run = true\n", "roundtrip", "(default: True)"),
     ('countries = ["ES", "PT"]\n', "airports", "(default: ES,PT)"),
     ('exclude_countries = ["RU"]\n', "airports", "(default: RU)"),
     ("include_small = true\n", "airports", "(default: True)"),
@@ -676,7 +680,7 @@ def test_help_shows_every_file_default(
 def test_help_shows_the_cache_dir_from_the_file(capsys, xdg_config_home):
     _write_config(xdg_config_home, 'cache_dir = "~/fs-cache"\n')
     capsys.readouterr()
-    assert _run(["weekend", "--help"]) == 0
+    assert _run(["roundtrip", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
     assert f"(default: {Path('~/fs-cache').expanduser()})" in out
     assert "~/.cache/flight-search" not in out
@@ -692,7 +696,7 @@ def test_help_shows_one_cache_line_defaulting_to_on_without_a_file(
     capsys, xdg_config_home
 ):
     capsys.readouterr()
-    assert _run(["weekend", "--help"]) == 0
+    assert _run(["roundtrip", "--help"]) == 0
     out = capsys.readouterr().out
     line = _help_option_line(out, "--cache, --no-cache")
     assert "(default: True)" in line
@@ -704,36 +708,36 @@ def test_help_shows_cache_default_off_with_cache_false_in_the_file(
 ):
     _write_config(xdg_config_home, "cache = false\n")
     capsys.readouterr()
-    assert _run(["weekend", "--help"]) == 0
+    assert _run(["roundtrip", "--help"]) == 0
     line = _help_option_line(capsys.readouterr().out, "--cache, --no-cache")
     assert "(default: False)" in line
 
 
 def test_the_cache_is_on_by_default(monkeypatch, xdg_config_home):
-    assert _weekend_namespace(monkeypatch, "--from", "FRA").cache is True
+    assert _roundtrip_namespace(monkeypatch, "--from", "FRA").cache is True
 
 
 def test_cache_false_in_the_file_turns_the_cache_off(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, "cache = false\n")
-    assert _weekend_namespace(monkeypatch, "--from", "FRA").cache is False
+    assert _roundtrip_namespace(monkeypatch, "--from", "FRA").cache is False
 
 
 def test_cache_on_the_command_line_overrides_cache_false_in_the_file(
     monkeypatch, xdg_config_home
 ):
     _write_config(xdg_config_home, "cache = false\n")
-    args = _weekend_namespace(monkeypatch, "--from", "FRA", "--cache")
+    args = _roundtrip_namespace(monkeypatch, "--from", "FRA", "--cache")
     assert args.cache is True
 
 
 def test_no_cache_on_the_command_line_turns_the_cache_off(monkeypatch, xdg_config_home):
-    args = _weekend_namespace(monkeypatch, "--from", "FRA", "--no-cache")
+    args = _roundtrip_namespace(monkeypatch, "--from", "FRA", "--no-cache")
     assert args.cache is False
 
 
 def test_no_cache_is_no_longer_a_key_in_the_file(capsys, xdg_config_home):
     path = _write_config(xdg_config_home, "no_cache = true\n")
-    code, message = _error(capsys, _weekend_args("--from", "FRA"))
+    code, message = _error(capsys, _roundtrip_args("--from", "FRA"))
     assert code == 2
     assert "no_cache" in message
     assert str(path) in message
@@ -742,7 +746,7 @@ def test_no_cache_is_no_longer_a_key_in_the_file(capsys, xdg_config_home):
 
 def test_help_without_a_file_keeps_the_builtin_defaults(capsys, xdg_config_home):
     capsys.readouterr()
-    assert _run(["weekend", "--help"]) == 0
+    assert _run(["roundtrip", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
     assert "(default: ~/.cache/flight-search)" in out
     assert out.count("(default: True)") == 1  # only the cache switch

@@ -6,7 +6,7 @@ import pytest
 from flight_search.airports import AirportInfo
 from flight_search.config import KARLSRUHE, SearchSettings
 from flight_search.destinations import select_destinations
-from flight_search.weekend import WeekendQuery, prepare_weekend
+from flight_search.roundtrip import RoundtripQuery, prepare_roundtrip
 
 AIRPORTS = (
     AirportInfo(
@@ -41,8 +41,8 @@ def airport_loader(*, include_small):
 
 
 def prepared_destination_codes(choice):
-    plan = prepare_weekend(
-        WeekendQuery(
+    plan = prepare_roundtrip(
+        RoundtripQuery(
             start="2026-12-04",
             end="2026-12-06",
             depart_days=("fri",),

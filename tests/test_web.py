@@ -9,7 +9,7 @@ from airport_factory import airport
 from flight_search.combine import FlightOption, Itinerary, LegInfo
 from flight_search.config import KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
-from flight_search.weekend import WeekendQuery
+from flight_search.roundtrip import RoundtripQuery
 
 AIRPORTS = (
     airport("FRA", municipality="Frankfurt"),
@@ -25,7 +25,7 @@ def app_for(runner, *, per_city=None, **options):
     start += timedelta(days=(4 - start.weekday()) % 7)
     end = start + timedelta(days=2)
     return create_app(
-        WeekendQuery(
+        RoundtripQuery(
             start=start.isoformat(),
             end=end.isoformat(),
             depart_days=("fri",),

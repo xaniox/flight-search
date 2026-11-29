@@ -1,11 +1,11 @@
 # flight-search
 
-Weekend-getaway and open-jaw flight search on top of
+Round-trip and open-jaw flight search on top of
 [`fli`](https://github.com/punitarani/fli) (Google Flights), from the
 Karlsruhe area by default.
 
 Given a date range, a set of departure weekdays, a set of return weekdays and
-an airport region, it prices every matching weekend and returns the cheapest
+an airport region, it prices every matching date pair and returns the cheapest
 **two separate one-way tickets**, including open-jaw combinations such as
 outbound `FRA → FCO` and return `CIA → FRA`.
 
@@ -94,11 +94,14 @@ to turn off these diagnostics. `--debug` overrides the config file. Use
 
 ## Quick start
 
-Cheapest weekend across Europe including Cyprus, the Greek islands and the
+`weekend` remains an alias of `roundtrip`, with the same options, config file
+and output.
+
+Cheapest round trip across Europe including Cyprus, the Greek islands and the
 Canaries, plus North Africa, Turkey and the Caucasus, over the next two weeks: (658 airports — roughly 2–4 minutes on a cold cache)
 
 ```sh
-uv run flight-search weekend \
+uv run flight-search roundtrip \
   --start 2026-11-13 --end 2026-11-30 \
   --depart-days fri --return-days sun,mon \
   --min-nights 2 --max-nights 3 \
@@ -108,7 +111,7 @@ uv run flight-search weekend \
 A faster short-haul scan (airports within 1200 km of Karlsruhe, ~1–2 minutes):
 
 ```sh
-uv run flight-search weekend \
+uv run flight-search roundtrip \
   --region weekend \
   --start 2026-11-13 --end 2026-11-30 \
   --depart-days thu,fri --return-days sun,mon
@@ -117,7 +120,7 @@ uv run flight-search weekend \
 A specific city group:
 
 ```sh
-uv run flight-search weekend \
+uv run flight-search roundtrip \
   --dest BCN,GRO,REU \
   --start 2026-11-13 --end 2026-11-30 \
   --depart-days fri --return-days sun
@@ -127,7 +130,7 @@ Only Spain, with a departure window and a Sunday-evening deadline, plus a
 round-trip price comparison:
 
 ```sh
-uv run flight-search weekend \
+uv run flight-search roundtrip \
   --countries ES,PT \
   --start 2026-11-13 --end 2026-12-14 \
   --depart-days fri --return-days sun \
@@ -139,7 +142,7 @@ uv run flight-search weekend \
 Machine-readable output:
 
 ```sh
-uv run flight-search weekend ... --format json > results.json
+uv run flight-search roundtrip ... --format json > results.json
 ```
 
 ## Options worth knowing
@@ -171,7 +174,7 @@ Every on/off option has a negative form that switches it off again, for
 example when the config file switches it on: `--no-include-small`,
 `--no-allow-codeshare`, `--no-best-per-city`, `--no-compare-roundtrip`,
 `--no-dry-run`, `--no-verbose`, `--no-debug` and `--no-quiet`. `airports --help` and
-`weekend --help` show the defaults in effect, including those from the config file.
+`roundtrip --help` show the defaults in effect, including those from the config file.
 
 If discovery aborts, stderr shows the counts by HTTP status or error type
 and sample batches. Add `--debug` to see how many discovery options pass the
@@ -197,7 +200,7 @@ locally on the decoded itineraries. `--return-depart-after 15` and
 
 An optional file `~/.config/flight-search/config.toml` (or
 `$XDG_CONFIG_HOME/flight-search/config.toml`) sets your own defaults for
-`weekend`, `airports`, and the browser server (`web`).
+`roundtrip`, `airports`, and the browser server (`web`).
 
 ```toml
 home_airports = ["MUC"]          # like --from MUC

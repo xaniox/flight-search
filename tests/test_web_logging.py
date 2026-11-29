@@ -43,9 +43,9 @@ def test_web_debug_defaults_and_overrides(monkeypatch, capsys):
     assert cli.main([*BASE_ARGS, "--dry-run"]) == 0
     assert " DEBUG " not in capsys.readouterr().err
     assert cli.main([*BASE_ARGS, "--dry-run", "--debug"]) == 0
-    weekend_debug = capsys.readouterr().err
+    roundtrip_debug = capsys.readouterr().err
     assert re.search(
-        r"^\d{4}-\d{2}-\d{2} .* DEBUG +Search +\|", weekend_debug, re.MULTILINE
+        r"^\d{4}-\d{2}-\d{2} .* DEBUG +Search +\|", roundtrip_debug, re.MULTILINE
     )
 
     assert cli.main(["web"]) == 0

@@ -7,8 +7,8 @@ from test_web import start_search, wait_for_final_state
 
 from flight_search.config import KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
+from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app
-from flight_search.weekend import WeekendQuery
 
 AIRPORTS = (
     airport("FRA", lat=50.03, lon=8.57),
@@ -23,7 +23,7 @@ def browser_with_target(choice, runner):
     start = date.today() + timedelta(days=7)
     start += timedelta(days=(4 - start.weekday()) % 7)
     return create_app(
-        WeekendQuery(
+        RoundtripQuery(
             start=start.isoformat(),
             end=(start + timedelta(days=2)).isoformat(),
             depart_days=("fri",),

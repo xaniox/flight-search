@@ -1,4 +1,4 @@
-"""Prepare a weekend search independently of its interface."""
+"""Prepare a round-trip search independently of its interface."""
 
 from __future__ import annotations
 
@@ -36,19 +36,19 @@ from flight_search.windows import (
 )
 
 
-class WeekendError(ValueError):
-    """Invalid weekend search parameters."""
+class RoundtripError(ValueError):
+    """Invalid round-trip search parameters."""
 
     def __init__(self, message: str, *, warnings: tuple[str, ...] = ()) -> None:
         super().__init__(message)
         self.warnings = warnings
 
 
-class AirlineError(WeekendError):
+class AirlineError(RoundtripError):
     """An entry is not an IATA airline code."""
 
 
-class WeekendBudgetError(WeekendError):
+class RoundtripBudgetError(RoundtripError):
     """The prepared search estimate exceeds the configured budget."""
 
     def __init__(self, estimated_requests: int, max_requests: int) -> None:
@@ -62,7 +62,7 @@ class WeekendBudgetError(WeekendError):
 MAX_DATE_PAIRS = 100_000
 
 
-class WeekendDatePairError(WeekendError):
+class RoundtripDatePairError(RoundtripError):
     """The date range and nights allow more date pairs than one search builds."""
 
     def __init__(self, date_pairs: int, max_date_pairs: int) -> None:
@@ -79,7 +79,7 @@ class AirportLoader(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class WeekendQuery:
+class RoundtripQuery:
     start: str
     end: str
     depart_days: tuple[str, ...]
@@ -104,7 +104,7 @@ class WeekendQuery:
 
 
 @dataclass(frozen=True, slots=True)
-class WeekendPlan:
+class RoundtripPlan:
     request: SearchRequest
     warnings: tuple[str, ...]
     estimated_requests: int
@@ -126,7 +126,7 @@ class WeekendPlan:
     ) -> tuple[Cache, RequestBudget]:
         limit = self.max_requests if enforce_budget else None
         if limit is not None and self.estimated_requests > limit:
-            raise WeekendBudgetError(self.estimated_requests, limit)
+            raise RoundtripBudgetError(self.estimated_requests, limit)
 
         ttl = parse_duration(cache_ttl)
         cache = Cache(
@@ -152,7 +152,7 @@ def _airline_codes(values: tuple[str, ...], *, source: str) -> frozenset[str]:
     return frozenset(codes)
 
 
-def resolve_weekend_destinations(
+def resolve_roundtrip_destinations(
     home: tuple[str, ...],
     choice: DestinationChoice | BrowserDestinationChoice,
     *,
@@ -179,15 +179,15 @@ def resolve_weekend_destinations(
     return destinations, warnings + destination_warnings
 
 
-def prepare_weekend(
-    query: WeekendQuery,
+def prepare_roundtrip(
+    query: RoundtripQuery,
     *,
     today: date,
     airport_loader: AirportLoader = load_airports,
     destination_resolver: Callable[[], tuple[tuple[AirportInfo, ...], list[str]]]
     | None = None,
     airline_source: str = "airline_codes",
-) -> WeekendPlan:
+) -> RoundtripPlan:
     """Resolve inputs and estimate a search without creating resources or running it."""
     try:
         start = parse_date(query.start)
@@ -210,21 +210,21 @@ def prepare_weekend(
             else None,
         )
     except (DateError, TimeWindowError) as exc:
-        raise WeekendError(str(exc)) from exc
+        raise RoundtripError(str(exc)) from exc
     airlines = _airline_codes(query.airline_codes, source=airline_source)
 
     if start < today:
-        raise WeekendError(f"start date {start} is in the past.")
+        raise RoundtripError(f"start date {start} is in the past.")
     if not depart_count:
-        raise WeekendError(
+        raise RoundtripError(
             "no departure/return date pairs match the "
             "weekday and night constraints inside the range."
         )
     home = query.home
     if not home:
-        raise WeekendError("at least one home airport is required.")
+        raise RoundtripError("at least one home airport is required.")
     if len(home) > 8:
-        raise WeekendError(
+        raise RoundtripError(
             "at most 8 home airports can be searched "
             "at once (Google accepts 14 airports per request and large metros "
             "use up to 6 destination airports)."
@@ -233,16 +233,16 @@ def prepare_weekend(
         try:
             resolve_airport(code)
         except ValueError as exc:
-            raise WeekendError(f"unknown home airport code {code!r}.") from exc
+            raise RoundtripError(f"unknown home airport code {code!r}.") from exc
 
     if destination_resolver is None:
-        destinations, warnings = resolve_weekend_destinations(
+        destinations, warnings = resolve_roundtrip_destinations(
             home, query.destination, center=query.center, airport_loader=airport_loader
         )
     else:
         destinations, warnings = destination_resolver()
     if not destinations:
-        raise WeekendError(
+        raise RoundtripError(
             "no destination airports selected.", warnings=tuple(warnings)
         )
 
@@ -259,7 +259,7 @@ def prepare_weekend(
         start, end, depart_days, return_days, query.min_nights, query.max_nights
     )
     if date_pairs > MAX_DATE_PAIRS:
-        raise WeekendDatePairError(date_pairs, MAX_DATE_PAIRS)
+        raise RoundtripDatePairError(date_pairs, MAX_DATE_PAIRS)
     pairs = expand_date_pairs(
         start, end, depart_days, return_days, query.min_nights, query.max_nights
     )
@@ -278,7 +278,7 @@ def prepare_weekend(
         airlines=airlines,
         allow_codeshare=query.allow_codeshare,
     )
-    return WeekendPlan(
+    return RoundtripPlan(
         request=request,
         warnings=tuple(warnings),
         estimated_requests=estimated_requests,

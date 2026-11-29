@@ -23,10 +23,10 @@ def fake_airports(monkeypatch):
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
 
 
-def _weekend_args(*extra):
+def _roundtrip_args(*extra):
     return cli._build_parser().parse_args(
         [
-            "weekend",
+            "roundtrip",
             "--start",
             "2026-12-04",
             "--end",
@@ -39,7 +39,7 @@ def _weekend_args(*extra):
 
 
 def _search_codes(*extra):
-    destinations, _ = cli._select_airports(_weekend_args(*extra))
+    destinations, _ = cli._select_airports(_roundtrip_args(*extra))
     return {a.iata for a in destinations}
 
 

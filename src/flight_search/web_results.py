@@ -1,4 +1,4 @@
-"""Project the confirmed weekend results used by both browser views."""
+"""Project the confirmed roundtrip results used by both browser views."""
 
 from __future__ import annotations
 

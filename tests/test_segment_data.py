@@ -163,8 +163,8 @@ def test_dicts_keep_every_old_key_with_its_value():
 
 
 @pytest.fixture
-def offline_weekend(monkeypatch, tmp_path):
-    """The offline setup of the golden-master test of ``weekend``."""
+def offline_roundtrip(monkeypatch, tmp_path):
+    """The offline setup of the golden-master test of ``roundtrip``."""
     monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
     monkeypatch.setattr(cli, "date", FrozenDate)
@@ -177,11 +177,11 @@ def offline_weekend(monkeypatch, tmp_path):
     return tmp_path / "cache"
 
 
-def test_weekend_json_carries_operating_airline_and_self_transfer(
-    offline_weekend, capsys
+def test_roundtrip_json_carries_operating_airline_and_self_transfer(
+    offline_roundtrip, capsys
 ):
     code = cli.main(
-        [*BASE_ARGS, "--cache-dir", str(offline_weekend), "--format", "json"]
+        [*BASE_ARGS, "--cache-dir", str(offline_roundtrip), "--format", "json"]
     )
     payload = json.loads(capsys.readouterr().out)
 
