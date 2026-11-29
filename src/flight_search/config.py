@@ -15,6 +15,8 @@ class Coordinate:
 
 # Karlsruhe (city centre) — the home coordinate distances are measured from.
 KARLSRUHE = Coordinate(49.013, 8.404)
+# The radius of the region "weekend" around the home coordinate.
+DEFAULT_MAX_DISTANCE_KM = 1200.0
 
 DEFAULT_HOME_AIRPORTS = ("FKB", "STR", "SXB", "FRA")
 
