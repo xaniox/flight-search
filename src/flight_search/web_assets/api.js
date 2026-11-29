@@ -28,12 +28,30 @@ export async function json(
   throw new Error(data?.error || fallback);
 }
 
+function postFields(url, fields, signal, fallback) {
+  return json(
+    url,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(fields),
+      signal,
+    },
+    fallback,
+  );
+}
+
+export function estimateSearch(fields, signal) {
+  return postFields(
+    '/api/estimate',
+    fields,
+    signal,
+    'Die Anzahl der Anfragen konnte nicht geschätzt werden.',
+  );
+}
+
 export async function startSearch(fields) {
-  const { id } = await json('/api/searches', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(fields),
-  });
+  const { id } = await postFields('/api/searches', fields);
   return `/api/searches/${encodeURIComponent(id)}`;
 }
 

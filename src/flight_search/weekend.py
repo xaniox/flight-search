@@ -117,10 +117,16 @@ class WeekendPlan:
     return_dates: tuple[date, ...]
 
     def create_resources(
-        self, *, cache_dir: Path | None, cache_ttl: str, cache_enabled: bool
+        self,
+        *,
+        cache_dir: Path | None,
+        cache_ttl: str,
+        cache_enabled: bool,
+        enforce_budget: bool = True,
     ) -> tuple[Cache, RequestBudget]:
-        if self.estimated_requests > self.max_requests:
-            raise WeekendBudgetError(self.estimated_requests, self.max_requests)
+        limit = self.max_requests if enforce_budget else None
+        if limit is not None and self.estimated_requests > limit:
+            raise WeekendBudgetError(self.estimated_requests, limit)
 
         ttl = parse_duration(cache_ttl)
         cache = Cache(
@@ -128,7 +134,7 @@ class WeekendPlan:
             ttl=ttl,
             enabled=cache_enabled,
         )
-        return cache, RequestBudget(self.max_requests)
+        return cache, RequestBudget(limit)
 
 
 def _airline_codes(values: tuple[str, ...], *, source: str) -> frozenset[str]:
@@ -181,7 +187,6 @@ def prepare_weekend(
     destination_resolver: Callable[[], tuple[tuple[AirportInfo, ...], list[str]]]
     | None = None,
     airline_source: str = "airline_codes",
-    enforce_budget: bool = False,
 ) -> WeekendPlan:
     """Resolve inputs and estimate a search without creating resources or running it."""
     try:
@@ -250,8 +255,6 @@ def prepare_weekend(
         batch_size=batch_size,
         max_candidates=query.max_candidates,
     )
-    if enforce_budget and estimated_requests > query.max_requests:
-        raise WeekendBudgetError(estimated_requests, query.max_requests)
     date_pairs = count_date_pairs(
         start, end, depart_days, return_days, query.min_nights, query.max_nights
     )

@@ -136,9 +136,7 @@ def test_prepare_weekend_rejects_too_many_date_pairs_even_without_budget(monkeyp
     airport_loader = Mock(return_value=(LISBON,))
 
     with pytest.raises(WeekendDatePairError) as raised:
-        prepare_weekend(
-            query, today=TODAY, airport_loader=airport_loader, enforce_budget=False
-        )
+        prepare_weekend(query, today=TODAY, airport_loader=airport_loader)
 
     assert raised.value.date_pairs == 4_273_426
     assert raised.value.max_date_pairs == weekend.MAX_DATE_PAIRS == 100_000

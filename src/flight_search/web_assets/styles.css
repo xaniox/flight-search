@@ -254,6 +254,21 @@ input {
   font-size: 0.88rem;
   width: fit-content;
 }
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin-inline-start: auto;
+}
+.request-estimate {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.request-estimate.warning {
+  color: var(--amber);
+}
 .primary,
 .outline,
 .tab {

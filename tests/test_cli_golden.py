@@ -298,3 +298,14 @@ def test_too_many_date_pairs_exit_2_without_expanding_them(
     assert code == 2
     assert "exceed the limit" in (captured.out + captured.err)
     assert "date pairs" in (captured.out + captured.err).lower()
+
+
+def test_weekend_still_enforces_max_requests(offline, capsys, monkeypatch):
+    fetch = Mock(side_effect=AssertionError("Over-budget CLI run must not fetch"))
+    monkeypatch.setattr(fli_api, "detail_results", fetch)
+
+    code = cli.main([*BASE_ARGS, "--max-requests", "1", "--cache-dir", str(offline)])
+
+    assert code == 2
+    assert "above --max-requests 1" in capsys.readouterr().err
+    fetch.assert_not_called()

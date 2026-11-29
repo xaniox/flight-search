@@ -80,8 +80,12 @@ and port. Results are grouped by city. Each city shows
 `per_city` pairs (default 3, also settable in the configuration file) and
 folds away the rest; `--top` applies only to the command line. A city with
 more phase-1 candidates offers "weitere laden": each click confirms the next
-`per_city` of them with Google Flights, outside `--max-requests`, and the
-button names the estimated price range and the most requests it can cost.
+`per_city` of them with Google Flights, and the button names the estimated
+price range and the most requests it can cost. Neither a browser search nor
+"weitere laden" has a request budget; `--max-requests` limits only the command
+line. Next to the search button the form predicts the requests of the search
+("≈ n Anfragen") and turns that note into a warning colour once it exceeds
+`max_requests` from the configuration file.
 
 The server logs the search plan, discovery, confirmation and load-more activity
 to stderr by default. Set `debug = false` in `config.toml` or pass `--no-debug`

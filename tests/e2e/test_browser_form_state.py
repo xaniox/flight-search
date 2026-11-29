@@ -23,7 +23,6 @@ DEFAULTS = {
     "end": "2026-12-20",
     "min_nights": 2,
     "max_nights": 3,
-    "max_requests": 200,
     "depart_after": "9:5",
     "depart_before": None,
     "return_depart_after": None,
@@ -77,7 +76,6 @@ def test_without_saved_entries_the_form_takes_the_defaults(form_state):
     assert form["airline_codes"] == []
     assert form["start"] == "2026-12-04"
     assert form["min_nights"] == "2"
-    assert form["max_requests"] == "200"
     assert form["depart_after"] == "09:05"
     assert form["depart_before"] == ""
     assert form["return_arrive_before"] == "23:00"
@@ -113,7 +111,7 @@ def test_saved_entries_win_and_drop_choices_no_longer_offered(form_state):
     assert form["depart_after"] == ""
     assert form["depart_before"] == ""
     assert form["return_depart_after"] == "15:35"
-    assert form["max_requests"] == "42"
+    assert "max_requests" not in form
     assert form["allow_codeshare"] is False
     assert form["destinationChanged"] is True
 
@@ -151,7 +149,6 @@ def test_saved_form_lists_its_entries_in_field_order_and_restores_equal(
         ["depart_before", ""],
         ["return_depart_after", ""],
         ["return_arrive_before", "23:00"],
-        ["max_requests", "200"],
         ["allow_codeshare", "on"],
     ]
     assert outcome["again"] == outcome["form"]
@@ -177,7 +174,6 @@ def test_search_fields_send_the_destination_only_once_it_changed(form_state):
         "return_days": ["sun"],
         "min_nights": 2,
         "max_nights": 3,
-        "max_requests": 200,
         "airline_codes": [],
         "allow_codeshare": True,
         "depart_after": "09:05",
