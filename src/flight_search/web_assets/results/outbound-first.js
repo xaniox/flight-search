@@ -10,23 +10,12 @@ import {
   route,
   segmentCount,
 } from './format.js';
-import {
-  BookingLinks,
-  PriceBox,
-  TripDirection,
-  TripMetrics,
-  TripSegments,
-} from './trip-parts.js';
+import FlightCard from './flight-card.js';
+import { PriceBox } from './trip-parts.js';
 
 const ReturnCard = {
   name: 'ReturnCard',
-  components: {
-    BookingLinks,
-    PriceBox,
-    TripDirection,
-    TripMetrics,
-    TripSegments,
-  },
+  components: { FlightCard, PriceBox },
   props: {
     outbound: Object,
     entry: Object,
@@ -50,29 +39,23 @@ const ReturnCard = {
     return { dateLabel, segmentCount, stay, links };
   },
   template: /* HTML */ `
-    <details class="trip">
-      <summary>
-        <div class="trip-heading">
-          <strong>{{ dateLabel(entry.date) }}</strong>
-          <small>{{ segmentCount(outbound, entry.option) }}</small>
-          <price-box
-            :surcharge="surcharge"
-            :total="entry.price"
-            :currency="currency"
-          />
-          <span class="chevron" aria-hidden="true">⌄</span>
-        </div>
-        <trip-direction label="Rückflug" :option="entry.option" />
-        <trip-metrics :stay="stay" :travel="entry.keys.travel" />
-      </summary>
-      <div class="detail-body">
-        <div class="details-grid">
-          <trip-segments label="Hinflug" :option="outbound" />
-          <trip-segments label="Rückflug" :option="entry.option" />
-        </div>
-        <booking-links :links="links" />
-      </div>
-    </details>
+    <flight-card
+      :outbound="outbound"
+      :inbound="entry.option"
+      :stay="stay"
+      :travel="entry.keys.travel"
+      :links="links"
+    >
+      <template #heading>
+        <strong>{{ dateLabel(entry.date) }}</strong>
+        <small>{{ segmentCount(outbound, entry.option) }}</small>
+        <price-box
+          :surcharge="surcharge"
+          :total="entry.price"
+          :currency="currency"
+        />
+      </template>
+    </flight-card>
   `,
 };
 
