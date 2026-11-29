@@ -111,7 +111,11 @@ def test_web_serves_form_and_local_catalogs():
 
     page = client.get("/")
     assert page.status_code == 200
-    assert b"<form" in page.data.lower()
+    assert b'<div id="app">' in page.data
+    form = client.get("/assets/form/search-form.js")
+    assert form.status_code == 200
+    assert b"<form" in form.data.lower()
+    form.close()
     response = client.get("/api/catalogs")
     assert response.status_code == 200
     catalogs = response.get_json()

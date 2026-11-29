@@ -1,6 +1,9 @@
 import { createApp } from './vendor/vue.esm-browser.prod.js';
-import './app.js';
+import SearchForm from './form/search-form.js';
 import ResultsApp from './results/results-app.js';
 import './theme.js';
 
-createApp(ResultsApp).mount('#results-app');
+createApp({
+  components: { SearchForm, ResultsApp },
+  template: /* HTML */ `<search-form /><results-app />`,
+}).mount('#app');
