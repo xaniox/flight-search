@@ -263,6 +263,186 @@ class _StoreGiven(argparse.Action):
         namespace.given = namespace.given | {self.dest}
 
 
+def _add_dest_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--dest",
+        action=_StoreGiven,
+        default=None,
+        help=(
+            "Only these destination airport codes (comma-separated), each fetched "
+            "alone; cannot be combined with --region, --countries or --add-dest."
+        ),
+    )
+    parser.add_argument(
+        "--add-dest",
+        action=_StoreGiven,
+        default=None,
+        help=(
+            "Add destination airport codes (comma-separated) to the region or the "
+            "countries; each is fetched alone."
+        ),
+    )
+
+
+def _add_exclude_options(parser: argparse.ArgumentParser, *, named: str) -> None:
+    parser.add_argument(
+        "--exclude",
+        default="",
+        help="Additional destination airport codes to exclude (comma-separated).",
+    )
+    parser.add_argument("--exclude-countries", default="", help=EXCLUDE_COUNTRIES_HELP)
+    parser.add_argument(
+        "--include-small",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help=INCLUDE_SMALL_HELP.format(named=named),
+    )
+
+
+def _add_date_range(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--start", required=True, help="Start of the date range (YYYY-MM-DD)."
+    )
+    parser.add_argument(
+        "--end", required=True, help="End of the date range (YYYY-MM-DD)."
+    )
+
+
+def _add_departure_window(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--depart-after",
+        default=None,
+        help="Earliest outbound departure, local time (HH or HH:MM).",
+    )
+    parser.add_argument(
+        "--depart-before",
+        default=None,
+        help="Latest outbound departure, local time (HH or HH:MM).",
+    )
+
+
+def _add_airline_and_market_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--airlines", action=_StoreGiven, default="", help=AIRLINES_HELP
+    )
+    parser.add_argument(
+        "--allow-codeshare",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help=(
+            "With --airlines, check only the selling airline of every leg; "
+            "the operating airline may differ."
+        ),
+    )
+    parser.add_argument(
+        "--max-stops",
+        default="ANY",
+        help="ANY, 0/NON_STOP, 1/ONE_STOP or 2+ (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--cabin",
+        default="ECONOMY",
+        help="ECONOMY, PREMIUM_ECONOMY, BUSINESS or FIRST.",
+    )
+    parser.add_argument("--adults", type=int, default=1, help="Number of adults.")
+    parser.add_argument(
+        "--currency", default=DEFAULT_CURRENCY, help="Currency of the prices."
+    )
+    parser.add_argument(
+        "--country",
+        default=DEFAULT_COUNTRY,
+        help="Country (market) of the Google Flights request.",
+    )
+    parser.add_argument(
+        "--language",
+        default=DEFAULT_LANGUAGE,
+        help="Language of the Google Flights request.",
+    )
+
+
+def _add_output_and_cache_options(
+    parser: argparse.ArgumentParser, settings: Settings
+) -> None:
+    parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Also write the JSON payload to this file.",
+    )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=None,
+        help=(
+            "Cache directory (default: %(default)s)."
+            if "cache_dir" in settings.options
+            else "Cache directory (default: ~/.cache/flight-search)."
+        ),
+    )
+    parser.add_argument(
+        "--cache-ttl",
+        default="12h",
+        help="Cache lifetime, e.g. 30m, 12h, 2d or 0 to disable (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--cache",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Use the disk cache; --no-cache neither reads nor writes it.",
+    )
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=6,
+        help="Parallel requests (Google is limited to 10/s globally; default: %(default)s).",
+    )
+    parser.add_argument(
+        "--max-requests",
+        type=int,
+        default=6000,
+        help="Search request budget before transport retries (default: %(default)s).",
+    )
+
+
+def _add_run_options(parser: argparse.ArgumentParser, *, verbose_help: str) -> None:
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=None,
+        help="Destination airports per discovery batch (max 10, and 14 airports total).",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Show the plan and request estimate without searching.",
+    )
+    parser.add_argument(
+        "--verbose",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help=verbose_help,
+    )
+    parser.add_argument(
+        "--debug",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Log all search phases, cache activity and transport diagnostics to stderr.",
+    )
+    parser.add_argument(
+        "--quiet",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Disable progress output.",
+    )
+
+
 def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
     """The parser; ``settings`` from the config file add regions and defaults."""
     settings = settings or Settings()
@@ -292,24 +472,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         default=",".join(DEFAULT_HOME_AIRPORTS),
         help="Comma-separated home airports (default: %(default)s).",
     )
-    roundtrip.add_argument(
-        "--dest",
-        action=_StoreGiven,
-        default=None,
-        help=(
-            "Only these destination airport codes (comma-separated), each fetched "
-            "alone; cannot be combined with --region, --countries or --add-dest."
-        ),
-    )
-    roundtrip.add_argument(
-        "--add-dest",
-        action=_StoreGiven,
-        default=None,
-        help=(
-            "Add destination airport codes (comma-separated) to the region or the "
-            "countries; each is fetched alone."
-        ),
-    )
+    _add_dest_options(roundtrip)
     roundtrip.add_argument(
         "--region",
         action=_StoreGiven,
@@ -332,20 +495,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
             "instead of the default region, e.g. ES,IT,IL; --region weekend keeps its radius."
         ),
     )
-    roundtrip.add_argument(
-        "--exclude",
-        default="",
-        help="Additional destination airport codes to exclude (comma-separated).",
-    )
-    roundtrip.add_argument(
-        "--exclude-countries", default="", help=EXCLUDE_COUNTRIES_HELP
-    )
-    roundtrip.add_argument(
-        "--include-small",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help=INCLUDE_SMALL_HELP.format(named="--dest, --add-dest or --from"),
-    )
+    _add_exclude_options(roundtrip, named="--dest, --add-dest or --from")
     roundtrip.add_argument(
         "--depart-days",
         default="fri",
@@ -356,28 +506,14 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         default="sun",
         help="Weekdays allowed for the return (default: %(default)s).",
     )
-    roundtrip.add_argument(
-        "--start", required=True, help="Start of the date range (YYYY-MM-DD)."
-    )
-    roundtrip.add_argument(
-        "--end", required=True, help="End of the date range (YYYY-MM-DD)."
-    )
+    _add_date_range(roundtrip)
     roundtrip.add_argument(
         "--min-nights", type=int, default=1, help="Fewest nights at the destination."
     )
     roundtrip.add_argument(
         "--max-nights", type=int, default=4, help="Most nights at the destination."
     )
-    roundtrip.add_argument(
-        "--depart-after",
-        default=None,
-        help="Earliest outbound departure, local time (HH or HH:MM).",
-    )
-    roundtrip.add_argument(
-        "--depart-before",
-        default=None,
-        help="Latest outbound departure, local time (HH or HH:MM).",
-    )
+    _add_departure_window(roundtrip)
     roundtrip.add_argument(
         "--return-depart-after",
         default=None,
@@ -388,42 +524,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         default=None,
         help="Latest return arrival at the home airport, local time (HH or HH:MM).",
     )
-    roundtrip.add_argument(
-        "--airlines", action=_StoreGiven, default="", help=AIRLINES_HELP
-    )
-    roundtrip.add_argument(
-        "--allow-codeshare",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help=(
-            "With --airlines, check only the selling airline of every leg; "
-            "the operating airline may differ."
-        ),
-    )
-    roundtrip.add_argument(
-        "--max-stops",
-        default="ANY",
-        help="ANY, 0/NON_STOP, 1/ONE_STOP or 2+ (default: %(default)s).",
-    )
-    roundtrip.add_argument(
-        "--cabin",
-        default="ECONOMY",
-        help="ECONOMY, PREMIUM_ECONOMY, BUSINESS or FIRST.",
-    )
-    roundtrip.add_argument("--adults", type=int, default=1, help="Number of adults.")
-    roundtrip.add_argument(
-        "--currency", default=DEFAULT_CURRENCY, help="Currency of the prices."
-    )
-    roundtrip.add_argument(
-        "--country",
-        default=DEFAULT_COUNTRY,
-        help="Country (market) of the Google Flights request.",
-    )
-    roundtrip.add_argument(
-        "--language",
-        default=DEFAULT_LANGUAGE,
-        help="Language of the Google Flights request.",
-    )
+    _add_airline_and_market_options(roundtrip)
     roundtrip.add_argument(
         "--top",
         type=int,
@@ -445,51 +546,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
             "all airlines, even when --airlines filters the itinerary."
         ),
     )
-    roundtrip.add_argument(
-        "--format",
-        choices=("text", "json"),
-        default="text",
-        help="Output format (default: %(default)s).",
-    )
-    roundtrip.add_argument(
-        "--output",
-        type=Path,
-        default=None,
-        help="Also write the JSON payload to this file.",
-    )
-    roundtrip.add_argument(
-        "--cache-dir",
-        type=Path,
-        default=None,
-        help=(
-            "Cache directory (default: %(default)s)."
-            if "cache_dir" in settings.options
-            else "Cache directory (default: ~/.cache/flight-search)."
-        ),
-    )
-    roundtrip.add_argument(
-        "--cache-ttl",
-        default="12h",
-        help="Cache lifetime, e.g. 30m, 12h, 2d or 0 to disable (default: %(default)s).",
-    )
-    roundtrip.add_argument(
-        "--cache",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Use the disk cache; --no-cache neither reads nor writes it.",
-    )
-    roundtrip.add_argument(
-        "--concurrency",
-        type=int,
-        default=6,
-        help="Parallel requests (Google is limited to 10/s globally; default: %(default)s).",
-    )
-    roundtrip.add_argument(
-        "--max-requests",
-        type=int,
-        default=6000,
-        help="Search request budget before transport retries (default: %(default)s).",
-    )
+    _add_output_and_cache_options(roundtrip, settings)
     roundtrip.add_argument(
         "--max-candidates",
         type=int,
@@ -502,36 +559,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         default=3,
         help="Maximum date pairs per city among the confirmed candidates (default: %(default)s).",
     )
-    roundtrip.add_argument(
-        "--batch-size",
-        type=int,
-        default=None,
-        help="Destination airports per discovery batch (max 10, and 14 airports total).",
-    )
-    roundtrip.add_argument(
-        "--dry-run",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="Show the plan and request estimate without searching.",
-    )
-    roundtrip.add_argument(
-        "--verbose",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="Print full leg details.",
-    )
-    roundtrip.add_argument(
-        "--debug",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="Log all search phases, cache activity and transport diagnostics to stderr.",
-    )
-    roundtrip.add_argument(
-        "--quiet",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="Disable progress output.",
-    )
+    _add_run_options(roundtrip, verbose_help="Print full leg details.")
 
     airports = subparsers.add_parser(
         "airports",
