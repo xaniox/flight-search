@@ -1,7 +1,5 @@
 // Pure derivations of the result area from a run's data and the view state.
 
-const travelTime = (out, back) => out.duration + back.duration;
-
 export function currencyOf(data) {
   return data.currency || data.pairs[0]?.currency || 'EUR';
 }
@@ -14,12 +12,14 @@ export function canCombine(outbound, inbound) {
   );
 }
 
-export function resultOrder(sort) {
-  if (sort.key === 'travel')
-    return (a, b) => a.travel - b.travel || a.price - b.price;
-  return sort.ascending
-    ? (a, b) => a.price - b.price
-    : (a, b) => b.price - a.price;
+// Orders rows by `keys[sort.key]` in the chosen direction; a tie goes to the
+// lower price, then to the lower rank of the search core, in either direction.
+export function resultOrder({ key, ascending }) {
+  const direction = ascending ? 1 : -1;
+  return (a, b) =>
+    direction * (a.keys[key] - b.keys[key]) ||
+    a.keys.price - b.keys.price ||
+    a.rank - b.rank;
 }
 
 export function pairRows(pairs) {
@@ -30,12 +30,13 @@ export function pairRows(pairs) {
     country: pair.country,
     cityKey: pair.city_key,
     price: pair.total,
-    travel: travelTime(pair.outbound, pair.return),
+    keys: pair.keys,
+    rank: pair.rank,
   }));
 }
 
 // One row per outbound flight that combines with at least one return flight,
-// priced and timed with its cheapest and its shortest return.
+// with the keys the backend gives it from its best compatible returns.
 export function outboundRows({ options, outbound_groups, return_groups }) {
   return outbound_groups.flatMap((group) => {
     const returnGroups = group.return_groups.map((id) => ({
@@ -47,11 +48,7 @@ export function outboundRows({ options, outbound_groups, return_groups }) {
     }));
     return group.options.flatMap((id) => {
       const outbound = options[id];
-      const inbound = returnGroups
-        .flatMap((returns) => returns.options)
-        .map(({ option }) => option)
-        .filter((option) => canCombine(outbound, option));
-      if (!inbound.length) return [];
+      if (!outbound.keys) return [];
       return [
         {
           id,
@@ -61,11 +58,9 @@ export function outboundRows({ options, outbound_groups, return_groups }) {
           country: group.country,
           cityKey: group.city_key,
           date: group.date,
-          price:
-            outbound.price + Math.min(...inbound.map((option) => option.price)),
-          travel:
-            outbound.duration +
-            Math.min(...inbound.map((option) => option.duration)),
+          price: outbound.keys.price,
+          keys: outbound.keys,
+          rank: outbound.rank,
         },
       ];
     });
@@ -127,22 +122,25 @@ export function keptSelection(rows, previous, id, sort) {
   );
 }
 
-// The return flights that fit the outbound row, sorted, with the price of
-// the cheapest one.
+// The return flights that fit the outbound row, each keyed as the round trip
+// of both flights, sorted, with the price of the cheapest one.
 export function returnEntries(row, sort) {
   const { outbound } = row;
   const entries = row.returnGroups
-    .flatMap((group) =>
-      group.options
-        .filter(({ option }) => canCombine(outbound, option))
-        .map(({ id, option }) => ({
-          id,
-          option,
-          date: group.date,
-          price: outbound.price + option.price,
-          travel: travelTime(outbound, option),
-        })),
+    .flatMap(({ date, options }) =>
+      options.map(({ id, option }) => ({ id, option, date })),
     )
+    .map((entry, rank) => ({ ...entry, rank }))
+    .filter(({ option }) => canCombine(outbound, option))
+    .map((entry) => {
+      const { option } = entry;
+      const keys = {
+        price: Math.round((outbound.price + option.price) * 100) / 100,
+        travel: outbound.duration + option.duration,
+        stops: outbound.stops + option.stops,
+      };
+      return { ...entry, price: keys.price, keys };
+    })
     .sort(resultOrder(sort));
   const cheapest = Math.min(...entries.map((entry) => entry.option.price));
   return { entries, cheapest };

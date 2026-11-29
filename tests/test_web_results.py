@@ -370,3 +370,284 @@ def test_equal_flights_in_one_group_are_listed_once():
     assert len(group["options"]) == 1
     assert len(projection["return_groups"][return_group_id]["options"]) == 1
     assert len(projection["options"]) == 2
+
+
+# Sort keys and rank (slice 2, design note §4): every row the browser sorts
+# carries ``keys = {price, travel, stops}`` and ``rank``, the position in the
+# ranking of the search core that breaks ties (LOG-DECISION-43).
+
+
+def flight(number, depart_at, arrive_at, route, *, price, duration, stops):
+    origin, destination = route
+    leg = LegInfo(
+        "LH", "Lufthansa", number, origin, destination, depart_at, arrive_at, 60
+    )
+    return FlightOption(price, "EUR", depart_at, arrive_at, stops, duration, (leg,))
+
+
+def test_pairs_carry_keys_summed_over_both_directions_and_the_core_rank():
+    from flight_search.web_results import pair_results
+
+    result = result_with(
+        [candidate(LISBON, FRIDAY, SUNDAY), candidate(ROME, FRIDAY, SUNDAY)],
+        {
+            ("LIS", FRIDAY, "out"): (
+                flight(
+                    "10",
+                    f"{FRIDAY}T18:00",
+                    f"{FRIDAY}T20:00",
+                    ("FRA", "LIS"),
+                    price=100,
+                    duration=200,
+                    stops=1,
+                ),
+            ),
+            ("LIS", SUNDAY, "ret"): (
+                flight(
+                    "20",
+                    f"{SUNDAY}T18:00",
+                    f"{SUNDAY}T20:00",
+                    ("LIS", "FRA"),
+                    price=60,
+                    duration=300,
+                    stops=2,
+                ),
+            ),
+            ("FCO", FRIDAY, "out"): (
+                flight(
+                    "30",
+                    f"{FRIDAY}T18:00",
+                    f"{FRIDAY}T20:00",
+                    ("FRA", "FCO"),
+                    price=70,
+                    duration=120,
+                    stops=0,
+                ),
+            ),
+            ("FCO", SUNDAY, "ret"): (
+                flight(
+                    "31",
+                    f"{SUNDAY}T18:00",
+                    f"{SUNDAY}T20:00",
+                    ("FCO", "FRA"),
+                    price=50,
+                    duration=110,
+                    stops=0,
+                ),
+            ),
+        },
+    )
+    ranked = [pair.city for pair in result.itineraries()]
+
+    pairs = pair_results(result, result.request.settings)["pairs"]
+
+    by_city = {pair["city"]: pair for pair in pairs}
+    assert by_city["Lisbon"]["keys"] == {"price": 160, "travel": 500, "stops": 3}
+    assert by_city["Rome"]["keys"] == {"price": 120, "travel": 230, "stops": 0}
+    assert [by_city[city]["rank"] for city in ranked] == [0, 1]
+
+
+def test_outbound_keys_take_the_best_compatible_return_per_key():
+    """LOG-DECISION-19: stops of a ``Hinflug zuerst`` row are the outbound's
+    plus the fewest of its compatible returns, like the travel time, which
+    takes the shortest compatible return, and the price, the cheapest one.
+    A return that leaves before the outbound lands does not count."""
+    from flight_search.web_results import outbound_choices
+
+    outbound = flight(
+        "10",
+        f"{FRIDAY}T18:00",
+        f"{SUNDAY}T15:00",
+        ("FRA", "LIS"),
+        price=100,
+        duration=200,
+        stops=1,
+    )
+    too_early = flight(
+        "20",
+        f"{SUNDAY}T12:00",
+        f"{SUNDAY}T14:00",
+        ("LIS", "FRA"),
+        price=10,
+        duration=60,
+        stops=0,
+    )
+    cheap = flight(
+        "21",
+        f"{SUNDAY}T16:00",
+        f"{SUNDAY}T20:00",
+        ("LIS", "FRA"),
+        price=40,
+        duration=400,
+        stops=2,
+    )
+    short = flight(
+        "22",
+        f"{SUNDAY}T17:00",
+        f"{SUNDAY}T19:00",
+        ("LIS", "FRA"),
+        price=90,
+        duration=100,
+        stops=1,
+    )
+    direct = flight(
+        "23",
+        f"{SUNDAY}T17:30",
+        f"{SUNDAY}T20:30",
+        ("LIS", "FRA"),
+        price=95,
+        duration=180,
+        stops=0,
+    )
+    result = result_with(
+        [candidate(LISBON, FRIDAY, SUNDAY)],
+        {
+            ("LIS", FRIDAY, "out"): (outbound,),
+            ("LIS", SUNDAY, "ret"): (too_early, cheap, short, direct),
+        },
+    )
+
+    projection = outbound_choices(result)
+
+    [group] = projection["outbound_groups"]
+    [outbound_id] = group["options"]
+    assert projection["options"][outbound_id]["keys"] == {
+        "price": 140,
+        "travel": 300,
+        "stops": 1,
+    }
+
+
+def test_an_outbound_without_a_compatible_return_has_no_keys():
+    from flight_search.web_results import outbound_choices
+
+    outbound = flight(
+        "10",
+        f"{FRIDAY}T18:00",
+        f"{SUNDAY}T15:00",
+        ("FRA", "LIS"),
+        price=100,
+        duration=200,
+        stops=0,
+    )
+    too_early = flight(
+        "20",
+        f"{SUNDAY}T12:00",
+        f"{SUNDAY}T14:00",
+        ("LIS", "FRA"),
+        price=10,
+        duration=60,
+        stops=0,
+    )
+    result = result_with(
+        [candidate(LISBON, FRIDAY, SUNDAY)],
+        {("LIS", FRIDAY, "out"): (outbound,), ("LIS", SUNDAY, "ret"): (too_early,)},
+    )
+
+    projection = outbound_choices(result)
+
+    [group] = projection["outbound_groups"]
+    [outbound_id] = group["options"]
+    assert projection["options"][outbound_id]["keys"] is None
+
+
+def test_outbound_ranks_follow_the_order_of_the_search_core():
+    from flight_search.web_results import outbound_choices
+
+    saturday = FRIDAY + timedelta(days=1)
+    result = result_with(
+        [
+            candidate(ROME, FRIDAY, SUNDAY),
+            candidate(LISBON, FRIDAY, SUNDAY),
+            candidate(LISBON, saturday, SUNDAY),
+        ],
+        {
+            ("FCO", FRIDAY, "out"): (option("30", FRIDAY, ("FRA", "FCO")),),
+            ("FCO", SUNDAY, "ret"): (option("31", SUNDAY, ("FCO", "FRA")),),
+            ("LIS", FRIDAY, "out"): (
+                option("10", FRIDAY, ("FRA", "LIS")),
+                option("11", FRIDAY, ("FRA", "LIS"), price=145),
+            ),
+            ("LIS", saturday, "out"): (option("12", saturday, ("FRA", "LIS")),),
+            ("LIS", SUNDAY, "ret"): (option("20", SUNDAY, ("LIS", "FRA")),),
+        },
+    )
+
+    projection = outbound_choices(result)
+
+    listed = [
+        option_id
+        for group in projection["outbound_groups"]
+        for option_id in group["options"]
+    ]
+    assert flight_numbers(projection, listed[:1]) == {"30"}
+    assert [projection["options"][key]["rank"] for key in listed] == [0, 1, 2, 3]
+
+
+def test_search_state_sends_the_keys_and_rank_of_each_pair():
+    def run(request, **_):
+        pair = request.pairs[0]
+        return result_with(
+            [candidate(LISBON, pair.depart, pair.ret)],
+            {
+                ("LIS", pair.depart, "out"): (
+                    option("10", pair.depart, ("FRA", "LIS")),
+                ),
+                ("LIS", pair.ret, "ret"): (option("20", pair.ret, ("LIS", "FRA")),),
+            },
+            request=request,
+        )
+
+    client = app_for(Mock(side_effect=run)).test_client()
+    path = start_search(client, regions=["europe"])
+    state = wait_for_final_state(client, path)
+
+    assert state["status"] == "done", state
+    [pair] = state["result"]["pairs"]
+    assert pair["keys"] == {"price": 200, "travel": 240, "stops": 0}
+    assert pair["rank"] == 0
+    choices = state["result"]["outbound_choices"]
+    [group] = choices["outbound_groups"]
+    [outbound_id] = group["options"]
+    assert choices["options"][outbound_id]["keys"] == pair["keys"]
+    assert choices["options"][outbound_id]["rank"] == 0
+
+
+def test_price_keys_round_to_cents_so_equal_prices_tie():
+    """LOG-DECISION-43: a tie in price is the price the card shows, so the
+    key is the sum rounded to cents (10.10 + 10.20 ties with 10.00 + 10.30)."""
+    from flight_search.web_results import outbound_choices, pair_results
+
+    def trip(route, out_price, ret_price):
+        out = flight(
+            "10" + route,
+            f"{FRIDAY}T18:00",
+            f"{FRIDAY}T20:00",
+            ("FRA", route),
+            price=out_price,
+            duration=120,
+            stops=0,
+        )
+        ret = flight(
+            "20" + route,
+            f"{SUNDAY}T18:00",
+            f"{SUNDAY}T20:00",
+            (route, "FRA"),
+            price=ret_price,
+            duration=120,
+            stops=0,
+        )
+        return {(route, FRIDAY, "out"): (out,), (route, SUNDAY, "ret"): (ret,)}
+
+    result = result_with(
+        [candidate(LISBON, FRIDAY, SUNDAY), candidate(ROME, FRIDAY, SUNDAY)],
+        trip("LIS", 10.10, 10.20) | trip("FCO", 10.00, 10.30),
+    )
+
+    pairs = pair_results(result, result.request.settings)["pairs"]
+    assert [pair["keys"]["price"] for pair in pairs] == [20.3, 20.3]
+    options = outbound_choices(result)["options"]
+    assert sorted(o["keys"]["price"] for o in options.values() if "keys" in o) == [
+        20.3,
+        20.3,
+    ]

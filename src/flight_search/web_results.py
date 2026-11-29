@@ -39,6 +39,11 @@ def _compatible_instants(arrival: int | None, departure: int | None) -> bool:
     return arrival is None or departure is None or departure >= arrival
 
 
+def _keys(price: float, travel: int, stops: int) -> dict:
+    """The sort keys of a row the browser lists (design note §4)."""
+    return {"price": price, "travel": travel, "stops": stops}
+
+
 def pair_results(result: SearchResult, settings: SearchSettings) -> dict:
     outbound_arrival = cache(arrival_utc)
     inbound_departure = cache(departure_utc)
@@ -65,8 +70,14 @@ def pair_results(result: SearchResult, settings: SearchSettings) -> dict:
                 ),
                 "city_key": pair.city_key,
                 "stay_minutes": stay_minutes(pair.out, pair.ret),
+                "keys": _keys(
+                    round(pair.total, 2),
+                    pair.out.duration + pair.ret.duration,
+                    pair.out.stops + pair.ret.stops,
+                ),
+                "rank": rank,
             }
-            for pair in itineraries
+            for rank, pair in enumerate(itineraries)
         ]
     }
 
@@ -113,6 +124,36 @@ class OutboundProjection:
         self.outbound_groups.append(group)
         for flight_id in group["options"]:
             self._returns_by_outbound[flight_id] = group["return_groups"]
+
+    def rank_outbounds(self) -> None:
+        """Give each listed outbound its sort keys and its rank.
+
+        The keys add the cheapest, the shortest and the most direct compatible
+        return, each chosen on its own (LOG-DECISION-19); without a compatible
+        return they are ``None``. The rank is the order of the groups and their
+        options, the order of the search core (LOG-DECISION-43).
+        """
+        listed = [flight_id for g in self.outbound_groups for flight_id in g["options"]]
+        for rank, flight_id in enumerate(listed):
+            outbound = self.options[flight_id]
+            returns = [
+                self.options[return_id]
+                for group_id in self._returns_by_outbound[flight_id]
+                for return_id in self.return_groups[group_id]["options"]
+                if _compatible_instants(
+                    outbound["arrival_utc"], self.options[return_id]["departure_utc"]
+                )
+            ]
+            outbound["keys"] = (
+                _keys(
+                    round(outbound["price"] + min(r["price"] for r in returns), 2),
+                    outbound["duration"] + min(r["duration"] for r in returns),
+                    outbound["stops"] + min(r["stops"] for r in returns),
+                )
+                if returns
+                else None
+            )
+            outbound["rank"] = rank
 
     def booking_url(self, outbound_id: str, return_id: str) -> str | None:
         for group_id in self._returns_by_outbound.get(outbound_id, ()):
@@ -177,6 +218,7 @@ def project_outbound_choices(result: SearchResult) -> OutboundProjection:
         return_groups = out_groups[out_key]["return_groups"]
         if return_group_id not in return_groups:
             return_groups.append(return_group_id)
+    projection.rank_outbounds()
     return projection
 
 

@@ -40,6 +40,23 @@ def city_group(page: Page, panel: str, city: str):
     )
 
 
+def sort_by(page: Page, label: str) -> None:
+    """Clicks a button of the sort bar; the first click on the active one
+    turns its direction around."""
+    page.get_by_role("group", name="Ergebnisliste sortieren").get_by_role(
+        "button", name=label
+    ).click()
+
+
+def test_the_sort_bar_replaces_the_sort_select(page: Page, app_url: str):
+    search(page, app_url)
+
+    bar = page.locator("#results").get_by_role("group", name="Ergebnisliste sortieren")
+    expect(bar).to_be_visible()
+    expect(bar.get_by_role("button")).to_have_count(3)
+    expect(page.locator("#results select")).to_have_count(0)
+
+
 def test_search_shows_pairs_with_details(page: Page, app_url: str):
     search(page, app_url)
 
@@ -78,7 +95,7 @@ def test_sorting_orders_cards_inside_groups_and_groups_by_first_card(
         return [group_prices(groups.nth(index)) for index in range(groups.count())]
 
     ascending = snapshot()
-    page.get_by_label("Sortierung").select_option("price-desc")
+    sort_by(page, "Preis")
     descending = snapshot()
 
     assert len(ascending) > 1
@@ -410,7 +427,7 @@ def test_outbound_deltas_do_not_depend_on_the_sort_order(page: Page, app_url: st
     expect(rome.locator(".option .delta").first).to_be_visible(timeout=2000)
     ascending = sorted(option_deltas(rome))
 
-    page.get_by_label("Sortierung").select_option("price-desc")
+    sort_by(page, "Preis")
     rome = city_group(page, "#outbounds", "Rome")
     open_folded(rome)
     expect(rome.locator(".option .delta").first).to_be_visible(timeout=2000)

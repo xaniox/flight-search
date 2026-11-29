@@ -38,7 +38,7 @@ export default {
         </div>
         <trip-direction label="Hinflug" :option="row.pair.outbound" />
         <trip-direction label="Rückflug" :option="row.pair.return" />
-        <trip-metrics :stay="row.pair.stay_minutes" :travel="row.travel" />
+        <trip-metrics :stay="row.pair.stay_minutes" :travel="row.keys.travel" />
       </summary>
       <div class="detail-body">
         <div class="details-grid">
