@@ -44,3 +44,13 @@ export function applyAnswer(store, url, data) {
 export function openFolds(store, cityKey) {
   for (const folds of Object.values(store.view.folds)) folds[cityKey] = true;
 }
+
+// The click on the sort button of `key`: the active key turns its direction
+// around, another key becomes active ascending.
+export function toggleSort(store, key) {
+  const { sort } = store.view;
+  store.view.sort =
+    sort.key === key
+      ? { key, ascending: !sort.ascending }
+      : { key, ascending: true };
+}

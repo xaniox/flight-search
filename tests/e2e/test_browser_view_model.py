@@ -1,5 +1,230 @@
+"""The pure derivations of the result area in ``/assets/view-model.js``.
+
+The tests import the module inside a page of the running app and call it
+through ``page.evaluate`` (design note §7, level 3).
+
+Sorting (slice 2, design note §5.1): every row carries the sort keys the
+backend delivers, ``row.keys = { price, travel, stops }``, and ``row.rank``,
+the ranking of the search core. ``sort`` is ``{ key, ascending }`` with ``key``
+one of ``'price' | 'travel' | 'stops'``. Rows are ordered by ``keys[key]`` in
+the direction of ``ascending``; a tie goes to the lower price, then to the
+lower ``rank`` (LOG-DECISION-43), whatever the direction.
+"""
+
+from __future__ import annotations
+
 import pytest
 from playwright.sync_api import Page
+
+
+def evaluate(page: Page, app_url: str, body: str, arg=None):
+    page.goto(app_url)
+    return page.evaluate(
+        f"""async (arg) => {{
+            const vm = await import('/assets/view-model.js');
+            {body}
+        }}""",
+        arg,
+    )
+
+
+def row(id, city, price, travel, stops, rank):
+    return {
+        "id": id,
+        "cityKey": city,
+        "city": city,
+        "country": "XX",
+        "price": price,
+        "keys": {"price": price, "travel": travel, "stops": stops},
+        "rank": rank,
+    }
+
+
+ROWS = [
+    row("a", "LIS", 100, 300, 2, 0),
+    row("b", "LIS", 150, 120, 0, 1),
+    row("c", "LIS", 120, 350, 1, 2),
+]
+
+
+@pytest.mark.parametrize(
+    ("key", "ascending", "order"),
+    [
+        ("price", True, ["a", "c", "b"]),
+        ("price", False, ["b", "c", "a"]),
+        ("travel", True, ["b", "a", "c"]),
+        ("travel", False, ["c", "a", "b"]),
+        ("stops", True, ["b", "c", "a"]),
+        ("stops", False, ["a", "c", "b"]),
+    ],
+)
+def test_rows_sort_by_the_chosen_key_in_either_direction(
+    page: Page, app_url: str, key: str, ascending: bool, order: list[str]
+):
+    """LOG-REQUIREMENT-12, LOG-REQUIREMENT-15: price, travel time and stops,
+    each in both directions."""
+    groups = evaluate(
+        page,
+        app_url,
+        "return vm.cityGroups(arg.rows, arg.sort);",
+        {"rows": ROWS, "sort": {"key": key, "ascending": ascending}},
+    )
+
+    [group] = groups
+    assert [item["id"] for item in group["rows"]] == order
+
+
+@pytest.mark.parametrize("ascending", [True, False])
+def test_a_tie_goes_to_the_lower_price_then_to_the_lower_rank(
+    page: Page, app_url: str, ascending: bool
+):
+    rows = [
+        row("dear", "LIS", 130, 200, 1, 0),
+        row("late", "LIS", 90, 200, 1, 2),
+        row("early", "LIS", 90, 200, 1, 1),
+    ]
+    groups = evaluate(
+        page,
+        app_url,
+        "return vm.cityGroups(arg.rows, arg.sort);",
+        {"rows": rows, "sort": {"key": "stops", "ascending": ascending}},
+    )
+
+    [group] = groups
+    assert [item["id"] for item in group["rows"]] == ["early", "late", "dear"]
+
+
+def test_equal_prices_keep_the_rank_order_in_both_price_directions(
+    page: Page, app_url: str
+):
+    rows = [row("second", "LIS", 90, 100, 0, 1), row("first", "LIS", 90, 300, 2, 0)]
+    orders = evaluate(
+        page,
+        app_url,
+        """return [true, false].map((ascending) =>
+            vm.cityGroups(arg, { key: 'price', ascending })[0].rows.map((r) => r.id));""",
+        rows,
+    )
+
+    assert orders == [["first", "second"], ["first", "second"]]
+
+
+def test_cities_follow_their_first_row_under_the_stops_sort(page: Page, app_url: str):
+    rows = [
+        row("lis-one-stop", "LIS", 80, 200, 1, 0),
+        row("fco-direct", "FCO", 200, 150, 0, 1),
+        row("lis-two-stops", "LIS", 70, 300, 2, 2),
+    ]
+    groups = evaluate(
+        page,
+        app_url,
+        "return vm.cityGroups(arg, { key: 'stops', ascending: true });",
+        rows,
+    )
+
+    assert [group["key"] for group in groups] == ["FCO", "LIS"]
+    assert [item["id"] for item in groups[1]["rows"]] == [
+        "lis-one-stop",
+        "lis-two-stops",
+    ]
+
+
+def test_pair_rows_take_keys_and_rank_from_the_backend(page: Page, app_url: str):
+    pair = {
+        "id": "p1",
+        "city": "Lisbon",
+        "country": "PT",
+        "city_key": "LIS",
+        "total": 160,
+        "keys": {"price": 160, "travel": 500, "stops": 3},
+        "rank": 4,
+        "outbound": {"duration": 1, "stops": 0, "price": 1},
+        "return": {"duration": 1, "stops": 0, "price": 1},
+    }
+    [result] = evaluate(page, app_url, "return vm.pairRows(arg);", [pair])
+
+    assert result["keys"] == {"price": 160, "travel": 500, "stops": 3}
+    assert result["rank"] == 4
+    assert result["price"] == 160
+
+
+def outbound_choices(keys):
+    return {
+        "options": {
+            "out-1": {
+                "price": 100,
+                "duration": 200,
+                "stops": 1,
+                "arrival_utc": 1000,
+                "keys": keys,
+                "rank": 3,
+            },
+            "ret-1": {"price": 40, "duration": 400, "stops": 2, "departure_utc": 2000},
+            "ret-2": {"price": 90, "duration": 100, "stops": 0, "departure_utc": 3000},
+        },
+        "outbound_groups": [
+            {
+                "city_key": "LIS",
+                "city": "Lisbon",
+                "country": "PT",
+                "date": "2026-12-04",
+                "options": ["out-1"],
+                "return_groups": ["g"],
+            }
+        ],
+        "return_groups": {"g": {"date": "2026-12-06", "options": ["ret-1", "ret-2"]}},
+    }
+
+
+def test_outbound_rows_take_keys_and_rank_from_the_backend(page: Page, app_url: str):
+    """LOG-DECISION-19: the backend computes the keys of a ``Hinflug zuerst``
+    row; the browser does not recompute them from the return flights."""
+    keys = {"price": 777, "travel": 888, "stops": 9}
+    [result] = evaluate(
+        page, app_url, "return vm.outboundRows(arg);", outbound_choices(keys)
+    )
+
+    assert result["keys"] == keys
+    assert result["rank"] == 3
+    assert result["price"] == 777
+
+
+def test_an_outbound_without_keys_has_no_row(page: Page, app_url: str):
+    rows = evaluate(
+        page, app_url, "return vm.outboundRows(arg);", outbound_choices(None)
+    )
+
+    assert rows == []
+
+
+@pytest.mark.parametrize(
+    ("key", "ascending", "order"),
+    [
+        ("stops", True, ["ret-2", "ret-1"]),
+        ("stops", False, ["ret-1", "ret-2"]),
+        ("travel", False, ["ret-1", "ret-2"]),
+    ],
+)
+def test_return_entries_sort_by_the_sum_of_both_flights(
+    page: Page, app_url: str, key: str, ascending: bool, order: list[str]
+):
+    """LOG-REQUIREMENT-15: a return entry is a round trip, its keys the sum of
+    the chosen outbound and the return flight."""
+    entries = evaluate(
+        page,
+        app_url,
+        """const [row] = vm.outboundRows(arg.choices);
+        return vm.returnEntries(row, arg.sort).entries;""",
+        {
+            "choices": outbound_choices({"price": 140, "travel": 300, "stops": 1}),
+            "sort": {"key": key, "ascending": ascending},
+        },
+    )
+
+    assert [entry["id"] for entry in entries] == order
+    by_id = {entry["id"]: entry for entry in entries}
+    assert by_id["ret-1"]["keys"] == {"price": 140, "travel": 600, "stops": 3}
+    assert by_id["ret-2"]["keys"] == {"price": 190, "travel": 300, "stops": 1}
 
 
 @pytest.mark.parametrize(
@@ -14,25 +239,48 @@ from playwright.sync_api import Page
 def test_kept_selection_follows_the_current_sort(
     page: Page, app_url: str, city_rows: list[str], selected: str
 ):
-    page.goto(app_url)
-    actual = page.evaluate(
-        """async (cityRows) => {
-            const { keptSelection } = await import('/assets/view-model.js');
-            const previous = [
-                { id: 'slow', cityKey: 'LIS', price: 90, travel: 300 },
-                { id: 'fast', cityKey: 'LIS', price: 180, travel: 180 },
-                { id: 'selected', cityKey: 'LIS', price: 130, travel: 240 },
-            ];
-            const rows = [
-                { id: 'cheapest-overall', cityKey: 'FCO', price: 80, travel: 220 },
-                { id: 'fastest-overall', cityKey: 'FCO', price: 200, travel: 120 },
-                ...previous.filter((row) => cityRows.includes(row.id)),
-            ];
-            return keptSelection(rows, previous, 'selected', {
-                key: 'travel', ascending: true,
-            });
-        }""",
-        city_rows,
+    actual = evaluate(
+        page,
+        app_url,
+        """const previous = arg.previous;
+        const rows = [
+            ...arg.others,
+            ...previous.filter((row) => arg.cityRows.includes(row.id)),
+        ];
+        return vm.keptSelection(rows, previous, 'selected', {
+            key: 'travel', ascending: true,
+        });""",
+        {
+            "previous": [
+                row("slow", "LIS", 90, 300, 0, 0),
+                row("fast", "LIS", 180, 180, 0, 1),
+                row("selected", "LIS", 130, 240, 0, 2),
+            ],
+            "others": [
+                row("cheapest-overall", "FCO", 80, 220, 0, 3),
+                row("fastest-overall", "FCO", 200, 120, 0, 4),
+            ],
+            "cityRows": city_rows,
+        },
     )
 
     assert actual == selected
+
+
+def test_return_entry_prices_round_to_cents(page: Page, app_url: str):
+    """LOG-DECISION-43: the price key is the price the card shows, the sum
+    rounded to cents, like the keys from the backend (10.10 + 10.20)."""
+    choices = outbound_choices({"price": 20.3, "travel": 300, "stops": 1})
+    choices["options"]["out-1"]["price"] = 10.10
+    choices["options"]["ret-1"]["price"] = 10.20
+    entries = evaluate(
+        page,
+        app_url,
+        """const [row] = vm.outboundRows(arg.choices);
+        return vm.returnEntries(row, { key: 'price', ascending: true }).entries;""",
+        {"choices": choices},
+    )
+
+    assert entries[0]["id"] == "ret-1"
+    assert entries[0]["price"] == 20.3
+    assert entries[0]["keys"]["price"] == 20.3

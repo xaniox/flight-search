@@ -63,7 +63,7 @@ const ReturnCard = {
           <span class="chevron" aria-hidden="true">⌄</span>
         </div>
         <trip-direction label="Rückflug" :option="entry.option" />
-        <trip-metrics :stay="stay" :travel="entry.travel" />
+        <trip-metrics :stay="stay" :travel="entry.keys.travel" />
       </summary>
       <div class="detail-body">
         <div class="details-grid">

@@ -11,8 +11,8 @@ it through ``page.evaluate`` (design note §7, level 3). They expect this API:
 
     ``store.view`` holds the view state of the result area:
 
-    - ``sort``: ``{ key: 'price' | 'travel', ascending: boolean }``, the default
-      ``{ key: 'price', ascending: true }`` (``Preis aufsteigend``);
+    - ``sort``: ``{ key: 'price' | 'travel' | 'stops', ascending: boolean }``,
+      the default ``{ key: 'price', ascending: true }`` (``Preis aufsteigend``);
     - ``tab``: ``'pairs'`` (``Fertige Paare``) or ``'outbound'``
       (``Hinflug zuerst``), the default ``'pairs'``;
     - ``selectedOutbound``: the option id of the chosen outbound flight in the
@@ -27,6 +27,10 @@ it through ``page.evaluate`` (design note §7, level 3). They expect this API:
     and resets the view (price ascending, tab ``'pairs'``, no selected outbound,
     and no open folds). ``run.loading`` maps city keys to ``true`` while
     ``n weitere laden`` is in flight. ``run.errors`` holds load errors by city.
+
+``toggleSort(store, key)``
+    The click on the sort button of ``key`` (LOG-REQUIREMENT-12): the active
+    key turns its direction around, another key becomes active ascending.
 
 ``applyAnswer(store, url, data)``
     Offers a later answer, for example the answer of ``n weitere laden``, which
@@ -185,3 +189,28 @@ def test_showing_a_new_run_resets_the_view_and_the_loading_cities(store):
     assert outcome["run"]["url"] == NEWER_RUN
     assert outcome["run"]["loading"] == {}
     assert outcome["run"]["errors"] == {}
+
+
+def test_toggling_a_sort_key_turns_the_active_one_around_and_starts_others_ascending(
+    store,
+):
+    outcome = store(
+        """
+        const seen = [];
+        for (const key of arg) {
+            s.toggleSort(store, key);
+            seen.push({ ...store.view.sort });
+        }
+        return seen;
+        """,
+        ["price", "price", "stops", "stops", "travel", "price"],
+    )
+
+    assert outcome == [
+        {"key": "price", "ascending": False},
+        {"key": "price", "ascending": True},
+        {"key": "stops", "ascending": True},
+        {"key": "stops", "ascending": False},
+        {"key": "travel", "ascending": True},
+        {"key": "price", "ascending": True},
+    ]

@@ -12,12 +12,7 @@ import CityGroup from './city-group.js';
 import { countLabel } from './format.js';
 import OutboundFirst from './outbound-first.js';
 import PairCard from './pair-card.js';
-
-const sorts = {
-  'price-asc': { key: 'price', ascending: true },
-  'price-desc': { key: 'price', ascending: false },
-  travel: { key: 'travel', ascending: true },
-};
+import SortBar from './sort-bar.js';
 
 const tabs = [
   { key: 'pairs', id: 'pairs-tab', panel: 'pairs', label: 'Fertige Paare' },
@@ -31,7 +26,7 @@ const tabs = [
 
 export default {
   name: 'ResultsApp',
-  components: { CityGroup, OutboundFirst, PairCard },
+  components: { CityGroup, OutboundFirst, PairCard, SortBar },
   setup() {
     const run = computed(() => currentRun(store));
     const data = computed(() => run.value.data);
@@ -46,17 +41,6 @@ export default {
       computed(() => pendingGroups(data.value.pending || {}, groups.value));
     const pairPending = pending(pairGroups);
     const outboundPending = pending(outboundGroups);
-
-    const sort = computed({
-      get() {
-        const { key, ascending } = store.view.sort;
-        if (key === 'travel') return 'travel';
-        return ascending ? 'price-asc' : 'price-desc';
-      },
-      set(value) {
-        store.view.sort = { ...sorts[value] };
-      },
-    });
 
     const context = computed(() => {
       const [rows, single, plural] =
@@ -91,7 +75,6 @@ export default {
       outboundGroups,
       pairPending,
       outboundPending,
-      sort,
       context,
       tabs,
       buttons,
@@ -107,14 +90,7 @@ export default {
             <p class="context muted" id="context">{{ context }}</p>
           </div>
           <div class="results-controls">
-            <label
-              >Sortierung
-              <select id="sort" v-model="sort">
-                <option value="price-asc">Preis aufsteigend</option>
-                <option value="price-desc">Preis absteigend</option>
-                <option value="travel">Kürzeste Reisezeit</option>
-              </select>
-            </label>
+            <sort-bar />
             <div class="tabs" role="tablist" aria-label="Ergebnisansicht">
               <button
                 v-for="tab in tabs"
