@@ -258,12 +258,13 @@ def reduce_best(options: Iterable[FlightOption]) -> dict[tuple[str, str], Flight
     for option in options:
         key = (option.origin, option.destination)
         current = best.get(key)
-        if current is None or _rank(option) < _rank(current):
+        if current is None or option_rank(option) < option_rank(current):
             best[key] = option
     return best
 
 
-def _rank(option: FlightOption) -> tuple[float, int, int, str]:
+def option_rank(option: FlightOption) -> tuple[float, int, int, str]:
+    """The core rank of one option: price, then stops, duration and departure."""
     return (option.price, option.stops, option.duration, option.departure)
 
 
@@ -373,8 +374,8 @@ def _best_compatible_pairs(
             out.price + back.price,
             out.stops + back.stops,
             out.duration + back.duration,
-            _rank(out),
-            _rank(back),
+            option_rank(out),
+            option_rank(back),
         )
 
     for out, back in product(outbound_options, return_options):

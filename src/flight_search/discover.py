@@ -70,7 +70,7 @@ def batch_codes(codes: Iterable[str], size: int) -> list[tuple[str, ...]]:
 CACHE_FORMAT = 2
 
 
-def _batch_key(
+def batch_key(
     home: tuple[str, ...],
     batch: tuple[str, ...],
     day: date,
@@ -147,7 +147,7 @@ def run_discovery(
         nonlocal request_count
         started = monotonic()
         restrictions = out_restrictions if direction == "out" else ret_restrictions
-        key = _batch_key(home, batch, day, direction, settings, restrictions)
+        key = batch_key(home, batch, day, direction, settings, restrictions)
         source = "cache"
         error = None
         received = within_window = matched = 0
