@@ -182,8 +182,13 @@ def test_confirmation_fetches_an_explicit_airport_whose_single_fetch_failed(
     assert {"BCN", "GRO", "REU"} in out_codes
 
 
-def test_confirm_more_reuses_single_fetches(monkeypatch, tmp_path):
-    from flight_search.search import confirm_more, missing_fetches, next_candidates
+def test_confirming_the_next_candidate_reuses_single_fetches(monkeypatch, tmp_path):
+    from flight_search.search import (
+        add_confirmed,
+        fetch_unconfirmed,
+        missing_fetches,
+        next_candidates,
+    )
 
     fetches = _count_leg_fetches(monkeypatch)
     result, _, cache = _search(
@@ -195,7 +200,10 @@ def test_confirm_more_reuses_single_fetches(monkeypatch, tmp_path):
 
     assert missing_fetches(result, following) == []
     fetches.clear()
-    more = confirm_more(result, lisbon, 1, cache=cache, budget=RequestBudget(1000))
+    fetched = fetch_unconfirmed(
+        result, following, cache=cache, budget=RequestBudget(1000)
+    )
+    more = add_confirmed(result, following, fetched)
 
     assert fetches == []
     candidate = following[0]

@@ -1057,12 +1057,68 @@ label.check input:checked::before,
 .more-btn:hover {
   background: var(--hover);
 }
-.more-btn:disabled {
-  cursor: wait;
-  opacity: 0.75;
+.deep-btn {
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  padding: 3px 10px;
+  background: transparent;
+  color: var(--blue);
+  font-size: 0.85rem;
 }
-.more-btn small {
-  font-size: 0.8rem;
+.deep-btn:hover {
+  background: var(--hover);
+}
+.deep-btn:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+.deep-choices {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 15px;
+}
+.deep-choices button,
+.deep-dialog > button,
+.toast button {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 7px 12px;
+  background: var(--raised);
+  text-align: left;
+}
+.deep-dialog .error,
+.toast .error {
+  color: var(--amber);
+}
+.toasts {
+  position: fixed;
+  inset-inline-end: 16px;
+  inset-block-end: 16px;
+  z-index: 10;
+  display: grid;
+  gap: 8px;
+  max-width: min(92vw, 360px);
+}
+.toast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px var(--backdrop);
+}
+.toast progress {
+  margin-top: 0;
+}
+.toast button.link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  text-decoration: underline;
 }
 .pricebox {
   margin-left: auto;

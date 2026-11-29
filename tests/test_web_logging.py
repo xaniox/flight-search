@@ -8,8 +8,9 @@ import sys
 import waitress
 from fake_flights import fake_detail_results
 from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
-from test_confirm_more import LISBON, more_url
+from test_confirm_more import LISBON
 from test_web import start_search, wait_for_final_state
+from test_web_deep_search import current_revision, deep_url, wait_for_completion
 
 from flight_search import cli, fli_api, web
 from flight_search.settings_file import config_path
@@ -109,13 +110,16 @@ def test_web_search_logs_phases_and_actual_city_load_requests(
         result = state["result"]
         assert len(result["pairs"]) == 1
         assert result["pairs"][0]["city"] == "Lisbon"
-        return path, result["pending"][LISBON]["next_requests"]
+        choices = client.get(deep_url(path, LISBON)).get_json()["choices"]
+        return path, next(c["requests"] for c in choices if c["kind"] == "next")
 
     def load(client, path, expected_requests):
         before = len(attempts)
-        response = client.post(more_url(path))
-        assert response.status_code == 200, response.get_json()
-        assert len(response.get_json()["pairs"]) == 2
+        revision = current_revision(client, path)
+        response = client.post(deep_url(path, LISBON), json={"kind": "next"})
+        assert response.status_code == 202, response.get_json()
+        result = wait_for_completion(client, path, LISBON, "done", newer_than=revision)
+        assert len(result["pairs"]) == 2
         assert len(attempts) - before == 2 * expected_requests
         loads.append((expected_requests, capsys.readouterr().err))
 

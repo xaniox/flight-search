@@ -7,7 +7,8 @@ it through ``page.evaluate`` (design note §7, level 3). They expect this API:
     Returns a Vue ``reactive`` store (design note §5.3). In slice 0b only the
     round trip mode exists, so ``store.mode`` is ``'roundtrip'`` and its run is
     ``store.runs.roundtrip`` (``store.runs.oneway`` stays ``null``). Before the
-    first search ``store.runs.roundtrip`` is ``null``.
+    first search ``store.runs.roundtrip`` is ``null``. ``store.dialog`` is the
+    open deep-search dialog, or ``null``.
 
     ``store.view`` holds the view state of the result area:
 
@@ -23,18 +24,21 @@ it through ``page.evaluate`` (design note §7, level 3). They expect this API:
 ``showRun(store, url, data)``
     Shows a new search run: ``url`` is its search URL
     (``/api/searches/<id>``), ``data`` the ``result`` of its finished state.
-    Sets ``store.runs.roundtrip`` to ``{ url, data, loading: {}, errors: {} }``
-    and resets the view (price ascending, tab ``'pairs'``, no selected outbound,
-    and no open folds). ``run.loading`` maps city keys to ``true`` while
-    ``n weitere laden`` is in flight. ``run.errors`` holds load errors by city.
+    Sets ``store.runs.roundtrip`` to ``{ url, data, submitted: null, loading: {},
+    errors: {}, actions: {}, dismissed: {} }`` and resets the view (price ascending, tab
+    ``'pairs'``, no selected outbound, and no open folds). By city key,
+    ``run.loading`` is ``true`` while a deep search starts, ``run.errors`` holds
+    the error of a start that failed, ``run.actions`` the deep searches, the
+    local entries of their starts merged with the states the server reports,
+    and ``run.dismissed`` the closed notices.
 
 ``toggleSort(store, key)``
     The click on the sort button of ``key`` (LOG-REQUIREMENT-12): the active
     key turns its direction around, another key becomes active ascending.
 
 ``applyAnswer(store, url, data)``
-    Offers a later answer, for example the answer of ``n weitere laden``, which
-    is a full snapshot with its own ``revision``. Returns ``true`` and replaces
+    Offers a later snapshot of the run's ``result`` with its own ``revision``,
+    for example one polled after a deep search. Returns ``true`` and replaces
     ``run.data`` only when ``url`` is the URL of the current run and
     ``data.revision`` is greater than the revision the run shows; otherwise it
     returns ``false`` and changes nothing (LOG-DECISION-20, LOG-DECISION-67).
@@ -57,10 +61,7 @@ def result(revision: int, city: str = "Rome") -> dict:
             city.lower(): {
                 "city": city,
                 "country": "IT",
-                "remaining": 3,
                 "low": 80.0,
-                "high": 120.0,
-                "next_requests": 2,
             }
         },
         "per_city": 1,

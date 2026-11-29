@@ -251,68 +251,56 @@ def test_empty_time_field_shows_any_time(page: Page, app_url: str):
     expect(clear).to_be_visible(timeout=2000)
 
 
-MORE_BUTTON = r"^\d+ weitere laden"
+def deep_button(group):
+    return group.get_by_role("button", name=re.compile("Gezielt nachsuchen"))
 
 
-def more_button(page: Page, panel: str, city: str):
-    return city_group(page, panel, city).locator("button.more-btn")
-
-
-@ONE_PER_CITY
-def test_more_button_summarises_the_unconfirmed_candidates(page: Page, app_url: str):
-    search(page, app_url)
-
-    groups = page.locator("#pairs .city-group")
-    expect(groups.first).to_be_visible(timeout=2000)
-    for index in range(groups.count()):
-        button = groups.nth(index).locator("button.more-btn")
-        expect(button).to_have_count(1, timeout=2000)
-        expect(button).to_have_text(re.compile(MORE_BUTTON))
-        expect(button).to_contain_text("offen")
-        expect(button).to_contain_text("geschätzt")
-        expect(button).to_contain_text("Anfragen")
-        expect(button).to_contain_text("€")
+def confirm_next(page: Page, group) -> None:
+    button = deep_button(group)
+    expect(button).to_be_visible(timeout=2000)
+    button.click()
+    dialog = page.get_by_role("dialog")
+    confirm = dialog.get_by_role(
+        "button", name=re.compile(r"Nächste.*Paare bestätigen")
+    )
+    expect(confirm).to_be_visible(timeout=2000)
+    confirm.click()
 
 
 @ONE_PER_CITY
-def test_more_button_confirms_more_pairs_of_that_city(page: Page, app_url: str):
+def test_deep_search_confirms_more_pairs_of_that_city(page: Page, app_url: str):
     search(page, app_url)
     rome = city_group(page, "#pairs", "Rome")
     expect(rome).to_have_count(1, timeout=2000)
-    button = rome.locator("button.more-btn")
-    expect(button).to_have_count(1, timeout=2000)
     trips = rome.locator(".trip")
     before = trips.count()
     group_count = page.locator("#pairs .city-group").count()
 
     with page.expect_request(
         lambda request: (
-            re.search(r"/api/searches/[^/]+/cities/[^/]+/more$", request.url)
+            re.search(r"/api/searches/[^/]+/cities/[^/]+/deep-search$", request.url)
             is not None
             and request.method == "POST"
         )
     ):
-        button.click()
+        confirm_next(page, rome)
 
     expect(trips).not_to_have_count(before, timeout=15_000)
     assert trips.count() > before
     expect(rome.locator("details.more")).to_have_attribute("open", "", timeout=2000)
     expect(rome.locator(".trip").last).to_be_visible(timeout=2000)
     assert page.locator("#pairs .city-group").count() == group_count
-    expect(button).to_have_text(re.compile(MORE_BUTTON))
+    expect(deep_button(rome)).to_be_visible()
 
 
 @ONE_PER_CITY
-def test_more_button_in_outbound_first_loads_more_options(page: Page, app_url: str):
+def test_deep_search_in_outbound_first_loads_more_options(page: Page, app_url: str):
     search(page, app_url)
     page.get_by_role("tab", name="Hinflug zuerst").click()
     rome = city_group(page, "#outbounds", "Rome")
-    button = rome.locator("button.more-btn")
-    expect(button).to_have_count(1, timeout=2000)
-    expect(button).to_have_text(re.compile(MORE_BUTTON))
     before = rome.locator(".option").count()
 
-    button.click()
+    confirm_next(page, rome)
 
     expect(rome.locator(".option")).not_to_have_count(before, timeout=15_000)
     assert rome.locator(".option").count() > before
@@ -326,10 +314,8 @@ def test_booking_link_of_a_newly_loaded_flight_resolves(page: Page, app_url: str
     search(page, app_url)
     page.get_by_role("tab", name="Hinflug zuerst").click()
     rome = city_group(page, "#outbounds", "Rome")
-    button = rome.locator("button.more-btn")
-    expect(button).to_have_count(1, timeout=2000)
     before = rome.locator(".option").count()
-    button.click()
+    confirm_next(page, rome)
     expect(rome.locator(".option")).not_to_have_count(before, timeout=15_000)
 
     rome.locator(".option").last.click()
@@ -481,11 +467,11 @@ def test_cities_without_a_confirmed_pair_offer_to_load_theirs(page: Page, app_ur
     expect(groups.first).to_be_visible(timeout=2000)
     expect(groups).to_have_count(len(pending), timeout=2000)
     for index in range(groups.count()):
-        expect(groups.nth(index).locator("button.more-btn")).to_have_count(1)
+        expect(deep_button(groups.nth(index))).to_be_visible(timeout=2000)
     empty = groups.filter(has_not=page.locator(".trip"))
     assert empty.count() > 0
     name = empty.first.locator(".city-head strong").inner_text()
-    empty.first.locator("button.more-btn").click()
+    confirm_next(page, empty.first)
 
     loaded = city_group(page, "#pairs", name)
     expect(loaded.locator(".trip").first).to_be_attached(timeout=15_000)
@@ -498,7 +484,7 @@ def test_nothing_confirmed_but_pending_still_shows_the_results(
     search(page, app_url)
 
     expect(page.locator("#pairs .city-group").first).to_be_visible(timeout=2000)
-    expect(page.locator("#pairs button.more-btn").first).to_be_visible()
+    expect(deep_button(page.locator("#pairs")).first).to_be_visible()
 
 
 @ONE_PER_CITY
@@ -538,7 +524,7 @@ def test_selected_outbound_survives_loading_more_of_another_city(
     rome = city_group(page, "#outbounds", "Rome")
     before = rome.locator(".option").count()
 
-    rome.locator("button.more-btn").click()
+    confirm_next(page, rome)
     expect(rome.locator(".option")).not_to_have_count(before, timeout=15_000)
 
     same = (
@@ -555,80 +541,69 @@ def pairs_card_count(page: Page) -> int:
 
 
 @ONE_PER_CITY
-def test_loading_state_survives_the_rerender_of_another_cities_answer(
+def test_a_new_search_keeps_its_results_when_an_old_deep_search_finishes(
     page: Page, app_url: str, delays: dict
 ):
+    responses = watch_states(page)
     search(page, app_url)
-    lisbon = city_group(page, "#pairs", "Lisbon")
-    palma = city_group(page, "#pairs", "Palma")
-    expect(lisbon.locator("button.more-btn")).to_have_count(1, timeout=2000)
-    delays["LIS"] = [2.0]
-    delays["PMI"] = [2.0]
-    lisbon_cards = lisbon.locator(".trip").count()
-
-    lisbon.locator("button.more-btn").click()
-    page.wait_for_timeout(300)
-    palma.locator("button.more-btn").click()
-    expect(lisbon.locator(".trip")).not_to_have_count(lisbon_cards, timeout=15_000)
-
-    # Palma's request is still queued behind Lisbon's on the server.
-    button = palma.locator("button.more-btn")
-    expect(button).to_be_disabled()
-    expect(button).to_contain_text("Wird bestätigt")
-
-
-@ONE_PER_CITY
-def test_a_new_search_aborts_the_old_load_more_and_keeps_its_own_results(
-    page: Page, app_url: str, delays: dict
-):
-    search(page, app_url)
-    lisbon = city_group(page, "#pairs", "Lisbon")
-    expect(lisbon.locator("button.more-btn")).to_have_count(1, timeout=2000)
+    run_url = responses[-1].url
     original = pairs_card_count(page)
-    delays["LIS"] = [3.0]
+    delays["LIS"] = [3.0, 3.0]
 
-    def is_load_more(request):
-        return request.url.endswith("/more") and request.method == "POST"
-
-    with page.expect_event(
-        "requestfailed", predicate=is_load_more, timeout=5_000
-    ) as failed:
-        with page.expect_request(is_load_more):
-            lisbon.locator("button.more-btn").click()
-        submit = page.get_by_role("button", name="Flüge suchen")
-        submit.click()
-    assert failed.value.failure == "net::ERR_ABORTED"
+    confirm_next(page, city_group(page, "#pairs", "Lisbon"))
+    expect(page.get_by_role("button", name="Abbrechen", exact=True)).to_be_visible(
+        timeout=2000
+    )
+    submit = page.get_by_role("button", name="Flüge suchen")
+    submit.click()
 
     expect(submit).to_be_enabled(timeout=15_000)
     expect(page.locator("#results")).to_be_visible(timeout=15_000)
-    expect(lisbon.locator("button.more-btn")).to_be_enabled()
+    page.wait_for_function(
+        """async url => {
+            const state = await fetch(url, {cache: 'no-store'}).then(r => r.json());
+            const action = Object.values(state.result.actions || {})[0];
+            return action && action.status !== 'running';
+        }""",
+        arg=run_url,
+        timeout=10_000,
+    )
+    page.wait_for_timeout(1000)  # a few polls of the page after the old job ended
     assert pairs_card_count(page) == original
+    expect(deep_button(city_group(page, "#pairs", "Lisbon"))).to_be_enabled()
 
 
 @ONE_PER_CITY
-def test_failed_load_more_resets_the_clicked_button_in_outbound_first(
-    page: Page, app_url: str
-):
+def test_failed_deep_search_can_be_reopened_in_outbound_first(page: Page, app_url: str):
     page.route(
-        "**/cities/**/more",
-        lambda route: route.fulfill(
-            status=500,
-            content_type="application/json",
-            body=json.dumps({"error": "kaputt"}),
+        "**/cities/**/deep-search",
+        lambda route: (
+            route.fulfill(
+                status=500,
+                content_type="application/json",
+                body=json.dumps({"error": "kaputt"}),
+            )
+            if route.request.method == "POST"
+            else route.continue_()
         ),
     )
     open_outbound_tab(page, app_url)
-    button = more_button(page, "#outbounds", "Rome")
-    expect(button).to_have_count(1, timeout=2000)
+    group = city_group(page, "#outbounds", "Rome")
 
-    button.click()
+    confirm_next(page, group)
 
-    expect(button).to_be_enabled(timeout=5000)
-    expect(button).to_contain_text("kaputt")
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("alert")).to_contain_text("kaputt", timeout=5000)
+    dialog.get_by_role("button", name="Schließen", exact=True).click()
+    expect(dialog).to_be_hidden(timeout=2000)
+    deep_button(group).click()
+    expect(
+        dialog.get_by_role("button", name=re.compile(r"Nächste.*Paare bestätigen"))
+    ).to_be_enabled(timeout=2000)
 
 
 @ONE_PER_CITY
-def test_loading_disables_the_cities_button_in_both_tabs(
+def test_running_deep_search_disables_the_same_city_in_both_tabs(
     page: Page, app_url: str, delays: dict
 ):
     posts: list = []
@@ -636,21 +611,20 @@ def test_loading_disables_the_cities_button_in_both_tabs(
         "request",
         lambda r: (
             posts.append(r.url)
-            if r.method == "POST" and r.url.endswith("/more")
+            if r.method == "POST" and r.url.endswith("/deep-search")
             else None
         ),
     )
     search(page, app_url)
-    pairs_button = more_button(page, "#pairs", "Lisbon")
-    expect(pairs_button).to_have_count(1, timeout=2000)
-    delays["LIS"] = [3.0]
+    delays["LIS"] = [3.0, 3.0]
+    confirm_next(page, city_group(page, "#pairs", "Lisbon"))
+    expect(page.get_by_role("button", name="Abbrechen", exact=True)).to_be_visible(
+        timeout=2000
+    )
 
-    pairs_button.click()
     page.get_by_role("tab", name="Hinflug zuerst").click()
-    twin = more_button(page, "#outbounds", "Lisbon")
-
+    twin = deep_button(city_group(page, "#outbounds", "Lisbon"))
     expect(twin).to_be_disabled(timeout=1000)
-    expect(twin).to_contain_text("Wird bestätigt")
     twin.click(force=True, no_wait_after=True)
     page.wait_for_timeout(500)
     assert len(posts) <= 1, posts

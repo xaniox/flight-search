@@ -14,7 +14,7 @@ from flight_search.config import SearchSettings
 from flight_search.detail import OptionKey, eligible_options
 from flight_search.links import attach_links, itinerary_url, leg_url
 from flight_search.oneway import OnewayResult
-from flight_search.search import SearchResult, missing_fetches, next_candidates
+from flight_search.search import SearchResult
 
 logger = logging.getLogger(__name__)
 
@@ -321,8 +321,8 @@ def project_outbound_choices(result: SearchResult) -> OutboundProjection:
     return projection
 
 
-def pending_by_city(result: SearchResult, count: int) -> dict[str, dict]:
-    """Per city: what is left to confirm and what the next ``count`` would cost."""
+def pending_by_city(result: SearchResult) -> dict[str, dict]:
+    """Per city with unconfirmed candidates: its name and lowest estimate."""
     confirmed = {(c.city.key, c.pair) for c in result.shortlist}
     remaining: dict[str, list] = {}
     for candidate in result.candidates:
@@ -331,16 +331,10 @@ def pending_by_city(result: SearchResult, count: int) -> dict[str, dict]:
             remaining.setdefault(key, []).append(candidate)
     pending = {}
     for key, candidates in remaining.items():
-        estimates = [candidate.estimate for candidate in candidates]
         city = candidates[0].city
         pending[key] = {
             "city": city.display,
             "country": city.country,
-            "remaining": len(candidates),
-            "low": min(estimates),
-            "high": max(estimates),
-            "next_requests": len(
-                missing_fetches(result, next_candidates(result, key, count))
-            ),
+            "low": min(candidate.estimate for candidate in candidates),
         }
     return pending

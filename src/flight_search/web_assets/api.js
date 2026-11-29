@@ -26,7 +26,9 @@ export async function json(
     if (data === null) throw new Error(fallback);
     return data;
   }
-  throw new Error(data?.error || fallback);
+  throw Object.assign(new Error(data?.error || fallback), {
+    status: response.status,
+  });
 }
 
 function postFields(url, fields, signal, fallback) {
@@ -56,16 +58,49 @@ export async function startSearch(fields) {
   return `/api/searches/${encodeURIComponent(id)}`;
 }
 
+// The pause between two polls of a search, for the search and its deep
+// searches alike.
+export const POLL_INTERVAL_MS = 350;
+
+// Fetches the state at `url` until `onState` returns false for one, and
+// returns that state. A failed poll throws once `failedPollsUntilError` polls
+// in a row failed; before that the next poll follows. `stamp`, if given, is
+// called right before each poll, and its value comes to `onState` with the
+// state that poll answered.
+export async function pollWhile(
+  url,
+  onState,
+  { signal, failedPollsUntilError = 1, stamp } = {},
+) {
+  let failures = 0;
+  for (;;) {
+    let state;
+    const sent = stamp?.();
+    try {
+      state = await json(url, { signal });
+      failures = 0;
+    } catch (error) {
+      failures += 1;
+      if (signal?.aborted || failures >= failedPollsUntilError) throw error;
+    }
+    if (state && !onState(state, sent)) return state;
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+    signal?.throwIfAborted();
+  }
+}
+
 // Polls the search until it stops running and reports each running state
 // with its phase in German.
 export async function pollSearch(url, onProgress, signal) {
-  let state = await json(url, { signal });
-  while (state.status === 'running') {
-    onProgress({ ...state, phase: phases[state.phase] || state.phase });
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    signal?.throwIfAborted();
-    state = await json(url, { signal });
-  }
+  const state = await pollWhile(
+    url,
+    (current) => {
+      if (current.status !== 'running') return false;
+      onProgress({ ...current, phase: phases[current.phase] || current.phase });
+      return true;
+    },
+    { signal },
+  );
   if (state.status === 'error') throw new Error(state.error);
   return state;
 }
@@ -78,10 +113,36 @@ export function cancelSearch(url) {
   );
 }
 
-export function loadMore(url, cityKey, signal) {
+function deepSearchUrl(url, cityKey) {
+  return `${url}/cities/${encodeURIComponent(cityKey)}/deep-search`;
+}
+
+// The ways to search a city again, each with its estimated requests; with a
+// date pair only the check of that pair.
+export function deepSearchChoices(url, cityKey, pair = null) {
+  const query = pair
+    ? `?${new URLSearchParams({ kind: 'pair', ...pair })}`
+    : '';
   return json(
-    `${url}/cities/${encodeURIComponent(cityKey)}/more`,
-    { method: 'POST', signal },
-    'Weitere Paare konnten nicht geladen werden.',
+    `${deepSearchUrl(url, cityKey)}${query}`,
+    {},
+    'Die Nachsuche konnte nicht geschätzt werden.',
+  );
+}
+
+export function startDeepSearch(url, cityKey, fields) {
+  return postFields(
+    deepSearchUrl(url, cityKey),
+    fields,
+    undefined,
+    'Die Nachsuche konnte nicht gestartet werden.',
+  );
+}
+
+export function cancelDeepSearch(url, cityKey) {
+  return json(
+    `${deepSearchUrl(url, cityKey)}/cancel`,
+    { method: 'POST' },
+    'Die Nachsuche konnte nicht abgebrochen werden.',
   );
 }
