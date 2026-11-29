@@ -13,7 +13,10 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
-from flight_search.combine import FlightOption, Itinerary
+from flight_search.combine import FlightOption, Itinerary, direction_dict
+from flight_search.config import SearchSettings
+from flight_search.links import leg_url
+from flight_search.oneway import OnewayCity, OnewayFlight
 
 _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _AMBER = "#aa6d19"
@@ -45,9 +48,9 @@ def _days_between(earlier: str, later: str) -> int:
     ).days
 
 
-def _arrival_day_marker(departure: str, arrival: str) -> str:
+def _arrival_day_marker(departure: str, arrival: str, *, signed: bool) -> str:
     days = _days_between(departure, arrival)
-    return f" +{days}" if days > 0 else ""
+    return f" {days:+d}" if days > 0 or (signed and days < 0) else ""
 
 
 def _route(option: FlightOption) -> str:
@@ -67,19 +70,20 @@ def _flight_date(departure: datetime) -> str:
 
 
 def _flight_columns(
-    label: str, departure: str, arrival: str, route: Text, airline: str
+    label: str | None, departure: str, arrival: str, route: Text, airline: str
 ) -> FlightColumns:
+    """The columns of one flight row; a ``label`` of None leaves out its column."""
     depart_at = datetime.fromisoformat(departure)
     arrive_at = datetime.fromisoformat(arrival)
-    when = Text(
-        f"{label:{_LABEL_WIDTH}}{_COLUMN_GAP}{_flight_date(depart_at)}", style="dim"
-    )
-    marker = _arrival_day_marker(departure, arrival)
+    prefix = "" if label is None else f"{label:{_LABEL_WIDTH}}{_COLUMN_GAP}"
+    when = Text(f"{prefix}{_flight_date(depart_at)}", style="dim")
+    # Only one-way rows omit the direction label and show previous-day arrivals.
+    marker = _arrival_day_marker(departure, arrival, signed=label is None)
     times = Text(f"{depart_at:%H:%M} – {arrive_at:%H:%M}{marker}")
     return when, route, times, Text.assemble((airline, _AMBER))
 
 
-def _direction_columns(label: str, option: FlightOption) -> FlightColumns:
+def _direction_columns(label: str | None, option: FlightOption) -> FlightColumns:
     route = Text(option.origin)
     layovers = option.layovers
     for index, leg in enumerate(option.legs):
@@ -116,14 +120,17 @@ def _flight_line(
     return line
 
 
-def _detail_rows(label: str, option: FlightOption) -> list[FlightColumns | Text]:
-    """One row per leg, with connection notes between legs."""
+def _detail_rows(label: str | None, option: FlightOption) -> list[FlightColumns | Text]:
+    """One row per leg, with connection notes between legs.
+
+    A ``label`` of None leaves out the label column.
+    """
     layovers = option.layovers
     rows: list[FlightColumns | Text] = []
-    continuation = " " * (_LABEL_WIDTH + len(_COLUMN_GAP))
+    continuation = "" if label is None else " " * (_LABEL_WIDTH + len(_COLUMN_GAP))
     for index, leg in enumerate(option.legs):
         columns = _flight_columns(
-            "" if index else label,
+            "" if index and label is not None else label,
             leg.departure,
             leg.arrival,
             Text(f"{leg.origin} → {leg.destination}"),
@@ -157,15 +164,22 @@ def _detail_rows(label: str, option: FlightOption) -> list[FlightColumns | Text]
 
 
 def _detail_links(itinerary: Itinerary, console: Console, indent: int) -> None:
-    links = [
-        (label, url)
-        for label, url in (
+    _link_line(
+        [
             ("trip", itinerary.booking_url),
             ("outbound", itinerary.outbound_url),
             ("return", itinerary.return_url),
-        )
-        if url
-    ]
+        ],
+        console,
+        indent,
+    )
+
+
+def _link_line(
+    labelled: list[tuple[str, str | None]], console: Console, indent: int
+) -> None:
+    """One line of labelled Google Flights links, raw URLs without OSC-8."""
+    links = [(label, url) for label, url in labelled if url]
     if not links:
         return
     if console.is_terminal:
@@ -191,17 +205,16 @@ def link_cell(url: str | None) -> str:
 
 
 def render_links(
-    itineraries: list[Itinerary],
+    urls: list[str | None],
     *,
     console: Console,
     title: str = "Google Flights links:",
 ) -> None:
-    """Print raw URLs when the terminal cannot render OSC-8 hyperlinks."""
+    """Print the raw URL of each numbered row when the terminal cannot render
+    OSC-8 hyperlinks."""
     if console.is_terminal:
         return
-    rows = [
-        (i, it.booking_url) for i, it in enumerate(itineraries, 1) if it.booking_url
-    ]
+    rows = [(i, url) for i, url in enumerate(urls, 1) if url]
     if not rows:
         return
     console.print()
@@ -315,7 +328,7 @@ def render_results(
             _detail_links(itinerary, console, indent)
 
     if not verbose:
-        render_links(itineraries, console=console)
+        render_links([it.booking_url for it in itineraries], console=console)
 
 
 def render_best_per_city(itineraries: Iterable[Itinerary], *, console: Console) -> None:
@@ -347,7 +360,9 @@ def render_best_per_city(itineraries: Iterable[Itinerary], *, console: Console) 
         )
     console.print()
     console.print(table)
-    render_links(rows, console=console, title="Best per city links:")
+    render_links(
+        [it.booking_url for it in rows], console=console, title="Best per city links:"
+    )
 
 
 def results_payload(
@@ -380,3 +395,169 @@ def results_payload(
 
 def dump_json(payload: dict[str, Any], console: Console) -> None:
     console.print_json(json.dumps(payload, ensure_ascii=False))
+
+
+# --verbose lists at most this many flights per city, the cheapest first; the
+# JSON keeps all. Implementation choice; LOG-DECISION-99 leaves the number open.
+ONEWAY_VERBOSE_FLIGHTS = 5
+
+
+def _plural(count: int, word: str) -> str:
+    return f"{count} {word}" if count == 1 else f"{count} {word}s"
+
+
+def render_oneway(
+    cities: list[OnewayCity],
+    *,
+    settings: SearchSettings,
+    console: Console,
+    query_lines: list[str],
+    verbose: bool = False,
+) -> None:
+    """One block per city: its cheapest flight, with ``verbose`` the next ones too."""
+    console.print()
+    for line in query_lines:
+        console.print(Text(line, style="dim"))
+    console.print()
+
+    shown = [
+        city.flights[:ONEWAY_VERBOSE_FLIGHTS] if verbose else city.flights[:1]
+        for city in cities
+    ]
+    rank_width = len(str(len(cities)))
+    prices = [fmt_money(c.best.option.price, c.best.option.currency) for c in cities]
+    price_width = max(map(cell_len, prices))
+    places = [f"{city.city.display} ({city.city.country})" for city in cities]
+    place_width = max(map(cell_len, places))
+    indent = rank_width + price_width + 2 * len(_COLUMN_GAP)
+    city_rows = [
+        [
+            _detail_rows(None, flight.option)
+            if verbose
+            else [_direction_columns(None, flight.option)]
+            for flight in flights
+        ]
+        for flights in shown
+    ]
+    available = console.width - indent - 3 * len(_COLUMN_GAP)
+    fitting = [
+        columns
+        for flights in city_rows
+        for rows in flights
+        for columns in rows
+        if isinstance(columns, tuple)
+        and sum(column.cell_len for column in columns) <= available
+    ]
+    widths = (
+        tuple(max(column.cell_len for column in group) for group in zip(*fitting))
+        if fitting
+        else (0, 0, 0, 0)
+    )
+    # The final column has no trailing padding.
+    widths = (*widths[:-1], 0)
+    urls = [[leg_url(f.option, settings) for f in flights] for flights in shown]
+
+    for rank, (city, price, place, flights, rows_per_flight, flight_urls) in enumerate(
+        zip(cities, prices, places, shown, city_rows, urls, strict=True), 1
+    ):
+        if rank > 1:
+            console.print()
+        best = city.best.option
+        head = Text.assemble(
+            (f"{rank:>{rank_width}}", "dim"),
+            _COLUMN_GAP + " " * (price_width - cell_len(price)),
+            (price, "bold green"),
+            _COLUMN_GAP,
+        )
+        head.append(city.city.display, style="cyan")
+        head.append(
+            f" ({city.city.country}){' ' * (place_width - cell_len(place))}"
+            f" · {_plural(len(best.legs), 'segment')}",
+            style="dim",
+        )
+        if verbose and len(city.flights) > 1:
+            head.append(f" · {_plural(len(city.flights), 'flight')}", style="dim")
+        if not verbose and console.is_terminal:
+            head.append(" · ", style="dim")
+            head.append("open", style=Style(color="cyan", link=flight_urls[0]))
+        console.print(head)
+
+        for index, (flight, rows, url) in enumerate(
+            zip(flights, rows_per_flight, flight_urls, strict=True)
+        ):
+            if index:
+                option = flight.option
+                console.print(
+                    Text(
+                        f"{' ' * indent}{fmt_money(option.price, option.currency)}"
+                        f" · {_plural(len(option.legs), 'segment')}",
+                        style="dim",
+                    )
+                )
+            for row in rows:
+                if isinstance(row, Text):
+                    console.print(Text(" " * indent).append(row))
+                else:
+                    console.print(_flight_line(row, widths, indent, console.width))
+            if verbose:
+                _link_line([("flight", url)], console, indent)
+        hidden = len(city.flights) - len(flights)
+        if verbose and hidden:
+            console.print(
+                Text(
+                    f"{' ' * indent}… and {_plural(hidden, 'more flight')}", style="dim"
+                )
+            )
+
+    if not verbose:
+        render_links([flight_urls[0] for flight_urls in urls], console=console)
+
+
+def _oneway_hit(
+    city: OnewayCity, flight: OnewayFlight, settings: SearchSettings
+) -> dict[str, Any]:
+    option = flight.option
+    return {
+        "city": city.city.display,
+        "country": city.city.country,
+        "city_codes": list(city.city.codes),
+        "depart_date": flight.day.isoformat(),
+        "total": round(option.price, 2),
+        "currency": option.currency,
+        "outbound": direction_dict(option),
+        "booking_url": leg_url(option, settings),
+    }
+
+
+def oneway_payload(
+    cities: list[OnewayCity],
+    *,
+    settings: SearchSettings,
+    query: dict[str, Any],
+    stats: dict[str, Any],
+    failed: list[str],
+    windows: dict[str, str],
+) -> dict[str, Any]:
+    """The envelope of ``results_payload`` with one-way hits.
+
+    LOG-DECISION-99: ``results`` holds every flight of the shown cities, city by city in core rank order; ``best_per_city`` the cheapest of
+    each city by price.
+    """
+    results = [
+        _oneway_hit(city, flight, settings)
+        for city in cities
+        for flight in city.flights
+    ]
+    best = sorted(
+        (_oneway_hit(city, city.best, settings) for city in cities),
+        key=lambda hit: hit["total"],
+    )
+    return {
+        "query": query,
+        "windows": windows,
+        "stats": stats,
+        "count": len(results),
+        "results": results,
+        "best_per_city": best,
+        "failed": failed,
+    }

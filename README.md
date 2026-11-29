@@ -7,7 +7,9 @@ Karlsruhe area by default.
 Given a date range, a set of departure weekdays, a set of return weekdays and
 an airport region, it prices every matching date pair and returns the cheapest
 **two separate one-way tickets**, including open-jaw combinations such as
-outbound `FRA → FCO` and return `CIA → FRA`.
+outbound `FRA → FCO` and return `CIA → FRA`. The command `oneway` searches
+plain one-way flights from any airports across a date range (see
+[One-way flights](#one-way-flights)).
 
 ```text
 1  €135  Thessaloniki (GR) · 4 nights · 2 segments · open
@@ -145,6 +147,44 @@ Machine-readable output:
 uv run flight-search roundtrip ... --format json > results.json
 ```
 
+### One-way flights
+
+`oneway` searches one-way flights from any airports, for example onward
+flights from a trip destination:
+
+```sh
+uv run flight-search oneway \
+  --from LCA,PFO --countries GR \
+  --start 2027-04-16 --end 2027-04-20 --airlines A3
+```
+
+- `--from` (at most 13 airports), `--start` and `--end` are required, and so
+  is at least one destination: `--countries`, `--region` (comma-separated:
+  `europe`, `weekend` or a named region of the config file), `--add-dest` or
+  `--dest`. `weekend` selects the same airports as in `roundtrip`: those of
+  `europe` within `max_distance_km` (default 1200) of the config file's `home`
+  (default Karlsruhe). Regions, countries and `--add-dest` airports are united; `--dest` stands
+  alone. Equal dates search one day; without `--depart-days` every day in the
+  range counts.
+- The options are those of `roundtrip` without the return, night, candidate
+  and radius options. `--top` counts cities (default 20); the text shows the
+  cheapest flight of each city with its local times, and `--verbose` shows up
+  to five flights of each city with their segments and connections.
+  `--best-per-city` is accepted and is the default; `oneway` has no
+  `--no-best-per-city`.
+- A failed request is reported and the search goes on. If every request
+  fails, or failures pile up as in a round-trip discovery (eight in a row, or
+  more than a tenth after 20 requests), the run stops with its cause and exit
+  code 2. Ctrl-C stops queued requests and exits with code 130.
+- `--format json` and `--output` give the envelope of `roundtrip`: `results`
+  holds every flight of the shown cities, `best_per_city` the cheapest per city.
+- Of `config.toml`, only `airlines`, `exclude_countries`, `allow_codeshare`,
+  `max_requests`, the cache keys `cache_dir`, `cache_ttl` and `cache`, and the
+  market keys `currency`, `country` and `language` apply, plus named regions
+  chosen with `--region` and the radius of `weekend`; home airports,
+  destinations and every other key do not. An option on the command line beats
+  the file.
+
 ## Options worth knowing
 
 | Option | Meaning |
@@ -201,7 +241,8 @@ locally on the decoded itineraries. `--return-depart-after 15` and
 
 An optional file `~/.config/flight-search/config.toml` (or
 `$XDG_CONFIG_HOME/flight-search/config.toml`) sets your own defaults for
-`roundtrip`, `airports`, and the browser server (`web`).
+`roundtrip`, `airports`, and the browser server (`web`); `oneway` takes only
+the keys listed under [One-way flights](#one-way-flights).
 
 ```toml
 home_airports = ["MUC"]          # like --from MUC

@@ -62,7 +62,11 @@ MAX_ONEWAY_ORIGINS = 13
 
 
 class OnewayError(ValueError):
-    """Invalid one-way search parameters."""
+    """Invalid one-way search parameters, with the warnings found so far."""
+
+    def __init__(self, message: str, warnings: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.warnings = tuple(warnings)
 
 
 class OnewayCancelled(RuntimeError):
@@ -90,6 +94,10 @@ class OnewayQuery:
     airports: tuple[str, ...] = ()
     """Explicitly chosen destination airports, each fetched alone."""
     exclude_countries: frozenset[str] = frozenset()
+    exclude_codes: frozenset[str] = frozenset()
+    """Airports left out of the broad and the explicit destinations."""
+    include_small: bool = False
+    """Let small airports join the broad destinations; named ones always count."""
     depart_after: str | None = None
     depart_before: str | None = None
     airline_codes: tuple[str, ...] = ()
@@ -216,7 +224,7 @@ def _destinations(
     query: OnewayQuery, origins: tuple[str, ...], catalogue: tuple[AirportInfo, ...]
 ) -> tuple[tuple[AirportInfo, ...], tuple[AirportInfo, ...], list[str]]:
     """The broad and the explicit destinations, and the warnings."""
-    exclude = frozenset(origins)
+    exclude = frozenset(origins) | query.exclude_codes
     try:
         broad, warnings = select_destinations(
             BrowserDestinationChoice(
@@ -225,6 +233,7 @@ def _destinations(
                 configured_regions=query.configured_regions,
                 max_distance_km=query.max_distance_km,
                 exclude_codes=exclude,
+                include_small=query.include_small,
                 exclude_countries=query.exclude_countries,
             ),
             airports=catalogue,
@@ -265,7 +274,7 @@ def prepare_oneway(
     catalogue = airport_loader(include_small=True)
     broad, explicit, warnings = _destinations(query, origins, catalogue)
     if not broad and not explicit:
-        raise OnewayError("no destination airports selected.")
+        raise OnewayError("no destination airports selected.", tuple(warnings))
 
     size = destination_batch_size(len(origins), query.batch_size)
     batches, _ = plan_batches(
@@ -410,9 +419,15 @@ def run_oneway(
             max_workers=plan.concurrency, thread_name_prefix="oneway"
         ) as pool:
             futures = [pool.submit(fetch, day, codes) for day, codes in fetches]
-            for done, _ in enumerate(as_completed(futures), start=1):
-                if update:
-                    update(done)
+            try:
+                for done, _ in enumerate(as_completed(futures), start=1):
+                    if update:
+                        update(done)
+            except BaseException:
+                # Ctrl-C: drop the queued fetches; running ones end on their own.
+                for future in futures:
+                    future.cancel()
+                raise
         outcomes = [future.result() for future in futures]
     finally:
         if progress:
