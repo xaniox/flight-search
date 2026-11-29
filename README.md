@@ -94,6 +94,9 @@ line. Next to the search button the form predicts the requests of the search
 ("≈ n Anfragen") and turns that note into a warning colour once it exceeds
 `max_requests` from the configuration file.
 
+One-way results are also grouped by destination city. **n weitere anzeigen**
+reveals more flights from that city locally, without another request.
+
 The server logs the search plan, discovery, confirmation and load-more activity
 to stderr by default. Set `debug = false` in `config.toml` or pass `--no-debug`
 to turn off these diagnostics. `--debug` overrides the config file. Use

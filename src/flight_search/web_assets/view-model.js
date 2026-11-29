@@ -1,7 +1,16 @@
 // Pure derivations of the result area from a run's data and the view state.
 
+export function hasResults(mode, result) {
+  if (mode === 'oneway') return Boolean(result.count);
+  return Boolean(
+    result.pairs.length ||
+    result.outbound_choices.outbound_groups.length ||
+    Object.keys(result.pending || {}).length,
+  );
+}
+
 export function currencyOf(data) {
-  return data.currency || data.pairs[0]?.currency || 'EUR';
+  return data.currency || data.pairs?.[0]?.currency || 'EUR';
 }
 
 export function canCombine(outbound, inbound) {
@@ -33,6 +42,19 @@ export function pairRows(pairs) {
     keys: pair.keys,
     rank: pair.rank,
   }));
+}
+
+export function onewayRows({ cities, options }) {
+  return cities.flatMap((city) =>
+    city.rows.map((row) => ({
+      ...row,
+      option: options[row.id],
+      city: city.name,
+      country: city.country,
+      cityKey: city.key,
+      price: row.keys.price,
+    })),
+  );
 }
 
 // One row per outbound flight that combines with at least one return flight,

@@ -651,3 +651,34 @@ def test_price_keys_round_to_cents_so_equal_prices_tie():
         20.3,
         20.3,
     ]
+
+
+def test_oneway_results_rank_price_ties_globally_and_report_each_citys_best():
+    from flight_search.oneway import OnewayCity, OnewayFlight, OnewayResult
+    from flight_search.web_results import oneway_results
+
+    early = OnewayFlight(
+        FRIDAY, option("101", FRIDAY, ("FRA", "LIS"), departs="09:00", arrives="11:00")
+    )
+    late = OnewayFlight(FRIDAY, option("102", FRIDAY, ("FRA", "FCO")))
+    expensive = OnewayFlight(FRIDAY, option("103", FRIDAY, ("FRA", "LIS"), price=180))
+    result = OnewayResult(
+        cities=(
+            OnewayCity(LISBON, (early, expensive, expensive)),
+            OnewayCity(ROME, (late,)),
+        ),
+        failures=(),
+        requests=1,
+    )
+
+    projection = oneway_results(result, SearchSettings())
+
+    assert projection["count"] == len(projection["options"]) == 3
+    lisbon, rome = projection["cities"]
+    assert (lisbon["key"], rome["key"]) == ("LIS", "FCO")
+    assert [row["rank"] for row in lisbon["rows"]] == [0, 2]
+    assert [row["rank"] for row in rome["rows"]] == [1]
+    assert (lisbon["rank"], rome["rank"]) == (0, 1)
+    for city in (lisbon, rome):
+        assert city["best"] == {"price": 100, "travel": 120, "stops": 0}
+        assert city["best"] == city["rows"][0]["keys"]

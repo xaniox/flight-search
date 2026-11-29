@@ -1,4 +1,4 @@
-"""Project the confirmed roundtrip results used by both browser views."""
+"""Project the one-way and round-trip results for the browser views."""
 
 from __future__ import annotations
 
@@ -9,10 +9,11 @@ from dataclasses import dataclass, field
 from functools import cache
 
 from flight_search.airport_timezones import arrival_utc, departure_utc, stay_minutes
-from flight_search.combine import FlightOption, direction_dict
+from flight_search.combine import FlightOption, direction_dict, option_rank
 from flight_search.config import SearchSettings
 from flight_search.detail import OptionKey, eligible_options
 from flight_search.links import attach_links, itinerary_url, leg_url
+from flight_search.oneway import OnewayResult
 from flight_search.search import SearchResult, missing_fetches, next_candidates
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,54 @@ def _compatible_instants(arrival: int | None, departure: int | None) -> bool:
 def _keys(price: float, travel: int, stops: int) -> dict:
     """The sort keys of a row the browser lists (design note §4)."""
     return {"price": price, "travel": travel, "stops": stops}
+
+
+def oneway_results(result: OnewayResult, settings: SearchSettings) -> dict:
+    """Project the city lists and share each one-way option by content ID."""
+    ranked = sorted(
+        (flight for city in result.cities for flight in city.flights),
+        key=lambda flight: option_rank(flight.option),
+    )
+    ranks = {}
+    options = {}
+    for flight in ranked:
+        option = flight.option
+        flight_id = _option_id(option, outbound=True)
+        if flight_id not in options:
+            ranks[flight_id] = len(options)
+            options[flight_id] = {
+                **direction_dict(option),
+                "booking_url": leg_url(option, settings),
+            }
+
+    cities = []
+    for city in result.cities:
+        rows = {}
+        for flight in city.flights:
+            option = flight.option
+            flight_id = _option_id(option, outbound=True)
+            rows[flight_id] = {
+                "id": flight_id,
+                "date": flight.day.isoformat(),
+                "keys": _keys(round(option.price, 2), option.duration, option.stops),
+                "rank": ranks[flight_id],
+            }
+        best = next(iter(rows.values()))
+        cities.append(
+            {
+                "key": city.city.key,
+                "name": city.city.display,
+                "country": city.city.country,
+                "best": best["keys"],
+                "rank": best["rank"],
+                "rows": list(rows.values()),
+            }
+        )
+    return {
+        "count": sum(len(city["rows"]) for city in cities),
+        "options": options,
+        "cities": cities,
+    }
 
 
 def pair_results(result: SearchResult, settings: SearchSettings) -> dict:
