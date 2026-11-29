@@ -40,9 +40,6 @@ export const route = (option) =>
 export const clocks = (option) =>
   `${localTime(option.departure)} – ${localTime(option.arrival)}`;
 
-export const segmentCount = (out, back) =>
-  `${out.segments + back.segments} Segmente`;
-
 export function countLabel(size, single, plural) {
   return `${size} ${size === 1 ? single : plural}`;
 }
