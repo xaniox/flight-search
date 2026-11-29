@@ -17,6 +17,12 @@ from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 from flight_search import search_setup
 from flight_search.airports import AirportDataError, load_airports
 from flight_search.cache import Cache
+from flight_search.deep_search import (
+    DeepSearchError,
+    UnknownCity,
+    deep_search_choices,
+    plan_deep_search,
+)
 from flight_search.destinations import BrowserDestinationChoice, DestinationChoice
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import SearchCancelled
@@ -29,7 +35,7 @@ from flight_search.oneway import (
 )
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
-from flight_search.search import SearchResult, confirm_more, run_search
+from flight_search.search import FetchFailed, SearchResult, run_search
 from flight_search.settings_file import BUILT_IN_REGIONS
 from flight_search.web_results import (
     OutboundProjection,
@@ -71,6 +77,8 @@ class _SearchRun:
         self.plan = plan
         self.type = search_type
         self.per_city = per_city
+        self._actions: dict[str, dict] = {}
+        self._action_cancels: dict[str, Event] = {}
         self.result: SearchResult | OnewayResult | None = None
         self._outbound: OutboundProjection | None = None
         self._revision = 0
@@ -126,14 +134,52 @@ class _SearchRun:
             self._outbound = outbound
             self.result = result_source
 
-    def replace_result(
-        self, result: SearchResult, payload: dict, outbound: OutboundProjection
-    ) -> None:
+    def begin_action(self, city_key: str, total: int) -> Event | None:
+        """Mark a deep search of the city as running; None if one runs already."""
         with self._lock:
-            self._stamp_result(payload)
-            self._state = {**self._state, "result": payload}
-            self._outbound = outbound
-            self.result = result
+            if self._actions.get(city_key, {}).get("status") == "running":
+                return None
+            cancel = Event()
+            self._actions[city_key] = {"status": "running", "done": 0, "total": total}
+            self._action_cancels[city_key] = cancel
+            return cancel
+
+    def action_progress(self, city_key: str, done: int) -> None:
+        with self._lock:
+            self._actions[city_key]["done"] = done
+
+    def cancel_action(self, city_key: str) -> bool:
+        with self._lock:
+            if self._actions.get(city_key, {}).get("status") != "running":
+                return False
+            self._action_cancels[city_key].set()
+            return True
+
+    def end_action(
+        self,
+        city_key: str,
+        status: str,
+        merged=None,
+        payload: dict | None = None,
+        outbound: OutboundProjection | None = None,
+        error: str | None = None,
+        warnings: tuple[str, ...] | None = None,
+    ) -> None:
+        """Publish the merged result together with the final state of the job."""
+        with self._lock:
+            action = {**self._actions[city_key], "status": status}
+            if error is not None:
+                action["error"] = error
+            if payload is not None:
+                before = _city_row_ids(self._state["result"], city_key)
+                action["new"] = len(_city_row_ids(payload, city_key) - before)
+                self._stamp_result(payload)
+                self._state = {**self._state, "result": payload}
+                if warnings is not None:
+                    self._state["warnings"] = warnings
+                self._outbound = outbound
+                self.result = merged
+            self._actions[city_key] = action
 
     @property
     def query(self) -> dict:
@@ -157,7 +203,34 @@ class _SearchRun:
 
     def snapshot(self) -> dict:
         with self._lock:
-            return self._state.copy()
+            state = self._state.copy()
+            if "result" in state:
+                state["result"] = {
+                    **state["result"],
+                    "actions": {
+                        key: action.copy() for key, action in self._actions.items()
+                    },
+                }
+            return state
+
+
+def _city_row_ids(payload: dict, city_key: str) -> set[str]:
+    return {
+        row["id"]
+        for city in payload["cities"]
+        if city["key"] == city_key
+        for row in city["rows"]
+    }
+
+
+def _oneway_warnings(plan: OnewayPlan, result: OnewayResult) -> tuple[str, ...]:
+    """The warnings of a one-way run, with its failures as they are now."""
+    warnings = plan.warnings
+    if result.failures:
+        warnings += (
+            f"{len(result.failures)} one-way requests failed. Results may be incomplete.",
+        )
+    return warnings
 
 
 def _result_payload(result, plan: RoundtripPlan):
@@ -174,13 +247,20 @@ def _result_payload(result, plan: RoundtripPlan):
     payload["per_city"] = per_city
     payload["currency"] = settings.currency
     payload["pending"] = (
-        pending_by_city(result, per_city) if isinstance(result, SearchResult) else {}
+        pending_by_city(result) if isinstance(result, SearchResult) else {}
     )
     if isinstance(result, SearchResult):
         payload.update(
             build_roundtrip_matrix(result, pairs, start=plan.start, end=plan.end)
         )
     return payload, outbound
+
+
+def _city_name(payload: dict, city_key: str) -> str:
+    return next(
+        (city["name"] for city in payload["cities"] if city["key"] == city_key),
+        city_key,
+    )
 
 
 def _json_defaults(
@@ -509,11 +589,7 @@ def create_app(
             result = run_oneway(
                 plan, cache=cache, budget=budget, progress=run, cancel=run.cancel
             )
-            warnings = plan.warnings
-            if result.failures:
-                warnings += (
-                    f"{len(result.failures)} one-way requests failed. Results may be incomplete.",
-                )
+            warnings = _oneway_warnings(plan, result)
             logger.debug(
                 "One-way finished in %.0f ms · cities: %d · requests: %d · "
                 "cache: %d hits, %d misses, %d writes · failures: %d",
@@ -605,52 +681,158 @@ def create_app(
         status = run.request_cancel()
         return jsonify(status=status), 202 if status == "cancelling" else 200
 
-    @app.post("/api/searches/<search_id>/cities/<path:city_key>/more")
-    def load_more(search_id: str, city_key: str):
+    def finished_run(search_id: str):
+        """The finished run of a search, or the error answer for it."""
+        with runs_lock:
+            run = runs.get(search_id)
+        if run is None:
+            return None, (jsonify(error="Search not found."), 404)
+        status = run.snapshot()["status"]
+        if status == "running":
+            return None, (jsonify(error="The search has not finished yet."), 409)
+        if status == "cancelled":
+            return None, (
+                jsonify(
+                    error="The search was cancelled, so there is nothing to search."
+                ),
+                409,
+            )
+        if status != "done" or run.result is None:
+            return None, (
+                jsonify(error="The search failed, so there is nothing to search."),
+                409,
+            )
+        return run, None
+
+    @app.get("/api/searches/<search_id>/cities/<path:city_key>/deep-search")
+    def deep_search_estimate(search_id: str, city_key: str):
+        run, failure = finished_run(search_id)
+        if failure:
+            return failure
+        kind = request.args.get("kind")
+        if kind not in (None, "pair"):
+            return jsonify(error=f"Unknown deep search: {kind}."), 400
+        try:
+            choices = deep_search_choices(
+                run.result,
+                run.plan,
+                city_key,
+                depart=request.args.get("depart"),
+                ret=request.args.get("ret"),
+                pair=kind == "pair",
+            )
+        except UnknownCity:
+            return jsonify(error="City not found."), 404
+        except DeepSearchError as exc:
+            return jsonify(error=str(exc)), 400
+        return jsonify(choices=choices)
+
+    @app.post("/api/searches/<search_id>/cities/<path:city_key>/deep-search")
+    def start_deep_search(search_id: str, city_key: str):
         if not same_origin():
             return jsonify(
-                error="Load requests must come from the local flight-search page."
+                error="Deep searches must start from the local flight-search page."
+            ), 403
+        run, failure = finished_run(search_id)
+        if failure:
+            return failure
+        fields = request.get_json(silent=True)
+        if not isinstance(fields, dict) or not isinstance(fields.get("kind"), str):
+            return jsonify(error="Send a JSON object with the kind of search."), 400
+        try:
+            job = plan_deep_search(
+                run.result,
+                run.plan,
+                city_key,
+                fields["kind"],
+                depart=fields.get("depart"),
+                ret=fields.get("ret"),
+            )
+        except UnknownCity:
+            return jsonify(error="City not found."), 404
+        except DeepSearchError as exc:
+            return jsonify(error=str(exc)), 400
+        cancel = run.begin_action(city_key, job.requests)
+        if cancel is None:
+            return jsonify(error="A deep search of this city is running."), 409
+
+        def execute() -> None:
+            budget = RequestBudget(None)
+            done = 0
+            error = None
+
+            def progress(count: int) -> None:
+                nonlocal done
+                done = count
+                run.action_progress(city_key, count)
+
+            try:
+                try:
+                    fetched = job.run(
+                        run.result,
+                        cache=run.cache,
+                        budget=budget,
+                        cancel=cancel,
+                        progress=progress,
+                    )
+                except FetchFailed as exc:
+                    # Like a cancel, a failed fetch keeps what came before it.
+                    logger.exception("Deep search failed")
+                    fetched = exc.options
+                    cause = exc.__cause__
+                    error = str(cause) or type(cause).__name__
+                with run.loading:
+                    merged = job.merge(run.result, fetched)
+                    warnings = None
+                    if isinstance(run.plan, OnewayPlan):
+                        payload = build_oneway_view(
+                            merged, plan=run.plan, per_city=run.per_city
+                        )
+                        outbound = None
+                        warnings = _oneway_warnings(run.plan, merged)
+                    else:
+                        payload, outbound = _result_payload(merged, run.plan)
+                    logger.debug(
+                        "Deep search %s for %s loaded · requests: %d",
+                        fields["kind"],
+                        _city_name(payload, city_key),
+                        budget.used,
+                    )
+                    if error is not None:
+                        status = "error"
+                    elif cancel.is_set() and done < job.requests:
+                        status = "cancelled"
+                    else:
+                        status = "done"
+                    run.end_action(
+                        city_key,
+                        status,
+                        merged,
+                        payload,
+                        outbound,
+                        error=error,
+                        warnings=warnings,
+                    )
+            except Exception as exc:
+                logger.exception("Deep search failed")
+                run.end_action(city_key, "error", error=str(exc) or type(exc).__name__)
+
+        Thread(target=execute, name=f"deep-search-{search_id[:8]}", daemon=True).start()
+        return jsonify(status="running", total=job.requests), 202
+
+    @app.post("/api/searches/<search_id>/cities/<path:city_key>/deep-search/cancel")
+    def cancel_deep_search(search_id: str, city_key: str):
+        if not same_origin():
+            return jsonify(
+                error="Cancel requests must come from the local flight-search page."
             ), 403
         with runs_lock:
             run = runs.get(search_id)
         if run is None:
             return jsonify(error="Search not found."), 404
-        state = run.snapshot()
-        status = state["status"]
-        if status == "running":
-            return jsonify(error="The search has not finished yet."), 409
-        if status == "cancelled":
-            return jsonify(
-                error="The search was cancelled, so there is nothing to load."
-            ), 409
-        if status == "done" and run.type == "oneway":
-            return jsonify(
-                error="One-way results do not support loading more flights."
-            ), 409
-        if status != "done" or not isinstance(run.result, SearchResult):
-            return jsonify(error="The search failed, so there is nothing to load."), 409
-        with run.loading:
-            current = run.result
-            budget = RequestBudget(None)
-            try:
-                result = confirm_more(
-                    current,
-                    city_key,
-                    current.request.per_city,
-                    cache=run.cache,
-                    budget=budget,
-                )
-                assert isinstance(run.plan, RoundtripPlan)
-                payload, outbound = _result_payload(result, run.plan)
-            except Exception as exc:
-                logger.exception("Loading more pairs failed")
-                return jsonify(error=str(exc) or type(exc).__name__), 500
-            finally:
-                pending_city = state["result"]["pending"].get(city_key, {})
-                city = pending_city.get("city", city_key)
-                logger.debug("Load more for %s · requests: %d", city, budget.used)
-            run.replace_result(result, payload, outbound)
-        return jsonify(payload)
+        if not run.cancel_action(city_key):
+            return jsonify(error="No deep search of this city is running."), 409
+        return jsonify(status="cancelling"), 202
 
     @app.get("/api/searches/<search_id>/booking")
     def booking(search_id: str):

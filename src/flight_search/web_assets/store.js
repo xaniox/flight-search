@@ -1,8 +1,11 @@
 import {
+  cancelDeepSearch,
   cancelSearch,
+  deepSearchChoices,
   estimateSearch,
-  loadMore,
   pollSearch,
+  pollWhile,
+  startDeepSearch,
   startSearch,
 } from './api.js';
 import { hasResults } from './view-model.js';
@@ -235,6 +238,8 @@ export function createStore() {
     runs: { oneway: null, roundtrip: null },
     estimate: null,
     active: null,
+    // The open deep-search dialog: { mode, url, cityKey, city, pair, choices }.
+    dialog: null,
     switchingSearch: false,
     statuses: { oneway: { ...hiddenStatus }, roundtrip: { ...hiddenStatus } },
     views: { oneway: defaultView(), roundtrip: defaultView() },
@@ -279,8 +284,19 @@ export function currentRun(store) {
 }
 
 export function showRun(store, url, data, mode = store.mode, submitted = null) {
-  abortLoads(store.runs[mode]);
-  store.runs[mode] = { url, data, submitted, loading: {}, errors: {} };
+  leaveRun(store.runs[mode]);
+  // By city key: `loading` while a deep search starts, `errors` when it could
+  // not start, `actions` its deep searches, local starts merged with what the
+  // server reports, and `dismissed` once its finished notice was closed.
+  store.runs[mode] = {
+    url,
+    data,
+    submitted,
+    loading: {},
+    errors: {},
+    actions: {},
+    dismissed: {},
+  };
   store.views[mode] = defaultView();
 }
 
@@ -319,9 +335,9 @@ export function setStatus(
 }
 
 // The status of a finished run, derived from its current data, so that a pair
-// that `n weitere laden` confirms also ends the note on only estimates. A run
-// owns the status while its `warnings` are set: from the end of its search
-// until the next search of its mode starts.
+// that a deep search confirms (`watchActions`) also ends the note on only
+// estimates. A run owns the status while its `warnings` are set: from the end
+// of its search until the next search of its mode starts.
 function showEndStatus(store, mode) {
   const { data, warnings } = store.runs[mode];
   if (!hasResults(mode, data)) {
@@ -371,7 +387,6 @@ export async function submitSearch(store, fields, confirmCancellation) {
     }
   }
 
-  abortLoads(store.runs[mode]);
   if (store.runs[mode]) store.runs[mode].warnings = null;
   const controller = new AbortController();
   const started = startSearch({ type: mode, ...fields });
@@ -415,35 +430,152 @@ export async function submitSearch(store, fields, confirmCancellation) {
   }
 }
 
-const loadsByRun = new WeakMap();
+const watchers = new WeakMap();
+const FAILED_POLLS_UNTIL_ERROR = 3;
 
-function abortLoads(run) {
-  for (const load of loadsByRun.get(run) ?? []) load.abort();
+// A run that `showRun` replaces is no longer watched, and its running deep
+// searches end: no toast could show or cancel them any more. A 409 means the
+// job ended already.
+function leaveRun(run) {
+  if (!run) return;
+  watchers.get(run)?.abort();
+  for (const [cityKey, action] of Object.entries(run.actions)) {
+    if (action.status === 'running')
+      cancelDeepSearch(run.url, cityKey).catch(() => {});
+  }
 }
 
-export async function loadMoreForCity(store, cityKey) {
-  const mode = store.mode;
-  const run = store.runs[mode];
-  if (!run || run.loading[cityKey]) return;
+const running = (run) =>
+  Object.values(run.actions).some((action) => action.status === 'running');
+
+// Counts the starts of deep searches; by run and city key the count of the
+// latest start. A poll remembers the count when it is sent.
+let starts = 0;
+const startedAt = new WeakMap();
+
+// Takes a polled state into the run. Its actions join those of the run
+// instead of replacing them: an answer that left the server before a city's
+// start does not know that city yet, and its local `running` entry stays.
+// An answer to a poll sent before a city's latest start may still show that
+// city's earlier job, so the city keeps its local entry.
+function takeState(store, run, mode, { result, warnings }, sent) {
+  const before = run.actions;
+  const changed = applyAnswer(store, run.url, result);
+  const latest = startedAt.get(run) ?? {};
+  const actions = Object.fromEntries(
+    Object.entries(result.actions).filter(
+      ([cityKey]) => !(latest[cityKey] > sent),
+    ),
+  );
+  run.actions = { ...before, ...actions };
+  // A merged result may confirm the first pair, end the only-estimates note
+  // or repair failed fetches: the status follows the data and its warnings,
+  // like after the search itself.
+  if (changed && store.runs[mode] === run && run.warnings != null) {
+    run.warnings = warnings.join(' ');
+    showEndStatus(store, mode);
+  }
+  for (const [cityKey, action] of Object.entries(actions)) {
+    if (before[cityKey]?.status === 'running' && action.new)
+      openFolds(store, cityKey, mode);
+  }
+}
+
+// Polls the run while one of its deep searches runs, until `showRun` replaces
+// the run. Progress comes with every state; a merged result only with a
+// higher revision.
+async function watchActions(store, run) {
+  if (watchers.has(run)) return;
   const controller = new AbortController();
-  if (!loadsByRun.has(run)) loadsByRun.set(run, new Set());
-  const loads = loadsByRun.get(run);
-  loads.add(controller);
+  watchers.set(run, controller);
+  const mode = Object.keys(store.runs).find((key) => store.runs[key] === run);
+  try {
+    await pollWhile(
+      run.url,
+      (state, sent) => {
+        if (controller.signal.aborted || !state.result) return false;
+        takeState(store, run, mode, state, sent);
+        return running(run);
+      },
+      {
+        signal: controller.signal,
+        stamp: () => starts,
+        // A single failed poll is a hiccup; the job runs on in the server.
+        failedPollsUntilError: FAILED_POLLS_UNTIL_ERROR,
+      },
+    );
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    for (const action of Object.values(run.actions)) {
+      if (action.status === 'running')
+        Object.assign(action, { status: 'error', error: error.message });
+    }
+  } finally {
+    if (watchers.get(run) === controller) watchers.delete(run);
+  }
+}
+
+// Opens the dialog of a city's deep search, with the date pair to check if
+// one is given, and loads the estimate of each way.
+export async function openDeepSearch(store, cityKey, city, pair = null) {
+  const run = store.runs[store.mode];
+  if (!run) return;
+  store.dialog = { mode: store.mode, url: run.url, cityKey, city, pair };
+  const dialog = store.dialog;
+  try {
+    const { choices } = await deepSearchChoices(run.url, cityKey, pair);
+    dialog.choices = choices;
+  } catch (error) {
+    dialog.error = error.message;
+  }
+}
+
+export function closeDeepSearch(store) {
+  store.dialog = null;
+}
+
+export async function startCityDeepSearch(store, choice) {
+  const dialog = store.dialog;
+  const { cityKey } = dialog;
+  const run = store.runs[dialog.mode];
+  if (!run || run.url !== dialog.url || run.loading[cityKey]) return;
   run.loading[cityKey] = true;
   delete run.errors[cityKey];
+  let answer;
   try {
-    const answer = await loadMore(run.url, cityKey, controller.signal);
-    if (!controller.signal.aborted) {
-      applyAnswer(store, run.url, answer);
-      if (store.runs[mode] === run) {
-        openFolds(store, cityKey, mode);
-        if (run.warnings != null) showEndStatus(store, mode);
-      }
-    }
+    answer = await startDeepSearch(run.url, cityKey, {
+      kind: choice.kind,
+      ...dialog.pair,
+    });
   } catch (error) {
-    if (!controller.signal.aborted) run.errors[cityKey] = error.message;
+    run.errors[cityKey] = error.message;
+    return;
   } finally {
-    loads.delete(controller);
     delete run.loading[cityKey];
+  }
+  // `showRun` replaced the run while the start was on its way: no toast could
+  // show or cancel the job, so it ends at once, like in `leaveRun`.
+  if (store.runs[dialog.mode] !== run) {
+    cancelDeepSearch(run.url, cityKey).catch(() => {});
+    return;
+  }
+  if (store.dialog === dialog) store.dialog = null;
+  delete run.dismissed[cityKey];
+  run.actions[cityKey] = {
+    status: 'running',
+    done: 0,
+    total: answer.total,
+  };
+  startedAt.set(run, { ...startedAt.get(run), [cityKey]: (starts += 1) });
+  watchActions(store, run);
+}
+
+export async function cancelCityDeepSearch(run, cityKey) {
+  try {
+    await cancelDeepSearch(run.url, cityKey);
+  } catch (error) {
+    // 409: the job ended before the cancel came; the next poll shows how.
+    if (error.status === 409) return;
+    run.actions[cityKey].error = error.message;
   }
 }

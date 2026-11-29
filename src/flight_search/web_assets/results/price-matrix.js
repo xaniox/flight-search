@@ -1,8 +1,9 @@
 import { computed, ref } from '../vendor/vue.esm-browser.prod.js';
-import { useStore } from '../store.js';
+import { openDeepSearch, useStore } from '../store.js';
 import {
   MATRIX_PAGE_SIZE as pageSize,
   MATRIX_PREVIEW_SIZE as previewSize,
+  cityName,
   matrixAxis,
   matrixCity,
   matrixDates,
@@ -70,9 +71,30 @@ export default {
       state.value.page += delta;
       expanded.value = null;
     };
+    const toggleAlternatives = (key, day) => {
+      expanded.value =
+        expanded.value?.key === key && expanded.value.day === day
+          ? null
+          : { key, day };
+    };
+    // Opens the deep search of the date pair of an estimated price.
+    const checkPair = (cityKey, depart, ret) =>
+      openDeepSearch(store, cityKey, cityName(props.data, cityKey), {
+        depart,
+        ret,
+      });
+    const checkable = (cell) => datePairs.value && cell[0] === 'estimate';
+    const selectCell = (row, cell, index) => {
+      if (checkable(cell)) checkPair(city.value, row.key, dates.value[index]);
+      else if (cell[2]?.alternatives.length)
+        toggleAlternatives(row.key, dates.value[index]);
+    };
     return {
       alternativeDates,
       axis,
+      checkable,
+      checkPair,
+      selectCell,
       city,
       datePairs,
       dates,
@@ -98,17 +120,10 @@ export default {
         state.value.origin = code;
         expanded.value = null;
       },
-      toggleAlternatives: (key, day) => {
-        expanded.value =
-          expanded.value?.key === key && expanded.value.day === day
-            ? null
-            : { key, day };
-      },
       cityLink: (key) =>
         `#${roundtrip.value ? store.view.tab : 'oneway'}-${encodeURIComponent(key)}`,
       dayLabel: (day) => dateLabel.format(new Date(day)),
-      cityName: (key) =>
-        props.data.cities.find((item) => item.key === key)?.name ?? key,
+      cityName: (key) => cityName(props.data, key),
       returnLabel: (cell) =>
         dateLabel.format(new Date(props.data.axis.ret[cell[2].return])),
       cellLabel: ([status, price]) =>
@@ -211,10 +226,18 @@ export default {
                 :key="dates[index]"
                 :class="'matrix-' + cell[0]"
                 :title="labels[cell[0]]"
-                @click="cell[2]?.alternatives.length && toggleAlternatives(row.key, dates[index])"
+                @click="selectCell(row, cell, index)"
               >
                 <button
-                  v-if="cell[2]?.alternatives.length"
+                  v-if="checkable(cell)"
+                  type="button"
+                  class="matrix-cell-button"
+                  aria-haspopup="dialog"
+                >
+                  {{ cellLabel(cell) }}
+                </button>
+                <button
+                  v-else-if="cell[2]?.alternatives.length"
                   type="button"
                   class="matrix-cell-button"
                   :aria-expanded="expanded?.key === row.key && expanded.day === dates[index]"
@@ -251,6 +274,15 @@ export default {
             :class="'matrix-' + cell[0]"
           >
             {{ dayLabel(day) }} · {{ cellLabel(cell) }}
+            <button
+              v-if="cell[0] === 'estimate'"
+              type="button"
+              class="matrix-cell-button"
+              aria-haspopup="dialog"
+              @click="checkPair(expanded.key, expanded.day, day)"
+            >
+              prüfen
+            </button>
           </li>
         </ul>
       </div>

@@ -65,12 +65,6 @@ def test_oneway_estimate_and_job_use_the_same_days_and_warn_without_a_budget(
         "One-way finished" in line and "requests: 12" in line and "cache:" in line
         for line in caplog.messages
     )
-    response = client.post(f"{path}/cities/LIS/more")
-    assert response.status_code == 409
-    assert (
-        response.get_json()["error"]
-        == "One-way results do not support loading more flights."
-    )
 
 
 @pytest.mark.parametrize(
@@ -186,11 +180,11 @@ def test_cancel_stops_queued_fetches_and_discards_the_main_search_result(
     assert state.get("result") is None
     assert len(calls) == 1
     assert caplog.messages.count(f"Search cancelled ({mode})") == 1
-    response = client.post(f"{path}/cities/LIS/more")
+    response = client.post(f"{path}/cities/LIS/deep-search", json={"kind": "all"})
     assert response.status_code == 409
     assert (
         response.get_json()["error"]
-        == "The search was cancelled, so there is nothing to load."
+        == "The search was cancelled, so there is nothing to search."
     )
 
 

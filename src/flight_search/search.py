@@ -30,18 +30,20 @@ from flight_search.detail import (
 )
 from flight_search.discover import DiscoveryResult, plan_batches, run_discovery
 from flight_search.fli_api import RequestBudget, destination_batch_size
-from flight_search.leg_options import LegTransport, check_cancelled
+from flight_search.leg_options import LegTransport, SearchCancelled, check_cancelled
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "FetchFailed",
     "OptionKey",
     "SearchProgress",
     "SearchRequest",
     "SearchResult",
     "SearchStats",
-    "confirm_more",
+    "add_confirmed",
+    "fetch_unconfirmed",
     "missing_fetches",
     "next_candidates",
     "run_search",
@@ -281,47 +283,85 @@ def _unconfirmed(
     return [(candidate, key) for key, candidate in unconfirmed.items()]
 
 
-def confirm_more(
+class FetchFailed(Exception):
+    """A fetch of ``fetch_unconfirmed`` failed; ``options`` were fetched before."""
+
+    def __init__(self, options: dict[OptionKey, tuple[FlightOption, ...]]):
+        super().__init__("A fetch failed.")
+        self.options = options
+
+
+def fetch_unconfirmed(
     result: SearchResult,
-    city_key: str,
-    count: int,
+    candidates: Sequence[Candidate],
     *,
     cache: Cache,
     budget: RequestBudget,
-) -> SearchResult:
-    """Confirm the next ``count`` unconfirmed candidates of one city.
+    cancel: Event | None = None,
+    progress: Callable[[int], None] | None = None,
+) -> dict[OptionKey, tuple[FlightOption, ...]]:
+    """Fetch each (city, day, direction) the candidates need, each once.
 
-    Only the days and directions that are not confirmed yet are fetched, each
-    once, so the cost matches ``missing_fetches`` with or without the cache.
-    The successful single fetches of discovery are reused, as in
-    ``confirm_options``.
+    Only the days and directions that are not confirmed yet are fetched, so
+    the cost matches ``missing_fetches`` with or without the cache. The
+    successful single fetches of discovery are reused, as in
+    ``confirm_options``. Once ``cancel`` is set, no further fetch starts and
+    the options fetched so far are returned. ``progress`` receives the number
+    of fetches done. A failing fetch stops at once and raises ``FetchFailed``
+    with the options fetched before it.
     """
-    following = next_candidates(result, city_key, count)
-    if not following:
-        return result
     request = result.request
-    options = dict(result.options)
-    for candidate, key in _unconfirmed(result, following):
+    options: dict[OptionKey, tuple[FlightOption, ...]] = {}
+    done = 0
+    for candidate, key in _unconfirmed(result, candidates):
         _, day, direction = key
         reused, remaining = reuse_singles(key, candidate.city.codes, result.singles)
         window = request.depart_window if direction == "out" else request.return_window
-        fetched = (
-            fetch_options(
-                home=request.home,
-                city_codes=remaining,
-                day=day,
-                direction=direction,
-                restrictions=window.restrictions(),
-                settings=request.settings,
-                cache=cache,
-                budget=budget,
-            )
-            if remaining
-            else []
-        )
+        if remaining:
+            if cancel is not None and cancel.is_set():
+                break
+            try:
+                fetched = fetch_options(
+                    home=request.home,
+                    city_codes=remaining,
+                    day=day,
+                    direction=direction,
+                    restrictions=window.restrictions(),
+                    settings=request.settings,
+                    cache=cache,
+                    budget=budget,
+                    cancel=cancel,
+                )
+            except SearchCancelled:
+                break
+            except Exception as exc:
+                # Any failed fetch ends the job but keeps what came before it
+                # (LOG-DECISION-132); the caller logs the cause, a programming
+                # error included.
+                raise FetchFailed(options) from exc
+            done += 1
+            if progress:
+                progress(done)
+        else:
+            fetched = []
         options[key] = (*reused, *fetched)
-    return replace(
-        result,
-        shortlist=(*result.shortlist, *following),
-        options=options,
-    )
+    return options
+
+
+def add_confirmed(
+    result: SearchResult,
+    candidates: Sequence[Candidate],
+    options: Mapping[OptionKey, tuple[FlightOption, ...]],
+) -> SearchResult:
+    """Add fetched options and confirm each new candidate both of whose
+    directions are known now."""
+    merged = {**result.options, **options}
+    confirmed = {(c.city.key, c.pair) for c in result.shortlist}
+    following = [
+        c
+        for c in candidates
+        if (c.city.key, c.pair) not in confirmed
+        and (c.city.key, c.pair.depart, "out") in merged
+        and (c.city.key, c.pair.ret, "ret") in merged
+    ]
+    return replace(result, shortlist=(*result.shortlist, *following), options=merged)

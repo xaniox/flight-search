@@ -85,14 +85,25 @@ you to run the search again for the new inputs.
 
 Round-trip results are grouped by city. Each city shows
 `per_city` pairs (default 3, also settable in the configuration file) and
-folds away the rest; `--top` applies only to the command line. A city with
-more phase-1 candidates offers "weitere laden": each click confirms the next
-`per_city` of them with Google Flights, and the button names the estimated
-price range and the most requests it can cost. Neither a browser search nor
-"weitere laden" has a request budget; `--max-requests` limits only the command
-line. Next to the search button the form predicts the requests of the search
-("≈ n Anfragen") and turns that note into a warning colour once it exceeds
-`max_requests` from the configuration file.
+folds away the rest; `--top` applies only to the command line. Next to the
+search button the form predicts the requests of the search ("≈ n Anfragen")
+and turns that note into a warning colour once it exceeds `max_requests` from
+the configuration file.
+
+**Gezielt nachsuchen …** on a city searches that one city deeper. A dialog
+offers the ways with their estimated extra requests (`≈ n`): for a round trip
+**Nächste n Paare bestätigen** (the next `per_city` phase-1 candidates) and
+**Alle Tage dieser Stadt**, for one-way **Alle Tage dieser Stadt** (each
+airport of the city alone on every day not yet fetched alone). In the
+round-trip matrix, a `≈` cell of **Hinflug × Rückflug** and the **prüfen**
+button of a `≈` return alternative in **Ziele × Hinflug** check that one date
+pair. The deep search runs in the background, several cities at once. A
+notice at the edge of the screen shows the city, the mode, the progress and
+**Abbrechen**; a cancel keeps what was fetched. When it ends, the notice names
+the new results and **anzeigen** leads to the city. A new search in the same
+mode cancels the deep searches still running for the results it replaces.
+Neither a browser search nor a deep search has a request budget;
+`--max-requests` limits only the command line.
 
 Above the round-trip list, a **Preismatrix** has two views for one departure
 airport at a time. **Ziele × Hinflug** shows, per destination city and
@@ -119,7 +130,7 @@ through 14 days at a time, lists the 15 cheapest cities until you choose
 `×` for a day outside the search and `!` for a failed request. Clicking a city
 jumps to its flights in the list; the matrix never filters the list.
 
-The server logs the search plan, discovery, confirmation and load-more activity
+The server logs the search plan, discovery, confirmation and deep-search activity
 to stderr by default. Set `debug = false` in `config.toml` or pass `--no-debug`
 to turn off these diagnostics. `--debug` overrides the config file. Use
 `uv run flight-search web 2>browser-search.log` to capture diagnostics in a file.

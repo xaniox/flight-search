@@ -113,12 +113,13 @@ def search_without_results(page: Page, app_url: str) -> None:
 
 
 def with_pending_but_no_confirmed_pairs(route) -> None:
-    """Answer the run's snapshot as if phase 2 had confirmed no pair yet,
-    while candidates of every city stay pending."""
+    """Answer the run's first result as if phase 2 had confirmed no pair yet,
+    while candidates of every city stay pending; a deep search's merged result
+    comes with a later revision and stays untouched."""
     response = route.fetch()
     body = response.json()
     result = body.get("result")
-    if result and "matrix" in result:
+    if result and "matrix" in result and result["revision"] == 1:
         result["pairs"] = []
         result["outbound_choices"]["outbound_groups"] = []
         for city in result["cities"]:
@@ -127,11 +128,11 @@ def with_pending_but_no_confirmed_pairs(route) -> None:
 
 
 @pytest.mark.parametrize("app_url", [{"per_city": 1}], indirect=True)
-def test_status_of_only_estimates_goes_once_load_more_confirms_a_pair(
+def test_status_of_only_estimates_goes_once_a_deep_search_confirms_a_pair(
     page: Page, app_url: str
 ):
     """review:F-6a6a4ff0: the status follows the run's data, so a pair that
-    ``n weitere laden`` confirms ends the note on only estimates."""
+    a deep search confirms ends the note on only estimates."""
     page.route(
         re.compile(r".*/api/searches/[^/]+$"), with_pending_but_no_confirmed_pairs
     )
@@ -139,7 +140,12 @@ def test_status_of_only_estimates_goes_once_load_more_confirms_a_pair(
     status = page.get_by_role("status")
     expect(status).to_contain_text("Nur Schätzungen aus Phase 1", timeout=5_000)
 
-    page.locator("#pairs .city-group button.more-btn").first.click(timeout=2_500)
+    page.locator("#pairs .city-group").first.get_by_role(
+        "button", name=re.compile("Gezielt nachsuchen")
+    ).click(timeout=2_500)
+    page.get_by_role("dialog").get_by_role(
+        "button", name=re.compile(r"Nächste.*Paare bestätigen")
+    ).click(timeout=2_500)
 
     expect(page.locator("#pairs .trip").first).to_be_visible(timeout=15_000)
     expect(page.get_by_text("Keine bestätigten Paare gefunden")).to_be_hidden(

@@ -169,6 +169,8 @@ class OnewayResult:
     failures: tuple[OnewayFailure, ...]
     requests: int
     """Transport calls actually made."""
+    alone: frozenset[tuple[date, str]] = frozenset()
+    """(day, airport) fetched alone and successfully, reusable by a deep search."""
 
 
 def _flight_rank(flight: OnewayFlight) -> tuple:
@@ -503,4 +505,52 @@ def run_oneway(
         cities=tuple(cities),
         failures=tuple(o.failure for o in outcomes if o.failure is not None),
         requests=sum(o.requested for o in outcomes),
+        alone=frozenset(
+            (day, codes[0])
+            for (day, codes), outcome in zip(fetches, outcomes, strict=True)
+            if len(codes) == 1 and outcome.failure is None
+        ),
+    )
+
+
+def add_city_flights(
+    result: OnewayResult,
+    city: CityGroup,
+    outcomes: list[tuple[date, str, OnewayOutcome]],
+) -> OnewayResult:
+    """Merge single-airport fetches of one city into the result.
+
+    Equal flights are kept once. A failure of an earlier fetch no longer
+    counts for an airport and day fetched alone successfully now.
+    """
+    alone = frozenset(
+        (day, code)
+        for day, code, outcome in outcomes
+        if outcome.failure is None and not outcome.skipped
+    )
+    previous = next((c for c in result.cities if c.city.key == city.key), None)
+    flights = {
+        (flight.day, flight.option): flight
+        for flight in (
+            *(previous.flights if previous else ()),
+            *(f for _, _, outcome in outcomes for f in outcome.flights),
+        )
+    }
+    cities = [c for c in result.cities if c.city.key != city.key]
+    if flights:
+        cities.append(
+            OnewayCity(city, tuple(sorted(flights.values(), key=_flight_rank)))
+        )
+    cities.sort(key=lambda entry: _flight_rank(entry.best))
+    failures = []
+    for failure in result.failures:
+        codes = tuple(c for c in failure.codes if (failure.day, c) not in alone)
+        if codes:
+            failures.append(replace(failure, codes=codes))
+    failures += [o.failure for _, _, o in outcomes if o.failure is not None]
+    return OnewayResult(
+        cities=tuple(cities),
+        failures=tuple(failures),
+        requests=result.requests + sum(o.requested for _, _, o in outcomes),
+        alone=result.alone | alone,
     )

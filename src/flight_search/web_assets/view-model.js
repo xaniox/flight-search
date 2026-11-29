@@ -12,6 +12,11 @@ export function hasResults(mode, result) {
   );
 }
 
+// The name of a city in a run's data, or its key for a city the data lacks.
+export function cityName(data, cityKey) {
+  return data.cities.find((city) => city.key === cityKey)?.name ?? cityKey;
+}
+
 export function currencyOf(data) {
   return data.currency || data.pairs?.[0]?.currency || 'EUR';
 }

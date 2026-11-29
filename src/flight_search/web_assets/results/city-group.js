@@ -1,10 +1,10 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
-import { currentRun, loadMoreForCity, useStore } from '../store.js';
+import { currentRun, openDeepSearch, useStore } from '../store.js';
 import { currencyOf, lowestPrice } from '../view-model.js';
 import { countryName, money, priceRange } from './format.js';
 
-// A city's result rows and its action for showing more. The `row` slot
-// renders one row.
+// A city's result rows, the fold or button that shows more of them and the
+// deep search of the city (design note §6.3). The `row` slot renders one row.
 export default {
   name: 'CityGroup',
   props: {
@@ -30,7 +30,11 @@ export default {
     );
     const rest = computed(() => props.rows.slice(limit.value));
     const folds = computed(() => store.view.folds[props.panel]);
-    const loading = computed(() => Boolean(run.value.loading[props.cityKey]));
+    const searching = computed(
+      () =>
+        Boolean(run.value.loading[props.cityKey]) ||
+        run.value.actions[props.cityKey]?.status === 'running',
+    );
 
     const price = computed(() =>
       props.rows.length
@@ -41,32 +45,18 @@ export default {
       const prices = rest.value.map((row) => row.price);
       return `${rest.value.length} weitere · ${priceRange(Math.min(...prices), Math.max(...prices), currency.value)}`;
     });
-    const label = computed(() =>
-      loading.value
-        ? 'Wird bestätigt …'
-        : `${Math.min(perCity.value, pending.value.remaining)} weitere laden`,
-    );
-    const note = computed(() => {
-      const error = run.value.errors[props.cityKey];
-      if (error) return ` · ${error}`;
-      const { remaining, low, high, next_requests } = pending.value;
-      return ` · ${remaining} offen · ${priceRange(low, high, currency.value)} geschätzt · ≤ ${next_requests} Anfragen`;
-    });
 
     return {
       countryName,
-      pending,
       rest,
       folds,
-      loading,
+      searching,
       limit,
       oneway,
       revealCount: computed(() => Math.min(perCity.value, rest.value.length)),
       price,
       summary,
-      label,
-      note,
-      load: () => loadMoreForCity(store, props.cityKey),
+      deepSearch: () => openDeepSearch(store, props.cityKey, props.city),
       reveal() {
         store.view.revealed[props.cityKey] = limit.value;
       },
@@ -78,6 +68,14 @@ export default {
         <strong>{{ city }}</strong>
         <small class="muted">{{ countryName(country) }}</small>
         <span class="price">{{ price }}</span>
+        <button
+          class="deep-btn"
+          type="button"
+          :disabled="searching"
+          @click="deepSearch"
+        >
+          Gezielt nachsuchen …
+        </button>
       </div>
       <div v-if="rows.length" class="group-list">
         <template v-for="row in rows.slice(0, limit)" :key="row.id">
@@ -105,16 +103,6 @@ export default {
           </template>
         </div>
       </details>
-      <button
-        v-if="pending"
-        class="more-btn"
-        type="button"
-        :disabled="loading"
-        @click="load"
-      >
-        <span>{{ label }}</span>
-        <small class="muted">{{ note }}</small>
-      </button>
     </div>
   `,
 };

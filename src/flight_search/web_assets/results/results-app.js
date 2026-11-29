@@ -1,5 +1,5 @@
 import { computed, nextTick } from '../vendor/vue.esm-browser.prod.js';
-import { currentRun, searchFields, useStore } from '../store.js';
+import { currentRun, searchFields, switchMode, useStore } from '../store.js';
 import {
   citiesOf,
   cityGroups,
@@ -11,6 +11,8 @@ import {
   pendingGroups,
 } from '../view-model.js';
 import CityGroup from './city-group.js';
+import DeepSearchDialog from './deep-search-dialog.js';
+import DeepSearchToasts from './deep-search-toasts.js';
 import { countLabel } from './format.js';
 import OnewayCard from './oneway-card.js';
 import OutboundFirst from './outbound-first.js';
@@ -32,6 +34,8 @@ export default {
   name: 'ResultsApp',
   components: {
     CityGroup,
+    DeepSearchDialog,
+    DeepSearchToasts,
     OnewayCard,
     OutboundFirst,
     PairCard,
@@ -82,7 +86,13 @@ export default {
     });
 
     const buttons = {};
-    function showCity(cityKey) {
+    // The toast of a deep search in the hidden mode switches to that mode
+    // first; its form exists, because the mode has a run.
+    async function showCity(cityKey, mode = store.mode) {
+      if (mode !== store.mode) {
+        switchMode(store, mode);
+        await nextTick();
+      }
       const panel = oneway.value ? 'oneway' : store.view.tab;
       document
         .getElementById(`${panel}-${cityKey}`)
@@ -230,5 +240,7 @@ export default {
         </template>
       </template>
     </section>
+    <deep-search-dialog v-if="store.dialog?.mode === store.mode" />
+    <deep-search-toasts @show-city="showCity" />
   `,
 };
