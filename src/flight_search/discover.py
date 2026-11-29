@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import date
@@ -63,6 +63,20 @@ def batch_codes(codes: Iterable[str], size: int) -> list[tuple[str, ...]]:
     if size < 1:
         raise ValueError("batch size must be >= 1")
     return [tuple(ordered[i : i + size]) for i in range(0, len(ordered), size)]
+
+
+def plan_batches(
+    codes: Iterable[str], explicit: Collection[str], size: int
+) -> tuple[list[tuple[str, ...]], list[str]]:
+    """Split destination codes into sorted batches of ``size`` and single fetches.
+
+    Every code in ``explicit`` is fetched alone; the others share batches.
+    Each search mode plans and counts its fetches here, so the estimate, the
+    progress and the run agree.
+    """
+    unique = set(codes)
+    batches = batch_codes(sorted(unique.difference(explicit)), size)
+    return batches, sorted(unique.intersection(explicit))
 
 
 # Version of the discovery batch cache key. Both phases also reject payloads
