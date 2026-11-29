@@ -24,11 +24,10 @@ from flight_search.combine import (
     filter_airlines,
     filter_departures,
     filter_return_legs,
-    options_from_cache,
-    options_from_results,
 )
 from flight_search.config import SearchSettings
 from flight_search.fli_api import RequestBudget
+from flight_search.leg_options import fetch_leg_options
 from flight_search.windows import DepartureWindow, ReturnWindow, restrictions_key
 
 logger = logging.getLogger(__name__)
@@ -153,18 +152,30 @@ def run_discovery(
         error = None
         received = within_window = matched = 0
         prices: dict[str, float] = {}
+
+        def charge() -> None:
+            nonlocal source
+            source = "request budget"
+
+        def send() -> None:
+            nonlocal source, request_count
+            source = "Google"
+            request_count += 1
+
         try:
-            options = options_from_cache(cache.get(key))
-            if options is None:
-                source = "request budget"
-                budget.acquire()
-                source = "Google"
-                request_count += 1
-                results = fli_api.fetch_leg(
-                    home, batch, day, direction, restrictions, settings
-                )
-                options = options_from_results(results)
-                cache.put(key, [option.to_dict() for option in options])
+            options = fetch_leg_options(
+                key,
+                home=home,
+                codes=batch,
+                day=day,
+                direction=direction,
+                restrictions=restrictions,
+                settings=settings,
+                cache=cache,
+                budget=budget,
+                before_acquire=charge,
+                before_request=send,
+            )
             received = len(options)
             if direction == "out":
                 options = filter_departures(options, depart_window)
