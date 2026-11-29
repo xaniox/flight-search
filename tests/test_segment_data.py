@@ -20,7 +20,7 @@ from flight_search.cache import Cache
 from flight_search.combine import FlightOption, LegInfo, options_from_results
 from flight_search.config import SearchSettings
 from flight_search.detail import _detail_key, fetch_options
-from flight_search.discover import _batch_key, run_discovery
+from flight_search.discover import batch_key, run_discovery
 from flight_search.fli_api import RequestBudget
 from flight_search.windows import DepartureWindow, ReturnWindow
 
@@ -286,7 +286,7 @@ def test_discovery_treats_entry_without_segment_data_as_miss(
     monkeypatch.setattr(fli_api, "detail_results", _fresh_fetch(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     window = DepartureWindow()
-    key = _batch_key(
+    key = batch_key(
         ("FRA",), ("BCN",), DAY, "out", SearchSettings(), window.restrictions()
     )
     cache.put(key, [STALE_PAYLOADS[stale]()])

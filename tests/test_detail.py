@@ -9,7 +9,7 @@ from flight_search import fli_api
 from flight_search.cache import Cache
 from flight_search.config import SearchSettings
 from flight_search.detail import _detail_key, confirm_options, fetch_options
-from flight_search.discover import _batch_key, run_discovery
+from flight_search.discover import batch_key, run_discovery
 from flight_search.fli_api import BudgetExceeded, RequestBudget
 
 
@@ -174,7 +174,7 @@ def test_detail_and_discovery_cache_entries_stay_separate(monkeypatch, tmp_path)
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(10)
     settings = SearchSettings()
-    discovery_key = _batch_key(("FRA",), ("BCN",), DAY, "out", settings, None)
+    discovery_key = batch_key(("FRA",), ("BCN",), DAY, "out", settings, None)
     cache.put(discovery_key, [])
 
     options = _fetch(cache, budget)

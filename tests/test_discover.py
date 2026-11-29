@@ -6,7 +6,7 @@ from flight_search import fli_api
 from flight_search.cache import Cache
 from flight_search.combine import options_from_results
 from flight_search.config import SearchSettings
-from flight_search.discover import _batch_key, batch_codes, run_discovery
+from flight_search.discover import batch_codes, batch_key, run_discovery
 from flight_search.fli_api import RequestBudget, max_destinations
 from flight_search.windows import DepartureWindow, ReturnWindow
 
@@ -267,7 +267,7 @@ def test_discovery_ignores_old_format_cache_entry(monkeypatch, tmp_path):
     monkeypatch.setattr(fli_api, "detail_results", _two_flight_detail(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     window = DepartureWindow(after=time(17, 0))
-    key = _batch_key(
+    key = batch_key(
         ("FRA",),
         ("BCN",),
         date(2026, 11, 13),
@@ -286,7 +286,7 @@ def test_discovery_ignores_old_format_cache_entry(monkeypatch, tmp_path):
 
 
 def _seed_out_key_payload(cache, payload, window):
-    key = _batch_key(
+    key = batch_key(
         ("FRA",),
         ("BCN",),
         date(2026, 11, 13),

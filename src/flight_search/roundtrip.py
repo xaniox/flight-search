@@ -137,7 +137,7 @@ class RoundtripPlan:
         return cache, RequestBudget(limit)
 
 
-def _airline_codes(values: tuple[str, ...], *, source: str) -> frozenset[str]:
+def parse_airline_codes(values: tuple[str, ...], *, source: str) -> frozenset[str]:
     codes = set()
     for part in values:
         entry = part.strip()
@@ -211,7 +211,7 @@ def prepare_roundtrip(
         )
     except (DateError, TimeWindowError) as exc:
         raise RoundtripError(str(exc)) from exc
-    airlines = _airline_codes(query.airline_codes, source=airline_source)
+    airlines = parse_airline_codes(query.airline_codes, source=airline_source)
 
     if start < today:
         raise RoundtripError(f"start date {start} is in the past.")
