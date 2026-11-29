@@ -1,4 +1,10 @@
-import { computed, reactive, ref } from '../vendor/vue.esm-browser.prod.js';
+import {
+  computed,
+  onBeforeUnmount,
+  reactive,
+  ref,
+  watch,
+} from '../vendor/vue.esm-browser.prod.js';
 import { json, pollSearch, startSearch } from '../api.js';
 import {
   clearRun,
@@ -10,8 +16,10 @@ import {
   searchFields,
   showRun,
   store,
+  updateEstimate,
 } from '../store.js';
 import PickerField from './picker-field.js';
+import RequestEstimate from './request-estimate.js';
 import TimeField from './time-field.js';
 
 const weekdays = [
@@ -91,12 +99,30 @@ function fromCatalogs(data) {
 
 export default {
   name: 'SearchForm',
-  components: { PickerField, TimeField },
+  components: { PickerField, RequestEstimate, TimeField },
   setup() {
     const form = computed(() => store.forms[store.mode]);
     const groups = ref({});
     const minDate = ref('');
     const ready = ref(false);
+    const fields = computed(() =>
+      ready.value ? searchFields(form.value) : null,
+    );
+    const formElement = ref(null);
+    const edits = ref(0);
+    watch(
+      [fields, edits],
+      ([fields]) => {
+        if (!fields) return;
+        const invalid = Array.from(formElement.value.elements).find(
+          (control) => control.willValidate && !control.validity.valid,
+        );
+        updateEstimate(store, fields, invalid?.validationMessage);
+      },
+      { flush: 'post' },
+    );
+    onBeforeUnmount(() => updateEstimate(store));
+
     const busy = ref(false);
     const status = reactive({
       shown: false,
@@ -129,11 +155,12 @@ export default {
       ready.value = true;
     }
 
-    // Saves the form after each edit of a named field; the initial values
-    // are not saved. Like app.js, it saves only once the catalogs have set
-    // the form up.
-    function persist(event) {
-      if (ready.value && event.target.name) saveForm(store);
+    function onEdit(event) {
+      // Like app.js, save only once the catalogs have set the form up.
+      if (!ready.value || !event.target.name) return;
+      saveForm(store);
+      // A partially edited native input can change validity while its value stays empty.
+      edits.value += 1;
     }
 
     function setDay(name, day, checked) {
@@ -148,7 +175,7 @@ export default {
       clearRun(store);
       setStatus('Suche wird vorbereitet', '', {});
       try {
-        const url = await startSearch(searchFields(form.value));
+        const url = await startSearch(fields.value);
         const state = await pollSearch(url, (running) =>
           setStatus(
             running.phase,
@@ -191,6 +218,7 @@ export default {
 
     return {
       form,
+      formElement,
       groups,
       minDate,
       ready,
@@ -199,7 +227,7 @@ export default {
       weekdays,
       days: dayOptions,
       timeFields,
-      persist,
+      onEdit,
       setDay,
       submit,
     };
@@ -207,9 +235,10 @@ export default {
   template: /* HTML */ `
     <form
       id="search"
+      ref="formElement"
       aria-label="Wochenendsuche"
-      @input="persist"
-      @change="persist"
+      @input="onEdit"
+      @change="onEdit"
       @submit.prevent="submit"
     >
       <div class="fields">
@@ -313,15 +342,6 @@ export default {
               :name="field.name"
               :label="field.label"
             />
-            <label
-              >Max. Anfragen<input
-                :value="form.max_requests"
-                @input="form.max_requests = $event.target.value"
-                name="max_requests"
-                type="number"
-                min="0"
-                required
-            /></label>
             <label class="check"
               ><input
                 v-model="form.allow_codeshare"
@@ -331,9 +351,12 @@ export default {
             >
           </div>
         </details>
-        <button class="primary" type="submit" :disabled="!ready || busy">
-          Flüge suchen
-        </button>
+        <div class="form-actions">
+          <request-estimate />
+          <button class="primary" type="submit" :disabled="!ready || busy">
+            Flüge suchen
+          </button>
+        </div>
       </div>
     </form>
     <div

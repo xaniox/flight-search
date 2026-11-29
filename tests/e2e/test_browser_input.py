@@ -56,7 +56,6 @@ def test_unsent_edits_and_empty_selections_survive_reload(page: Page, app_url: s
     page.locator("[name=return_days][value=sun]").uncheck()
     page.get_by_label("Mind. Nächte").fill("1")
     page.get_by_label("Max. Nächte").fill("4")
-    page.get_by_label("Max. Anfragen").fill("42")
 
     page.locator("#home-picker summary").click()
     page.locator("[name=home][value=FRA]").uncheck()
@@ -79,7 +78,6 @@ def test_unsent_edits_and_empty_selections_survive_reload(page: Page, app_url: s
     expect(page.get_by_label("Codeshares erlauben")).not_to_be_checked()
     expect(page.get_by_label("Mind. Nächte")).to_have_value("1")
     expect(page.get_by_label("Max. Nächte")).to_have_value("4")
-    expect(page.get_by_label("Max. Anfragen")).to_have_value("42")
     assert not searches
 
 
@@ -210,7 +208,7 @@ def test_unavailable_storage_still_allows_using_the_form(page: Page, app_url: st
     )
     open_form(page, app_url)
     advanced_filters(page)
-    page.get_by_label("Max. Anfragen").fill("42")
+    page.get_by_label("Max. Nächte").fill("4")
     page.route(
         "**/api/searches",
         lambda route: route.fulfill(status=400, json={"error": "Testantwort"}),
@@ -218,5 +216,5 @@ def test_unavailable_storage_still_allows_using_the_form(page: Page, app_url: st
     with page.expect_request("**/api/searches") as request:
         submit_button(page).click()
 
-    assert request.value.post_data_json["max_requests"] == 42
+    assert request.value.post_data_json["max_nights"] == 4
     assert page.evaluate("window.storageAttempts") > 0

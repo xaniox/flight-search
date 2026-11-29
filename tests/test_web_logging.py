@@ -67,7 +67,7 @@ def test_web_debug_defaults_and_overrides(monkeypatch, capsys):
 def test_web_search_logs_phases_and_actual_city_load_requests(
     monkeypatch, capsys, tmp_path
 ):
-    write_config(home_airports="FRA", per_city=1, max_requests=200)
+    write_config(home_airports="FRA", per_city=1, max_requests=10)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setattr(web, "date", FrozenDate)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
@@ -121,12 +121,6 @@ def test_web_search_logs_phases_and_actual_city_load_requests(
 
     def serve(app, **kwargs):
         client = app.test_client()
-        refused = client.post(
-            "/api/searches", json={**search_fields, "max_requests": 10}
-        )
-        assert refused.status_code == 400, refused.get_json()
-        assert "exceed the limit" in refused.get_json()["error"]
-        assert not attempts
         path, planned_requests = search(client)
         assert planned_requests == 2
         search_logs.append(capsys.readouterr().err)

@@ -159,7 +159,7 @@ def test_search_reports_both_phases_then_returns_confirmed_pairs(tmp_path):
         assert [item.iata for item in request.destinations] == ["LIS"]
         assert request.airlines == frozenset({"TP"})
         assert request.settings.currency == "CHF"
-        assert budget.limit == 10
+        assert budget.limit is None
         assert cache.directory == cache_dir
         assert cache.ttl == timedelta(minutes=30)
         assert cache.enabled is False
@@ -233,7 +233,7 @@ def test_searches_keep_separate_outcomes_and_reject_bad_inputs_before_running():
 
     for invalid in (
         {"start": "not a date", "regions": ["europe"]},
-        {"regions": ["europe"], "max_requests": 9},
+        {"regions": ["unknown-region"]},
     ):
         response = client.post("/api/searches", json=invalid)
         assert response.status_code == 400

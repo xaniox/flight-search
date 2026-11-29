@@ -1,3 +1,4 @@
+import { estimateSearch } from './api.js';
 import { reactive } from './vendor/vue.esm-browser.prod.js';
 
 // The search form of each mode, kept in localStorage under its own key as the
@@ -22,7 +23,7 @@ export const timeFields = [
 export const dayValues = dayOptions.map(([code]) => code);
 const timeNames = timeFields.map(({ name }) => name);
 const pickerFields = ['home', 'destination', 'airline_codes'];
-const textFields = ['start', 'end', 'min_nights', 'max_nights', 'max_requests'];
+const textFields = ['start', 'end', 'min_nights', 'max_nights'];
 const fieldOrder = [
   'home',
   'start',
@@ -34,7 +35,6 @@ const fieldOrder = [
   'min_nights',
   'max_nights',
   ...timeNames,
-  'max_requests',
 ];
 
 function emptyForm() {
@@ -116,7 +116,7 @@ export function saveForm(store) {
   }
 }
 
-// The body of the start request. Regions and countries go along only once
+// The body of search and estimate requests. Regions and countries go along only once
 // the destination differs from, or was changed away from, the configured one.
 export function searchFields(form) {
   const fields = {
@@ -125,9 +125,8 @@ export function searchFields(form) {
     home: [...form.home],
     depart_days: [...form.depart_days],
     return_days: [...form.return_days],
-    min_nights: Number(form.min_nights),
-    max_nights: Number(form.max_nights),
-    max_requests: Number(form.max_requests),
+    min_nights: form.min_nights === '' ? null : Number(form.min_nights),
+    max_nights: form.max_nights === '' ? null : Number(form.max_nights),
     airline_codes: [...form.airline_codes],
     allow_codeshare: form.allow_codeshare,
   };
@@ -158,11 +157,39 @@ export function createStore() {
     mode: 'roundtrip',
     forms: { oneway: null, roundtrip: emptyForm() },
     runs: { oneway: null, roundtrip: null },
+    estimate: null,
     view: defaultView(),
   });
 }
 
 export const store = createStore();
+
+const cancelEstimates = new WeakMap();
+
+export function updateEstimate(store, fields, validationMessage) {
+  cancelEstimates.get(store)?.();
+  cancelEstimates.delete(store);
+  store.estimate = validationMessage ? { error: validationMessage } : null;
+  if (!fields || validationMessage) return;
+
+  const controller = new AbortController();
+  const timer = setTimeout(async () => {
+    let estimate;
+    try {
+      estimate = await estimateSearch(fields, controller.signal);
+    } catch (error) {
+      estimate = { error: error.message };
+    }
+    if (controller.signal.aborted) return;
+    cancelEstimates.delete(store);
+    store.estimate = estimate;
+  }, 300);
+
+  cancelEstimates.set(store, () => {
+    clearTimeout(timer);
+    controller.abort();
+  });
+}
 
 export function currentRun(store) {
   return store.runs[store.mode];

@@ -34,7 +34,8 @@ _LIST_FIELDS = frozenset({"home", "depart_days", "return_days", "airline_codes"}
 _TIME_FIELDS = frozenset(
     {"depart_after", "depart_before", "return_depart_after", "return_arrive_before"}
 )
-_INT_FIELDS = frozenset({"min_nights", "max_nights", "max_requests"})
+_FORM_INT_FIELDS = frozenset({"min_nights", "max_nights"})
+_INT_FIELDS = _FORM_INT_FIELDS | {"max_requests"}
 
 
 class _SearchRun:
@@ -128,7 +129,9 @@ def _json_defaults(
 ) -> dict:
     fields = {
         name: getattr(defaults, name)
-        for name in _TIME_FIELDS | _INT_FIELDS | {"start", "end", "allow_codeshare"}
+        for name in _TIME_FIELDS
+        | _FORM_INT_FIELDS
+        | {"start", "end", "allow_codeshare"}
     }
     for name in _LIST_FIELDS:
         fields[name] = [
@@ -194,7 +197,9 @@ def _parse_fields(
         elif name in _INT_FIELDS:
             if type(value) is not int or value < 0:
                 raise ValueError(f"{name} must be a non-negative integer.")
-            changes[name] = value
+            # Older tabs still send max_requests. The warning uses the server config.
+            if name != "max_requests":
+                changes[name] = value
         elif name == "allow_codeshare":
             if not isinstance(value, bool):
                 raise ValueError(f"{name} must be true or false.")
@@ -306,8 +311,15 @@ def create_app(
             },
         )
 
+    @app.post("/api/estimate")
+    def estimate_search():
+        return search_submission(estimate=True)
+
     @app.post("/api/searches")
     def start_search():
+        return search_submission(estimate=False)
+
+    def search_submission(*, estimate: bool):
         if not same_origin():
             return jsonify(
                 error="Searches must start from the local flight-search page."
@@ -325,10 +337,17 @@ def create_app(
                 query,
                 today=today,
                 airport_loader=airport_loader,
-                enforce_budget=True,
             )
+            if estimate:
+                return jsonify(
+                    requests=plan.estimated_requests,
+                    over_limit=plan.estimated_requests > plan.max_requests,
+                )
             cache, budget = plan.create_resources(
-                cache_dir=cache_dir, cache_ttl=cache_ttl, cache_enabled=cache_enabled
+                cache_dir=cache_dir,
+                cache_ttl=cache_ttl,
+                cache_enabled=cache_enabled,
+                enforce_budget=False,
             )
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
@@ -345,7 +364,7 @@ def create_app(
             search_request = plan.request
             logger.debug(
                 "Plan: %s · %s to %s · %d date pairs, %d destinations · "
-                "%d per batch · estimated requests: %d (budget: %d) · cache: %s",
+                "%d per batch · estimated requests: %d (warning threshold: %d) · cache: %s",
                 ", ".join(search_request.home),
                 plan.start,
                 plan.end,
