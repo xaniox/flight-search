@@ -1,9 +1,18 @@
-import { estimateSearch, loadMore } from './api.js';
+import {
+  cancelSearch,
+  estimateSearch,
+  loadMore,
+  pollSearch,
+  startSearch,
+} from './api.js';
 import { inject, reactive } from './vendor/vue.esm-browser.prod.js';
 
 // The search form of each mode, kept in localStorage under its own key as the
 // entries the form would submit, in the order of its fields.
-export const formKeys = { roundtrip: 'flight-search:weekend-search-input' };
+export const formKeys = {
+  roundtrip: 'flight-search:roundtrip-search-input',
+  oneway: 'flight-search:oneway-search-input',
+};
 // The weekdays as [code, label] and the time fields, in the order of the form.
 export const dayOptions = [
   ['mon', 'Mo'],
@@ -24,6 +33,21 @@ export const dayValues = dayOptions.map(([code]) => code);
 const timeNames = timeFields.map(({ name }) => name);
 const pickerFields = ['home', 'destination', 'airline_codes'];
 const textFields = ['start', 'end', 'min_nights', 'max_nights'];
+const commonFields = [
+  ...pickerFields,
+  'start',
+  'end',
+  'depart_after',
+  'depart_before',
+  'allow_codeshare',
+];
+export const roundtripOnly = new Set([
+  'return_days',
+  'min_nights',
+  'max_nights',
+  'return_depart_after',
+  'return_arrive_before',
+]);
 const fieldOrder = [
   'home',
   'start',
@@ -37,7 +61,7 @@ const fieldOrder = [
   ...timeNames,
 ];
 
-function emptyForm() {
+export function emptyForm() {
   const form = { allow_codeshare: false, destinationChanged: false };
   for (const name of fieldOrder) form[name] = [];
   for (const name of [...textFields, ...timeNames]) form[name] = '';
@@ -68,11 +92,7 @@ function readSaved(mode) {
   }
 }
 
-// Fills the form of the current mode from its saved entries, and every field
-// without a saved entry from `defaults`. A saved picker choice that `choices`
-// no longer offers is dropped; a saved empty selection stays empty.
-export function restoreForm(store, defaults, choices) {
-  const saved = readSaved(store.mode);
+function restoredForm(mode, defaults, choices, saved, source) {
   const form = emptyForm();
   for (const name of pickerFields) {
     const offered = new Set(choices[name]);
@@ -85,22 +105,55 @@ export function restoreForm(store, defaults, choices) {
   for (const name of timeNames)
     form[name] = saved?.get(name) ?? timeValue(defaults[name]);
   for (const name of ['depart_days', 'return_days'])
-    form[name] = days(saved?.getAll(name) ?? defaults[name]);
+    form[name] = days(
+      saved?.getAll(name) ??
+        (name === 'depart_days' && mode === 'oneway'
+          ? dayValues
+          : defaults[name]),
+    );
   form.allow_codeshare = saved
     ? saved.has('allow_codeshare')
     : Boolean(defaults.allow_codeshare);
+  if (!saved && source) {
+    for (const name of commonFields)
+      form[name] = Array.isArray(source[name])
+        ? [...source[name]]
+        : source[name];
+  }
   form.destinationChanged =
     form.destination.length !== defaults.destination.length ||
     form.destination.some((value) => !defaults.destination.includes(value));
-  store.forms[store.mode] = form;
+  if (!saved && source?.destinationChanged) form.destinationChanged = true;
+  return form;
+}
+
+// Restore the current mode from storage and fill missing fields from defaults.
+// Drop saved picker values that the catalogs no longer offer. Without a saved
+// form, `source` supplies shared fields and one-way defaults to all seven days.
+export function restoreForm(store, defaults, choices, source) {
+  const mode = store.mode;
+  const saved = readSaved(mode);
+  if (!saved && !source) {
+    const otherMode = mode === 'oneway' ? 'roundtrip' : 'oneway';
+    source = store.forms[otherMode];
+    if (!source) {
+      const otherSaved = readSaved(otherMode);
+      if (otherSaved)
+        source = restoredForm(otherMode, defaults, choices, otherSaved);
+    }
+  }
+  const form = restoredForm(mode, defaults, choices, saved, source);
+  store.forms[mode] = form;
   return form;
 }
 
 // The entries the form submits, as `new FormData(form)` would list them.
-export function formEntries(form) {
-  const entries = fieldOrder.flatMap((name) =>
-    [form[name]].flat().map((value) => [name, String(value)]),
-  );
+export function formEntries(form, mode = 'roundtrip') {
+  const entries = fieldOrder
+    .filter((name) => mode === 'roundtrip' || !roundtripOnly.has(name))
+    .flatMap((name) =>
+      [form[name]].flat().map((value) => [name, String(value)]),
+    );
   if (form.allow_codeshare) entries.push(['allow_codeshare', 'on']);
   return entries;
 }
@@ -109,7 +162,7 @@ export function saveForm(store) {
   try {
     localStorage.setItem(
       formKeys[store.mode],
-      JSON.stringify(formEntries(store.forms[store.mode])),
+      JSON.stringify(formEntries(store.forms[store.mode], store.mode)),
     );
   } catch {
     // The form remains usable when storage is blocked or full.
@@ -118,18 +171,20 @@ export function saveForm(store) {
 
 // The body of search and estimate requests. Regions and countries go along only once
 // the destination differs from, or was changed away from, the configured one.
-export function searchFields(form) {
+export function searchFields(form, mode = 'roundtrip') {
   const fields = {
     start: form.start,
     end: form.end,
     home: [...form.home],
     depart_days: [...form.depart_days],
-    return_days: [...form.return_days],
-    min_nights: form.min_nights === '' ? null : Number(form.min_nights),
-    max_nights: form.max_nights === '' ? null : Number(form.max_nights),
     airline_codes: [...form.airline_codes],
     allow_codeshare: form.allow_codeshare,
   };
+  if (mode === 'roundtrip') {
+    fields.return_days = [...form.return_days];
+    fields.min_nights = form.min_nights === '' ? null : Number(form.min_nights);
+    fields.max_nights = form.max_nights === '' ? null : Number(form.max_nights);
+  }
   if (form.destinationChanged) {
     fields.regions = form.destination
       .filter((value) => value.startsWith('region:'))
@@ -138,8 +193,16 @@ export function searchFields(form) {
       .filter((value) => value.startsWith('country:'))
       .map((value) => value.slice(8));
   }
-  for (const name of timeNames) fields[name] = form[name] || null;
+  for (const name of timeNames) {
+    if (mode === 'roundtrip' || !roundtripOnly.has(name))
+      fields[name] = form[name] || null;
+  }
   return fields;
+}
+
+export function switchMode(store, mode, defaults, choices) {
+  store.mode = mode;
+  if (!store.forms[mode]) restoreForm(store, defaults, choices);
 }
 
 function defaultView() {
@@ -152,13 +215,21 @@ function defaultView() {
   };
 }
 
+const hiddenStatus = { shown: false, progress: null };
+
 export function createStore() {
   return reactive({
     mode: 'roundtrip',
-    forms: { oneway: null, roundtrip: emptyForm() },
+    forms: { oneway: null, roundtrip: null },
     runs: { oneway: null, roundtrip: null },
     estimate: null,
-    view: defaultView(),
+    active: null,
+    switchingSearch: false,
+    statuses: { oneway: { ...hiddenStatus }, roundtrip: { ...hiddenStatus } },
+    views: { oneway: defaultView(), roundtrip: defaultView() },
+    get view() {
+      return this.views[this.mode];
+    },
   });
 }
 
@@ -196,25 +267,23 @@ export function currentRun(store) {
   return store.runs[store.mode];
 }
 
-export function showRun(store, url, data) {
-  store.runs[store.mode] = { url, data, loading: {}, errors: {} };
-  store.view = defaultView();
-}
-
-export function clearRun(store) {
-  store.runs[store.mode] = null;
+export function showRun(store, url, data, mode = store.mode, submitted = null) {
+  abortLoads(store.runs[mode]);
+  store.runs[mode] = { url, data, submitted, loading: {}, errors: {} };
+  store.views[mode] = defaultView();
 }
 
 export function applyAnswer(store, url, data) {
-  const run = currentRun(store);
+  const run = Object.values(store.runs).find((entry) => entry?.url === url);
   if (!run || run.url !== url || data.revision <= run.data.revision)
     return false;
   run.data = data;
   return true;
 }
 
-export function openFolds(store, cityKey) {
-  for (const folds of Object.values(store.view.folds)) folds[cityKey] = true;
+export function openFolds(store, cityKey, mode = store.mode) {
+  for (const folds of Object.values(store.views[mode].folds))
+    folds[cityKey] = true;
 }
 
 // The click on the sort button of `key`: the active key turns its direction
@@ -227,17 +296,135 @@ export function toggleSort(store, key) {
       : { key, ascending: true };
 }
 
-export async function loadMoreForCity(store, cityKey) {
-  const started = currentRun(store);
-  started.loading[cityKey] = true;
-  delete started.errors[cityKey];
+export function setStatus(
+  store,
+  mode,
+  title,
+  note = '',
+  progress = null,
+  error = false,
+) {
+  store.statuses[mode] = { shown: true, title, note, progress, error };
+}
+
+const activeSearches = new WeakMap();
+
+export async function submitSearch(store, fields, confirmCancellation) {
+  const mode = store.mode;
+  const previous = activeSearches.get(store);
+  if (store.switchingSearch || previous?.mode === mode) return;
+  if (previous) {
+    if (!confirmCancellation()) return;
+    store.switchingSearch = true;
+    try {
+      // A start POST already sent may create a job even if its fetch is aborted.
+      // Get its ID before asking the server to stop that job.
+      const url = await previous.started.catch(() => null);
+      if (url) await cancelSearch(url);
+      previous.controller.abort();
+      if (activeSearches.get(store) === previous)
+        setStatus(store, previous.mode, 'Suche abgebrochen');
+    } catch (error) {
+      setStatus(store, mode, 'Suche fehlgeschlagen', error.message, null, true);
+      return;
+    } finally {
+      store.switchingSearch = false;
+    }
+  }
+
+  abortLoads(store.runs[mode]);
+  const controller = new AbortController();
+  const started = startSearch({ type: mode, ...fields });
+  const job = { mode, controller, started };
+  activeSearches.set(store, job);
+  store.active = { mode };
+  setStatus(store, mode, 'Suche wird vorbereitet', '', {});
   try {
-    const answer = await loadMore(started.url, cityKey);
-    applyAnswer(store, started.url, answer);
-    if (currentRun(store)?.url === started.url) openFolds(store, cityKey);
+    const url = await started;
+    const state = await pollSearch(
+      url,
+      (running) => {
+        if (controller.signal.aborted) return;
+        setStatus(
+          store,
+          mode,
+          running.phase,
+          running.total > 0 ? `${running.done} / ${running.total}` : '',
+          running,
+        );
+      },
+      controller.signal,
+    );
+    if (controller.signal.aborted || activeSearches.get(store) !== job) return;
+    if (state.status === 'cancelled') {
+      setStatus(store, mode, 'Suche abgebrochen');
+      return;
+    }
+    const { result } = state;
+    const warnings = state.warnings.join(' ');
+    showRun(store, url, result, mode, JSON.stringify(fields));
+    if (mode === 'oneway') {
+      setStatus(
+        store,
+        mode,
+        result.count ? 'Suche abgeschlossen' : 'Keine Einwegflüge gefunden',
+        warnings,
+      );
+    } else if (!hasRoundtripResults(result)) {
+      setStatus(
+        store,
+        mode,
+        'Keine bestätigten Paare gefunden',
+        warnings || 'Passe die Suchfilter oder den Zeitraum an.',
+      );
+    } else if (warnings)
+      setStatus(store, mode, 'Suche abgeschlossen', warnings);
+    else store.statuses[mode] = { ...hiddenStatus };
   } catch (error) {
-    started.errors[cityKey] = error.message;
+    if (!controller.signal.aborted)
+      setStatus(store, mode, 'Suche fehlgeschlagen', error.message, null, true);
   } finally {
-    delete started.loading[cityKey];
+    if (activeSearches.get(store) === job) {
+      activeSearches.delete(store);
+      store.active = null;
+    }
+  }
+}
+
+export function hasRoundtripResults(result) {
+  return Boolean(
+    result.pairs.length ||
+    result.outbound_choices.outbound_groups.length ||
+    Object.keys(result.pending || {}).length,
+  );
+}
+
+const loadsByRun = new WeakMap();
+
+function abortLoads(run) {
+  for (const load of loadsByRun.get(run) ?? []) load.abort();
+}
+
+export async function loadMoreForCity(store, cityKey) {
+  const mode = store.mode;
+  const run = store.runs[mode];
+  if (!run || run.loading[cityKey]) return;
+  const controller = new AbortController();
+  if (!loadsByRun.has(run)) loadsByRun.set(run, new Set());
+  const loads = loadsByRun.get(run);
+  loads.add(controller);
+  run.loading[cityKey] = true;
+  delete run.errors[cityKey];
+  try {
+    const answer = await loadMore(run.url, cityKey, controller.signal);
+    if (!controller.signal.aborted) {
+      applyAnswer(store, run.url, answer);
+      if (store.runs[mode] === run) openFolds(store, cityKey, mode);
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) run.errors[cityKey] = error.message;
+  } finally {
+    loads.delete(controller);
+    delete run.loading[cityKey];
   }
 }

@@ -2,7 +2,7 @@
 
 The form of the current mode lives in ``store.forms[store.mode]``; in slice 4a
 only the round trip form exists. ``restoreForm(store, defaults, choices)`` fills
-it from the entries saved under ``flight-search:weekend-search-input`` and the
+it from the entries saved under ``flight-search:roundtrip-search-input`` and the
 rest from the server defaults, ``saveForm(store)`` saves it in the format
 ``[...new FormData(form)]`` had before, and ``searchFields(form)`` builds the
 body of the start request.
@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import Page, expect
 
-KEY = "flight-search:weekend-search-input"
+KEY = "flight-search:roundtrip-search-input"
 
 DEFAULTS = {
     "home": ["FRA", "STR"],

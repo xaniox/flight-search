@@ -14,6 +14,7 @@ from collections.abc import Callable, Collection, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import date
+from threading import Event
 from time import monotonic
 
 from fli.search.exceptions import SearchHTTPError
@@ -28,7 +29,7 @@ from flight_search.combine import (
 )
 from flight_search.config import SearchSettings
 from flight_search.fli_api import RequestBudget
-from flight_search.leg_options import fetch_leg_options
+from flight_search.leg_options import LegTransport, SearchCancelled, fetch_leg_options
 from flight_search.windows import DepartureWindow, ReturnWindow, restrictions_key
 
 logger = logging.getLogger(__name__)
@@ -130,6 +131,8 @@ def run_discovery(
     airlines: frozenset[str] = frozenset(),
     allow_codeshare: bool = False,
     explicit: frozenset[str] = frozenset(),
+    cancel: Event | None = None,
+    transport: LegTransport | None = None,
 ) -> DiscoveryResult:
     """Price all destination airports for every distinct departure/return date.
 
@@ -202,6 +205,8 @@ def run_discovery(
                 settings=settings,
                 cache=cache,
                 budget=budget,
+                transport=transport,
+                cancel=cancel,
                 before_acquire=charge,
                 before_request=send,
             )
@@ -223,6 +228,8 @@ def run_discovery(
                 previous = prices.get(code)
                 if previous is None or option.price < previous:
                     prices[code] = option.price
+        except SearchCancelled:
+            raise
         except Exception as exc:  # noqa: BLE001 - one bad batch must not kill the run
             kind = type(exc).__name__
             message = (

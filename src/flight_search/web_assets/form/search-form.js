@@ -1,22 +1,23 @@
 import {
   computed,
   onBeforeUnmount,
-  reactive,
   ref,
   watch,
 } from '../vendor/vue.esm-browser.prod.js';
-import { json, pollSearch, startSearch } from '../api.js';
+import { json } from '../api.js';
 import {
-  clearRun,
   dayOptions,
   dayValues,
+  emptyForm,
+  roundtripOnly,
   timeFields,
-  restoreForm,
   saveForm,
   searchFields,
-  showRun,
-  useStore,
+  setStatus,
+  submitSearch,
+  switchMode,
   updateEstimate,
+  useStore,
 } from '../store.js';
 import PickerField from './picker-field.js';
 import RequestEstimate from './request-estimate.js';
@@ -102,12 +103,14 @@ export default {
   components: { PickerField, RequestEstimate, TimeField },
   setup() {
     const store = useStore();
-    const form = computed(() => store.forms[store.mode]);
+    // Keep edits before catalog setup outside the forms used for mode switching.
+    const draft = ref(emptyForm());
+    const form = computed(() => store.forms[store.mode] ?? draft.value);
     const groups = ref({});
     const minDate = ref('');
     const ready = ref(false);
     const fields = computed(() =>
-      ready.value ? searchFields(form.value) : null,
+      ready.value ? searchFields(form.value, store.mode) : null,
     );
     const formElement = ref(null);
     const edits = ref(0);
@@ -118,41 +121,29 @@ export default {
         const invalid = Array.from(formElement.value.elements).find(
           (control) => control.willValidate && !control.validity.valid,
         );
-        updateEstimate(store, fields, invalid?.validationMessage);
+        updateEstimate(
+          store,
+          { type: store.mode, ...fields },
+          invalid?.validationMessage,
+        );
       },
       { flush: 'post' },
     );
     onBeforeUnmount(() => updateEstimate(store));
 
-    const busy = ref(false);
-    const status = reactive({
-      shown: false,
-      title: '',
-      note: '',
-      progress: null,
-      error: false,
-    });
-
-    function setStatus(title, note = '', completed = null, error = false) {
-      Object.assign(status, {
-        shown: true,
-        title,
-        note,
-        progress: completed,
-        error,
-      });
-    }
+    const busy = computed(
+      () => store.switchingSearch || store.active?.mode === store.mode,
+    );
+    const status = computed(() => store.statuses[store.mode]);
+    const roundtrip = computed(() => store.mode === 'roundtrip');
+    let catalogForm;
 
     async function initialize() {
       const data = await json('/api/catalogs');
-      const {
-        groups: pickerGroups,
-        choices,
-        formDefaults,
-      } = fromCatalogs(data);
-      restoreForm(store, formDefaults, choices);
+      catalogForm = fromCatalogs(data);
+      selectMode(store.mode);
       minDate.value = data.defaults.start;
-      groups.value = pickerGroups;
+      groups.value = catalogForm.groups;
       ready.value = true;
     }
 
@@ -171,45 +162,14 @@ export default {
       );
     }
 
-    async function submit() {
-      busy.value = true;
-      clearRun(store);
-      setStatus('Suche wird vorbereitet', '', {});
-      try {
-        const url = await startSearch(fields.value);
-        const state = await pollSearch(url, (running) =>
-          setStatus(
-            running.phase,
-            running.total > 0 ? `${running.done} / ${running.total}` : '',
-            running,
-          ),
-        );
-        const pairs = state.result.pairs;
-        const warnings = state.warnings.join(' ');
-        const pendingCities = Object.keys(state.result.pending || {}).length;
-        if (
-          !pairs.length &&
-          !state.result.outbound_choices.outbound_groups.length &&
-          !pendingCities
-        ) {
-          setStatus(
-            'Keine bestätigten Paare gefunden',
-            warnings || 'Passe die Suchfilter oder den Zeitraum an.',
-          );
-          return;
-        }
-        if (warnings) setStatus('Suche abgeschlossen', warnings);
-        else status.shown = false;
-        showRun(store, url, state.result);
-      } catch (error) {
-        setStatus('Suche fehlgeschlagen', error.message, null, true);
-      } finally {
-        busy.value = false;
-      }
+    function selectMode(mode) {
+      switchMode(store, mode, catalogForm.formDefaults, catalogForm.choices);
     }
 
     initialize().catch((error) =>
       setStatus(
+        store,
+        store.mode,
         'Kataloge konnten nicht geladen werden',
         error.message,
         null,
@@ -225,19 +185,54 @@ export default {
       ready,
       busy,
       status,
-      weekdays,
+      roundtrip,
+      weekdays: computed(() =>
+        weekdays.filter(
+          ({ name }) => roundtrip.value || !roundtripOnly.has(name),
+        ),
+      ),
       days: dayOptions,
-      timeFields,
+      timeFields: computed(() =>
+        timeFields.filter(
+          ({ name }) => roundtrip.value || !roundtripOnly.has(name),
+        ),
+      ),
       onEdit,
       setDay,
-      submit,
+      selectMode,
+      submit: () =>
+        submitSearch(store, fields.value, () =>
+          window.confirm('Laufende Suche abbrechen?'),
+        ),
     };
   },
   template: /* HTML */ `
+    <div class="tabs mode-tabs" role="group" aria-label="Suchmodus">
+      <button
+        class="tab"
+        type="button"
+        :aria-pressed="String(!roundtrip)"
+        :disabled="!ready"
+        @click="selectMode('oneway')"
+      >
+        Einweg
+      </button>
+      <button
+        class="tab"
+        type="button"
+        :aria-pressed="String(roundtrip)"
+        :disabled="!ready"
+        @click="selectMode('roundtrip')"
+      >
+        Hin &amp; zurück
+      </button>
+    </div>
     <form
+      v-if="form"
       id="search"
+      :key="roundtrip"
       ref="formElement"
-      aria-label="Wochenendsuche"
+      aria-label="Flugsuche"
       @input="onEdit"
       @change="onEdit"
       @submit.prevent="submit"
@@ -318,7 +313,7 @@ export default {
                 </label>
               </div>
             </fieldset>
-            <label
+            <label v-if="roundtrip"
               >Mind. Nächte<input
                 :value="form.min_nights"
                 @input="form.min_nights = $event.target.value"
@@ -327,7 +322,7 @@ export default {
                 min="0"
                 required
             /></label>
-            <label
+            <label v-if="roundtrip"
               >Max. Nächte<input
                 :value="form.max_nights"
                 @input="form.max_nights = $event.target.value"

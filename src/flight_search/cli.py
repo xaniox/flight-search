@@ -732,7 +732,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
     )
 
     web = subparsers.add_parser(
-        "web", help="Serve round-trip search in a local browser."
+        "web", help="Serve the round-trip and one-way search in a local browser."
     )
     web.add_argument(
         "--port", type=int, default=8765, help="Local port (default: %(default)s)."

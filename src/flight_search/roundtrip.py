@@ -96,6 +96,10 @@ class RoundtripPlan:
     depart_dates: tuple[date, ...]
     return_dates: tuple[date, ...]
 
+    @property
+    def origins(self) -> tuple[str, ...]:
+        return self.request.home
+
 
 def resolve_roundtrip_destinations(
     home: tuple[str, ...],

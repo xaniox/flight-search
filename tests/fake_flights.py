@@ -187,3 +187,8 @@ def failing_batch_detail_results(
 def empty_detail_results(*args, **kwargs):
     """Google answers every request without a single row."""
     return []
+
+
+def fake_leg_transport(home, codes, day, direction, restrictions, settings):
+    origins, destinations = (home, codes) if direction == "out" else (codes, home)
+    return fake_detail_results(origins, destinations, day, restrictions, settings)

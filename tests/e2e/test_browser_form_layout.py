@@ -101,7 +101,7 @@ def test_dismissing_picker_releases_pointer_and_keeps_selection(
     if dismiss == "selected chip":
         chip.click(timeout=2000)
     elif dismiss == "outside":
-        page.get_by_role("heading", name="Wochenendsuche").click(timeout=2000)
+        page.get_by_role("heading", name="Flugsuche", exact=True).click(timeout=2000)
     elif dismiss == "another picker":
         page.locator("#airline-picker summary").click(timeout=2000)
         expect(page.get_by_role("searchbox", name="Airlines suchen")).to_be_visible()

@@ -1,4 +1,4 @@
-"""Local browser adapter for the round-trip search."""
+"""Local browser adapter for the round-trip and one-way searches."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from time import monotonic
 from uuid import uuid4
 
@@ -19,7 +19,15 @@ from flight_search.airports import AirportDataError, load_airports
 from flight_search.cache import Cache
 from flight_search.destinations import BrowserDestinationChoice, DestinationChoice
 from flight_search.fli_api import RequestBudget
-from flight_search.roundtrip import RoundtripQuery, prepare_roundtrip
+from flight_search.leg_options import SearchCancelled
+from flight_search.oneway import (
+    OnewayPlan,
+    OnewayQuery,
+    OnewayResult,
+    prepare_oneway,
+    run_oneway,
+)
+from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import SearchResult, confirm_more, run_search
 from flight_search.settings_file import BUILT_IN_REGIONS
 from flight_search.web_results import (
@@ -37,19 +45,48 @@ _TIME_FIELDS = frozenset(
 )
 _FORM_INT_FIELDS = frozenset({"min_nights", "max_nights"})
 _INT_FIELDS = _FORM_INT_FIELDS | {"max_requests"}
+_ROUNDTRIP_FIELDS = _INT_FIELDS | {
+    "return_days",
+    "return_depart_after",
+    "return_arrive_before",
+}
 
 
 class _SearchRun:
     """Thread-safe progress and terminal outcome for one search."""
 
-    def __init__(self, cache: Cache | None = None) -> None:
+    def __init__(
+        self,
+        cache: Cache,
+        search_type: str,
+        query: dict,
+        per_city: int,
+    ) -> None:
         self._lock = Lock()
         self.loading = Lock()
+        self.cancel = Event()
         self.cache = cache
-        self.result: SearchResult | None = None
+        self.type = search_type
+        self.query = query
+        self.per_city = per_city
+        self.result: SearchResult | OnewayResult | None = None
         self._outbound: OutboundProjection | None = None
         self._revision = 0
-        self._state = {"status": "running", "phase": "Preparing", "done": 0, "total": 0}
+        self._state = {
+            "status": "running",
+            "type": self.type,
+            "phase": "Preparing",
+            "done": 0,
+            "total": 0,
+        }
+
+    def request_cancel(self) -> str:
+        with self._lock:
+            status = self._state["status"]
+            if status == "running":
+                self.cancel.set()
+                return "cancelling"
+            return status
 
     def start(self, description: str, total: int) -> Callable[[int], None]:
         with self._lock:
@@ -73,13 +110,17 @@ class _SearchRun:
         self,
         *,
         outbound: OutboundProjection | None = None,
-        result_source: SearchResult | None = None,
+        result_source: SearchResult | OnewayResult | None = None,
         **state,
     ) -> None:
         with self._lock:
+            if self.cancel.is_set() or state["status"] == "cancelled":
+                logger.debug("Search cancelled (%s)", self.type)
+                self._state = {"status": "cancelled", "type": self.type}
+                return
             if "result" in state:
-                state["result"]["revision"] = self._next_revision()
-            self._state = state
+                self._stamp_result(state["result"])
+            self._state = {**state, "type": self.type}
             self._outbound = outbound
             self.result = result_source
 
@@ -87,14 +128,14 @@ class _SearchRun:
         self, result: SearchResult, payload: dict, outbound: OutboundProjection
     ) -> None:
         with self._lock:
-            payload["revision"] = self._next_revision()
+            self._stamp_result(payload)
             self._state = {**self._state, "result": payload}
             self._outbound = outbound
             self.result = result
 
-    def _next_revision(self) -> int:
+    def _stamp_result(self, payload: dict) -> None:
         self._revision += 1
-        return self._revision
+        payload.update(revision=self._revision, type=self.type, query=self.query)
 
     def booking_url(self, outbound_id: str, return_id: str) -> str | None:
         with self._lock:
@@ -178,9 +219,13 @@ def _parse_fields(
     defaults: RoundtripQuery,
     configured_regions: Mapping[str, frozenset[str]],
     default_fields: dict,
+    *,
+    search_type: str,
 ) -> RoundtripQuery:
     changes = {}
     for name, value in fields.items():
+        if search_type == "oneway" and name in _ROUNDTRIP_FIELDS:
+            raise ValueError(f"Unknown search field: {name}.")
         if name in _LIST_FIELDS or name in {"regions", "countries"}:
             if not isinstance(value, list) or not all(
                 isinstance(item, str) and item.strip() for item in value
@@ -231,6 +276,40 @@ def _parse_fields(
             exclude_countries=source.exclude_countries,
         )
     return replace(defaults, **changes)
+
+
+def _oneway_query(
+    query: RoundtripQuery, configured_regions: Mapping[str, frozenset[str]]
+) -> OnewayQuery:
+    source = query.destination
+    if isinstance(source, BrowserDestinationChoice):
+        regions = source.regions
+        countries = source.countries
+        preset = source.configured_default
+    else:
+        regions, countries, preset = (), frozenset(), source
+    return OnewayQuery(
+        origins=query.home,
+        start=query.start,
+        end=query.end,
+        depart_days=query.depart_days,
+        regions=regions,
+        countries=countries,
+        configured_regions=configured_regions,
+        center=query.center,
+        max_distance_km=source.max_distance_km,
+        configured_destination=preset,
+        exclude_countries=source.exclude_countries,
+        exclude_codes=source.exclude_codes,
+        include_small=source.include_small,
+        depart_after=query.depart_after,
+        depart_before=query.depart_before,
+        airline_codes=query.airline_codes,
+        allow_codeshare=query.allow_codeshare,
+        settings=query.settings,
+        batch_size=query.batch_size,
+        concurrency=query.concurrency,
+    )
 
 
 def create_app(
@@ -329,20 +408,36 @@ def create_app(
         fields = request.get_json(silent=True)
         if not isinstance(fields, dict):
             return jsonify(error="Send a JSON object with search fields."), 400
+        search_type = fields.pop("type", "roundtrip")
+        if search_type not in ("oneway", "roundtrip"):
+            return jsonify(error="Unknown search type."), 400
         try:
             today = date.today()
+            query_defaults = current_defaults(today)
+            if search_type == "oneway":
+                query_defaults = replace(query_defaults, depart_days=())
             query = _parse_fields(
-                fields, current_defaults(today), configured_regions, default_fields
+                fields,
+                query_defaults,
+                configured_regions,
+                default_fields,
+                search_type=search_type,
             )
-            plan = prepare_roundtrip(
-                query,
-                today=today,
-                airport_loader=airport_loader,
+            plan = (
+                prepare_oneway(
+                    _oneway_query(query, configured_regions),
+                    today=today,
+                    airport_loader=airport_loader,
+                )
+                if search_type == "oneway"
+                else prepare_roundtrip(
+                    query, today=today, airport_loader=airport_loader
+                )
             )
             if estimate:
                 return jsonify(
                     requests=plan.estimated_requests,
-                    over_limit=plan.estimated_requests > plan.max_requests,
+                    over_limit=plan.estimated_requests > query.max_requests,
                 )
             cache, budget = search_setup.create_search_resources(
                 cache_dir=cache_dir,
@@ -356,11 +451,79 @@ def create_app(
             return jsonify(error=str(exc)), 500
 
         search_id = uuid4().hex
-        run = _SearchRun(cache)
+        run = _SearchRun(
+            cache,
+            search_type,
+            {
+                "start": plan.start.isoformat(),
+                "end": plan.end.isoformat(),
+                "origins": list(plan.origins),
+            },
+            max(1, query.per_city),
+        )
         with runs_lock:
             runs[search_id] = run
 
         def execute() -> None:
+            try:
+                if isinstance(plan, OnewayPlan):
+                    execute_oneway(plan)
+                else:
+                    execute_roundtrip(plan)
+            except SearchCancelled:
+                run.finish(status="cancelled")
+            except Exception as exc:
+                logger.exception("Browser search failed")
+                run.finish(status="error", error=str(exc) or type(exc).__name__)
+
+        def execute_oneway(plan: OnewayPlan) -> None:
+            started = monotonic()
+            logger.debug(
+                "One-way plan: %s · %s to %s · %d departure days, %d destinations · "
+                "%d batches + %d single airports · estimated requests: %d "
+                "(warning threshold: %d) · cache: %s",
+                ", ".join(plan.origins),
+                plan.start,
+                plan.end,
+                len(plan.days),
+                len(plan.destinations),
+                len(plan.batches),
+                len(plan.explicit),
+                plan.estimated_requests,
+                query.max_requests,
+                "enabled" if cache.active else "disabled",
+            )
+            result = run_oneway(
+                plan, cache=cache, budget=budget, progress=run, cancel=run.cancel
+            )
+            warnings = plan.warnings
+            if result.failures:
+                warnings += (
+                    f"{len(result.failures)} one-way requests failed. Results may be incomplete.",
+                )
+            logger.debug(
+                "One-way finished in %.0f ms · cities: %d · requests: %d · "
+                "cache: %d hits, %d misses, %d writes · failures: %d",
+                (monotonic() - started) * 1000,
+                len(result.cities),
+                budget.used,
+                cache.stats.hits,
+                cache.stats.misses,
+                cache.stats.writes,
+                len(result.failures),
+            )
+            run.finish(
+                status="done",
+                result={
+                    "count": sum(len(city.flights) for city in result.cities),
+                    "per_city": run.per_city,
+                    "currency": plan.settings.currency,
+                },
+                result_source=result,
+                warnings=warnings,
+            )
+
+        def execute_roundtrip(plan: RoundtripPlan) -> None:
             started = monotonic()
             search_request = plan.request
             logger.debug(
@@ -376,40 +539,40 @@ def create_app(
                 plan.max_requests,
                 "enabled" if cache.active else "disabled",
             )
-            try:
-                result = search_runner(
-                    search_request, cache=cache, budget=budget, progress=run
+            result = search_runner(
+                search_request,
+                cache=cache,
+                budget=budget,
+                progress=run,
+                cancel=run.cancel,
+            )
+            results, outbound = _result_payload(
+                result, search_request.settings, search_request.per_city
+            )
+            warnings = plan.warnings
+            failures = run.snapshot().get("discovery_failures", 0)
+            if failures:
+                warnings += (
+                    f"{failures} discovery requests failed. Results may be incomplete.",
                 )
-                results, outbound = _result_payload(
-                    result, search_request.settings, search_request.per_city
-                )
-                warnings = plan.warnings
-                failures = run.snapshot().get("discovery_failures", 0)
-                if failures:
-                    warnings += (
-                        f"{failures} discovery requests failed. Results may be incomplete.",
-                    )
-                logger.debug(
-                    "Finished in %.0f ms · confirmed pairs: %d · requests: %d · "
-                    "cache: %d hits, %d misses, %d writes · discovery failures: %d",
-                    (monotonic() - started) * 1000,
-                    len(results["pairs"]),
-                    budget.used,
-                    cache.stats.hits,
-                    cache.stats.misses,
-                    cache.stats.writes,
-                    failures,
-                )
-                run.finish(
-                    status="done",
-                    result=results,
-                    outbound=outbound,
-                    result_source=result if isinstance(result, SearchResult) else None,
-                    warnings=warnings,
-                )
-            except Exception as exc:
-                logger.exception("Browser search failed")
-                run.finish(status="error", error=str(exc) or type(exc).__name__)
+            logger.debug(
+                "Finished in %.0f ms · confirmed pairs: %d · requests: %d · "
+                "cache: %d hits, %d misses, %d writes · discovery failures: %d",
+                (monotonic() - started) * 1000,
+                len(results["pairs"]),
+                budget.used,
+                cache.stats.hits,
+                cache.stats.misses,
+                cache.stats.writes,
+                failures,
+            )
+            run.finish(
+                status="done",
+                result=results,
+                outbound=outbound,
+                result_source=result if isinstance(result, SearchResult) else None,
+                warnings=warnings,
+            )
 
         Thread(target=execute, name=f"search-{search_id[:8]}", daemon=True).start()
         return jsonify(id=search_id), 202
@@ -421,6 +584,19 @@ def create_app(
         if run is None:
             return jsonify(error="Search not found."), 404
         return jsonify(run.snapshot())
+
+    @app.post("/api/searches/<search_id>/cancel")
+    def cancel_search(search_id: str):
+        if not same_origin():
+            return jsonify(
+                error="Cancel requests must come from the local flight-search page."
+            ), 403
+        with runs_lock:
+            run = runs.get(search_id)
+        if run is None:
+            return jsonify(error="Search not found."), 404
+        status = run.request_cancel()
+        return jsonify(status=status), 202 if status == "cancelling" else 200
 
     @app.post("/api/searches/<search_id>/cities/<path:city_key>/more")
     def load_more(search_id: str, city_key: str):
@@ -436,7 +612,15 @@ def create_app(
         status = state["status"]
         if status == "running":
             return jsonify(error="The search has not finished yet."), 409
-        if status != "done" or run.result is None:
+        if status == "cancelled":
+            return jsonify(
+                error="The search was cancelled, so there is nothing to load."
+            ), 409
+        if status == "done" and run.type == "oneway":
+            return jsonify(
+                error="One-way results do not support loading more flights."
+            ), 409
+        if status != "done" or not isinstance(run.result, SearchResult):
             return jsonify(error="The search failed, so there is nothing to load."), 409
         with run.loading:
             current = run.result

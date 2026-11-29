@@ -229,7 +229,7 @@ def test_more_endpoint_answers_404_for_an_unknown_search(finished):
 def test_more_endpoint_answers_409_while_the_search_runs(monkeypatch):
     release = Event()
 
-    def runner(request, *, cache, budget, progress):
+    def runner(request, *, cache, budget, progress, cancel=None):
         assert release.wait(5)
         raise RuntimeError("stop")
 
@@ -266,7 +266,11 @@ def test_more_endpoint_confirms_the_next_candidates_of_one_city(finished):
         "pending",
         "currency",
         "revision",
+        "type",
+        "query",
     }
+    assert after["type"] == before["type"] == "roundtrip"
+    assert after["query"] == before["query"]
     assert after["per_city"] == 1
     lisbon_after = [p for p in after["pairs"] if p["city_key"] == LISBON]
     assert len(lisbon_after) > len(lisbon_before)
@@ -466,7 +470,7 @@ def test_more_endpoint_works_for_a_city_key_with_a_slash(monkeypatch):
 
 
 def failed_search(monkeypatch):
-    def runner(request, *, cache, budget, progress):
+    def runner(request, *, cache, budget, progress, cancel=None):
         raise RuntimeError("boom")
 
     client = real_app(search_runner=runner).test_client()

@@ -128,7 +128,7 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
 
 @pytest.fixture
 def restartable_server():
-    def no_search(*args, **kwargs):
+    def no_search(*args, cancel=None, **kwargs):
         raise AssertionError("The form must not start a search")
 
     def replace_app(**changes):

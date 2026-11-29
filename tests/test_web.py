@@ -154,7 +154,7 @@ def test_search_reports_both_phases_then_returns_confirmed_pairs(tmp_path):
     confirmation_ready, continue_confirmation = Event(), Event()
     cache_dir = tmp_path / "cache"
 
-    def runner(request, *, cache, budget, progress):
+    def runner(request, *, cache, budget, progress, cancel=None):
         assert request.home == ("FRA",)
         assert [item.iata for item in request.destinations] == ["LIS"]
         assert request.airlines == frozenset({"TP"})

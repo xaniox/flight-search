@@ -4,6 +4,7 @@ const phases = {
   'Confirming options': 'Flugoptionen werden bestätigt',
   'Confirming candidates': 'Flugoptionen werden bestätigt',
   Preparing: 'Suche wird vorbereitet',
+  'One-way search': 'Flüge werden gesucht',
 };
 
 export async function json(
@@ -57,21 +58,30 @@ export async function startSearch(fields) {
 
 // Polls the search until it stops running and reports each running state
 // with its phase in German.
-export async function pollSearch(url, onProgress) {
-  let state = await json(url);
+export async function pollSearch(url, onProgress, signal) {
+  let state = await json(url, { signal });
   while (state.status === 'running') {
     onProgress({ ...state, phase: phases[state.phase] || state.phase });
     await new Promise((resolve) => setTimeout(resolve, 350));
-    state = await json(url);
+    signal?.throwIfAborted();
+    state = await json(url, { signal });
   }
   if (state.status === 'error') throw new Error(state.error);
   return state;
 }
 
-export function loadMore(url, cityKey) {
+export function cancelSearch(url) {
+  return json(
+    `${url}/cancel`,
+    { method: 'POST' },
+    'Die laufende Suche konnte nicht abgebrochen werden.',
+  );
+}
+
+export function loadMore(url, cityKey, signal) {
   return json(
     `${url}/cities/${encodeURIComponent(cityKey)}/more`,
-    { method: 'POST' },
+    { method: 'POST', signal },
     'Weitere Paare konnten nicht geladen werden.',
   );
 }

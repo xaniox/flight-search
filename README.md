@@ -73,12 +73,17 @@ redirection.
 uv run flight-search web
 ```
 
-Open `http://127.0.0.1:8765` to choose departure airports, destinations and
-dates, follow search progress and open the confirmed pairs in Google Flights.
-Use `--port` to pick another local port. The browser uses the existing search
-defaults, configuration and disk cache. It remembers your last form input,
-including unsent edits, across reloads and server restarts at the same address
-and port. Results are grouped by city. Each city shows
+Open `http://127.0.0.1:8765` and choose **Einweg** (one-way) or
+**Hin & zurück** (round-trip). Use `--port` to pick another local port.
+The browser uses the existing search defaults, configuration and disk cache.
+Each mode keeps its own form, including unsent edits, across reloads and
+server restarts at the same address and port. Starting a search in the other
+mode while one is running prompts you to cancel the running search. In-flight
+requests can finish, but the cancelled search publishes no results.
+After you edit a form with results, **Formular geändert – neu suchen** tells
+you to run the search again for the new inputs.
+
+Round-trip results are grouped by city. Each city shows
 `per_city` pairs (default 3, also settable in the configuration file) and
 folds away the rest; `--top` applies only to the command line. A city with
 more phase-1 candidates offers "weitere laden": each click confirms the next
