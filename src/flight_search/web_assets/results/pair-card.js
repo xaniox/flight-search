@@ -1,15 +1,10 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
+import FlightCard from './flight-card.js';
 import { dateLabel, money, segmentCount } from './format.js';
-import {
-  BookingLinks,
-  TripDirection,
-  TripMetrics,
-  TripSegments,
-} from './trip-parts.js';
 
 export default {
   name: 'PairCard',
-  components: { BookingLinks, TripDirection, TripMetrics, TripSegments },
+  components: { FlightCard },
   props: { row: Object },
   setup(props) {
     const card = computed(() => {
@@ -28,25 +23,19 @@ export default {
     return { card };
   },
   template: /* HTML */ `
-    <details class="trip">
-      <summary>
-        <div class="trip-heading">
-          <strong>{{ card.dates }}</strong>
-          <small>{{ card.facts }}</small>
-          <strong class="price">{{ card.total }}</strong>
-          <span class="chevron" aria-hidden="true">⌄</span>
-        </div>
-        <trip-direction label="Hinflug" :option="row.pair.outbound" />
-        <trip-direction label="Rückflug" :option="row.pair.return" />
-        <trip-metrics :stay="row.pair.stay_minutes" :travel="row.keys.travel" />
-      </summary>
-      <div class="detail-body">
-        <div class="details-grid">
-          <trip-segments label="Hinflug" :option="row.pair.outbound" />
-          <trip-segments label="Rückflug" :option="row.pair.return" />
-        </div>
-        <booking-links :links="card.links" />
-      </div>
-    </details>
+    <flight-card
+      :outbound="row.pair.outbound"
+      :inbound="row.pair.return"
+      outbound-line
+      :stay="row.pair.stay_minutes"
+      :travel="row.keys.travel"
+      :links="card.links"
+    >
+      <template #heading>
+        <strong>{{ card.dates }}</strong>
+        <small>{{ card.facts }}</small>
+        <strong class="price">{{ card.total }}</strong>
+      </template>
+    </flight-card>
   `,
 };
