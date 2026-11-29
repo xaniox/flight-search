@@ -284,3 +284,46 @@ def test_return_entry_prices_round_to_cents(page: Page, app_url: str):
     assert entries[0]["id"] == "ret-1"
     assert entries[0]["price"] == 20.3
     assert entries[0]["keys"]["price"] == 20.3
+
+
+def test_oneway_rows_keep_city_details_and_backend_rank_for_tied_prices(
+    page: Page, app_url: str
+):
+    keys = {"price": 100, "travel": 120, "stops": 0}
+    day = "2027-03-05"
+    options = {"rome": {"destination": "FCO"}, "lisbon": {"destination": "LIS"}}
+    data = {
+        "options": options,
+        "cities": [
+            {
+                "key": "FCO",
+                "name": "Rome",
+                "country": "IT",
+                "rows": [{"id": "rome", "date": day, "keys": keys, "rank": 1}],
+            },
+            {
+                "key": "LIS",
+                "name": "Lisbon",
+                "country": "PT",
+                "rows": [{"id": "lisbon", "date": day, "keys": keys, "rank": 0}],
+            },
+        ],
+    }
+    rows = evaluate(
+        page,
+        app_url,
+        """return vm.onewayRows(arg).sort(vm.resultOrder({key: 'price', ascending: true}));""",
+        data,
+    )
+    assert [row["id"] for row in rows] == ["lisbon", "rome"]
+    assert rows[0] == {
+        "id": "lisbon",
+        "date": day,
+        "keys": keys,
+        "rank": 0,
+        "option": options["lisbon"],
+        "city": "Lisbon",
+        "country": "PT",
+        "cityKey": "LIS",
+        "price": 100,
+    }

@@ -1,7 +1,6 @@
 import { BookingLinks, TripMetrics, TripSegments } from './trip-parts.js';
 
-// One round trip as a card. The slot `heading` fills its heading; the
-// segments of both directions, the metrics and the booking links follow.
+// One flight or round trip, with a heading supplied by the caller.
 export default {
   name: 'FlightCard',
   components: { BookingLinks, TripMetrics, TripSegments },
@@ -16,12 +15,12 @@ export default {
   template: /* HTML */ `
     <article class="trip">
       <div class="trip-heading"><slot name="heading" /></div>
-      <div class="trip-segments">
+      <div class="trip-segments" :class="{ 'two-directions': inbound }">
         <trip-segments label="Hinflug" :option="outbound" />
-        <trip-segments label="Rückflug" :option="inbound" />
+        <trip-segments v-if="inbound" label="Rückflug" :option="inbound" />
       </div>
       <div class="trip-footer">
-        <trip-metrics :stay="stay" :travel="travel" />
+        <trip-metrics v-if="inbound" :stay="stay" :travel="travel" />
         <booking-links :links="links" />
       </div>
     </article>

@@ -32,6 +32,7 @@ from flight_search.search import SearchResult, confirm_more, run_search
 from flight_search.settings_file import BUILT_IN_REGIONS
 from flight_search.web_results import (
     OutboundProjection,
+    oneway_results,
     pair_results,
     pending_by_city,
     project_outbound_choices,
@@ -515,7 +516,7 @@ def create_app(
             run.finish(
                 status="done",
                 result={
-                    "count": sum(len(city.flights) for city in result.cities),
+                    **oneway_results(result, plan.settings),
                     "per_city": run.per_city,
                     "currency": plan.settings.currency,
                 },

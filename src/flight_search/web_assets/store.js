@@ -5,6 +5,7 @@ import {
   pollSearch,
   startSearch,
 } from './api.js';
+import { hasResults } from './view-model.js';
 import { inject, reactive } from './vendor/vue.esm-browser.prod.js';
 
 // The search form of each mode, kept in localStorage under its own key as the
@@ -212,6 +213,7 @@ function defaultView() {
     selectedOutbound: null,
     // Open `n weitere` folds per panel, by city key.
     folds: { pairs: {}, outbound: {} },
+    revealed: {},
   };
 }
 
@@ -363,20 +365,17 @@ export async function submitSearch(store, fields, confirmCancellation) {
     const { result } = state;
     const warnings = state.warnings.join(' ');
     showRun(store, url, result, mode, JSON.stringify(fields));
-    if (mode === 'oneway') {
-      setStatus(
-        store,
-        mode,
-        result.count ? 'Suche abgeschlossen' : 'Keine Einwegflüge gefunden',
-        warnings,
-      );
-    } else if (!hasRoundtripResults(result)) {
-      setStatus(
-        store,
-        mode,
-        'Keine bestätigten Paare gefunden',
-        warnings || 'Passe die Suchfilter oder den Zeitraum an.',
-      );
+    if (!hasResults(mode, result)) {
+      if (mode === 'oneway') {
+        setStatus(store, mode, 'Keine Einwegflüge gefunden', warnings);
+      } else {
+        setStatus(
+          store,
+          mode,
+          'Keine bestätigten Paare gefunden',
+          warnings || 'Passe die Suchfilter oder den Zeitraum an.',
+        );
+      }
     } else if (warnings)
       setStatus(store, mode, 'Suche abgeschlossen', warnings);
     else store.statuses[mode] = { ...hiddenStatus };
@@ -389,14 +388,6 @@ export async function submitSearch(store, fields, confirmCancellation) {
       store.active = null;
     }
   }
-}
-
-export function hasRoundtripResults(result) {
-  return Boolean(
-    result.pairs.length ||
-    result.outbound_choices.outbound_groups.length ||
-    Object.keys(result.pending || {}).length,
-  );
 }
 
 const loadsByRun = new WeakMap();

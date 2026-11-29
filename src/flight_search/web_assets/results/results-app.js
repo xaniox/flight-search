@@ -1,20 +1,18 @@
 import { computed, nextTick } from '../vendor/vue.esm-browser.prod.js';
-import {
-  currentRun,
-  hasRoundtripResults,
-  searchFields,
-  useStore,
-} from '../store.js';
+import { currentRun, searchFields, useStore } from '../store.js';
 import {
   citiesOf,
   cityGroups,
   currencyOf,
+  hasResults,
+  onewayRows,
   outboundRows,
   pairRows,
   pendingGroups,
 } from '../view-model.js';
 import CityGroup from './city-group.js';
 import { countLabel } from './format.js';
+import OnewayCard from './oneway-card.js';
 import OutboundFirst from './outbound-first.js';
 import PairCard from './pair-card.js';
 import SortBar from './sort-bar.js';
@@ -31,15 +29,15 @@ const tabs = [
 
 export default {
   name: 'ResultsApp',
-  components: { CityGroup, OutboundFirst, PairCard, SortBar },
+  components: { CityGroup, OnewayCard, OutboundFirst, PairCard, SortBar },
   setup() {
     const store = useStore();
+    const oneway = computed(() => store.mode === 'oneway');
     const run = computed(() => {
       const run = currentRun(store);
-      return store.mode === 'roundtrip' &&
-        store.active?.mode !== store.mode &&
+      return store.active?.mode !== store.mode &&
         run &&
-        hasRoundtripResults(run.data)
+        hasResults(store.mode, run.data)
         ? run
         : null;
     });
@@ -51,6 +49,10 @@ export default {
     );
     const data = computed(() => run.value.data);
     const currency = computed(() => currencyOf(data.value));
+    const flights = computed(() => onewayRows(data.value));
+    const flightGroups = computed(() =>
+      cityGroups(flights.value, store.view.sort),
+    );
     const pairs = computed(() => pairRows(data.value.pairs));
     const outbounds = computed(() => outboundRows(data.value.outbound_choices));
     const pairGroups = computed(() => cityGroups(pairs.value, store.view.sort));
@@ -63,8 +65,9 @@ export default {
     const outboundPending = pending(outboundGroups);
 
     const context = computed(() => {
-      const [rows, single, plural] =
-        store.view.tab === 'pairs'
+      const [rows, single, plural] = oneway.value
+        ? [flights.value, 'Einwegflug', 'Einwegflüge']
+        : store.view.tab === 'pairs'
           ? [pairs.value, 'Flugpaar', 'Flugpaare']
           : [outbounds.value, 'Hinflug', 'Hinflüge'];
       return `${countLabel(rows.length, single, plural)} in ${countLabel(citiesOf(rows), 'Stadt', 'Städten')}`;
@@ -89,6 +92,8 @@ export default {
     return {
       store,
       run,
+      oneway,
+      flightGroups,
       currency,
       outbounds,
       pairGroups,
@@ -115,7 +120,12 @@ export default {
           </div>
           <div class="results-controls">
             <sort-bar />
-            <div class="tabs" role="tablist" aria-label="Ergebnisansicht">
+            <div
+              v-if="!oneway"
+              class="tabs"
+              role="tablist"
+              aria-label="Ergebnisansicht"
+            >
               <button
                 v-for="tab in tabs"
                 :key="tab.key"
@@ -135,51 +145,66 @@ export default {
             </div>
           </div>
         </div>
-        <div
-          id="pairs"
-          role="tabpanel"
-          aria-labelledby="pairs-tab"
-          tabindex="0"
-          :hidden="store.view.tab !== 'pairs'"
-        >
+        <div v-if="oneway" id="oneway" class="list-panel">
           <city-group
-            v-for="group in pairGroups"
+            v-for="group in flightGroups"
             :key="group.key"
             :city-key="group.key"
             :city="group.city"
             :country="group.country"
             :rows="group.rows"
-            panel="pairs"
+            panel="oneway"
           >
-            <template #row="{ row }"><pair-card :row="row" /></template>
+            <template #row="{ row }"><oneway-card :row="row" /></template>
           </city-group>
-          <city-group
-            v-for="group in pairPending"
-            :key="group.key"
-            :city-key="group.key"
-            :city="group.city"
-            :country="group.country"
-            panel="pairs"
-          />
-          <p v-if="!pairGroups.length && !pairPending.length" class="muted">
-            Keine fertigen Paare in der Suchrangfolge.
-          </p>
         </div>
-        <div
-          id="picker"
-          class="split"
-          role="tabpanel"
-          aria-labelledby="outbound-tab"
-          tabindex="0"
-          :hidden="store.view.tab !== 'outbound'"
-        >
-          <outbound-first
-            :rows="outbounds"
-            :groups="outboundGroups"
-            :pending-groups="outboundPending"
-            :currency="currency"
-          />
-        </div>
+        <template v-else>
+          <div
+            id="pairs"
+            role="tabpanel"
+            aria-labelledby="pairs-tab"
+            tabindex="0"
+            :hidden="store.view.tab !== 'pairs'"
+          >
+            <city-group
+              v-for="group in pairGroups"
+              :key="group.key"
+              :city-key="group.key"
+              :city="group.city"
+              :country="group.country"
+              :rows="group.rows"
+              panel="pairs"
+            >
+              <template #row="{ row }"><pair-card :row="row" /></template>
+            </city-group>
+            <city-group
+              v-for="group in pairPending"
+              :key="group.key"
+              :city-key="group.key"
+              :city="group.city"
+              :country="group.country"
+              panel="pairs"
+            />
+            <p v-if="!pairGroups.length && !pairPending.length" class="muted">
+              Keine fertigen Paare in der Suchrangfolge.
+            </p>
+          </div>
+          <div
+            id="picker"
+            class="split"
+            role="tabpanel"
+            aria-labelledby="outbound-tab"
+            tabindex="0"
+            :hidden="store.view.tab !== 'outbound'"
+          >
+            <outbound-first
+              :rows="outbounds"
+              :groups="outboundGroups"
+              :pending-groups="outboundPending"
+              :currency="currency"
+            />
+          </div>
+        </template>
       </template>
     </section>
   `,

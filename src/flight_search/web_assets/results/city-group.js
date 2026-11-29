@@ -3,8 +3,8 @@ import { currentRun, loadMoreForCity, useStore } from '../store.js';
 import { currencyOf, lowestPrice } from '../view-model.js';
 import { countryName, money, priceRange } from './format.js';
 
-// One city: its best rows, the rest in a fold, and the button that confirms
-// more of its candidates. The slot `row` renders one row.
+// A city's result rows and its action for showing more. The `row` slot
+// renders one row.
 export default {
   name: 'CityGroup',
   props: {
@@ -12,7 +12,7 @@ export default {
     city: String,
     country: String,
     rows: { type: Array, default: () => [] },
-    // `pairs` or `outbound`: whose folds the group opens and closes.
+    // `oneway`, `pairs` or `outbound`: group state for this panel.
     panel: String,
   },
   setup(props) {
@@ -22,7 +22,13 @@ export default {
     const currency = computed(() => currencyOf(data.value));
     const perCity = computed(() => Math.max(1, data.value.per_city || 3));
     const pending = computed(() => data.value.pending?.[props.cityKey]);
-    const rest = computed(() => props.rows.slice(perCity.value));
+    const oneway = computed(() => props.panel === 'oneway');
+    const limit = computed(
+      () =>
+        perCity.value +
+        (oneway.value ? store.view.revealed[props.cityKey] || 0 : 0),
+    );
+    const rest = computed(() => props.rows.slice(limit.value));
     const folds = computed(() => store.view.folds[props.panel]);
     const loading = computed(() => Boolean(run.value.loading[props.cityKey]));
 
@@ -53,12 +59,17 @@ export default {
       rest,
       folds,
       loading,
-      perCity,
+      limit,
+      oneway,
+      revealCount: computed(() => Math.min(perCity.value, rest.value.length)),
       price,
       summary,
       label,
       note,
       load: () => loadMoreForCity(store, props.cityKey),
+      reveal() {
+        store.view.revealed[props.cityKey] = limit.value;
+      },
     };
   },
   template: /* HTML */ `
@@ -69,12 +80,20 @@ export default {
         <span class="price">{{ price }}</span>
       </div>
       <div v-if="rows.length" class="group-list">
-        <template v-for="row in rows.slice(0, perCity)" :key="row.id">
+        <template v-for="row in rows.slice(0, limit)" :key="row.id">
           <slot name="row" :row="row" />
         </template>
       </div>
+      <button
+        v-if="oneway && rest.length"
+        class="more-btn"
+        type="button"
+        @click="reveal"
+      >
+        {{ revealCount }} weitere anzeigen
+      </button>
       <details
-        v-if="rest.length"
+        v-else-if="rest.length"
         class="more"
         :open="folds[cityKey]"
         @toggle="folds[cityKey] = $event.target.open"
