@@ -21,6 +21,7 @@ from fli.search.exceptions import SearchHTTPError
 from flight_search import fli_api
 from flight_search.cache import Cache
 from flight_search.combine import (
+    FlightOption,
     filter_airlines,
     filter_departures,
     filter_return_legs,
@@ -51,11 +52,17 @@ class AirportScreen:
         return bool(self.out or self.ret)
 
 
+SingleKey = tuple[str, date, str]
+"""(airport code, day, direction) of one single fetch of an explicit airport."""
+
+
 @dataclass(slots=True)
 class DiscoveryResult:
     screens: dict[str, AirportScreen]
     failures: list[str]
     requests: int
+    singles: dict[SingleKey, tuple[FlightOption, ...]] = field(default_factory=dict)
+    """The unfiltered options of each successful single fetch."""
 
 
 def batch_codes(codes: Iterable[str], size: int) -> list[tuple[str, ...]]:
@@ -122,14 +129,20 @@ def run_discovery(
     min_consecutive_failures: int = 8,
     airlines: frozenset[str] = frozenset(),
     allow_codeshare: bool = False,
+    explicit: frozenset[str] = frozenset(),
 ) -> DiscoveryResult:
     """Price all destination airports for every distinct departure/return date.
 
     Only options that pass the airline check give a price; the cache keeps the
-    unchecked options, so every airline list shares the same entries.
+    unchecked options, so every airline list shares the same entries. Each
+    ``explicit`` destination is fetched alone per date and direction, the rest
+    in batches (LOG-DECISION-41); the result keeps the unfiltered options of
+    the successful single fetches for the confirmation.
     """
     per_request = fli_api.destination_batch_size(len(home), batch_size)
-    batches = batch_codes(sorted(destinations), per_request)
+    batches, singles = plan_batches(destinations, explicit, per_request)
+    explicit = frozenset(singles)
+    batches += [(code,) for code in singles]
 
     out_restrictions = depart_window.restrictions()
     ret_restrictions = return_window.restrictions()
@@ -138,6 +151,7 @@ def run_discovery(
     failures: list[str] = []
     failure_counts: Counter[str] = Counter()
     failure_examples: dict[str, str] = {}
+    singles: dict[SingleKey, tuple[FlightOption, ...]] = {}
     jobs: list[tuple[str, date, tuple[str, ...]]] = []
     for day in depart_dates:
         for batch in batches:
@@ -166,6 +180,7 @@ def run_discovery(
         error = None
         received = within_window = matched = 0
         prices: dict[str, float] = {}
+        unfiltered: tuple[FlightOption, ...] | None = None
 
         def charge() -> None:
             nonlocal source
@@ -191,6 +206,8 @@ def run_discovery(
                 before_request=send,
             )
             received = len(options)
+            if len(batch) == 1 and batch[0] in explicit:
+                unfiltered = tuple(options)
             if direction == "out":
                 options = filter_departures(options, depart_window)
             else:
@@ -217,6 +234,7 @@ def run_discovery(
                 kind = f"HTTP {exc.status_code}"
             error = (kind, message)
             prices.clear()
+            unfiltered = None
         route = "Outbound" if direction == "out" else "Return"
         airports = ", ".join(batch)
         elapsed_ms = (monotonic() - started) * 1000
@@ -244,7 +262,7 @@ def run_discovery(
                 matched,
                 len(prices),
             )
-        return direction, day, batch, prices, error
+        return direction, day, batch, prices, error, unfiltered
 
     consecutive = 0
     aborted = False
@@ -252,7 +270,7 @@ def run_discovery(
 
     def handle(result) -> None:
         nonlocal done, consecutive
-        direction, day, batch, prices, error = result
+        direction, day, batch, prices, error, unfiltered = result
         done += 1
         if progress:
             progress(done)
@@ -267,6 +285,8 @@ def run_discovery(
                 screens[code].errors.append(message)
             return
         consecutive = 0
+        if unfiltered is not None:
+            singles[(batch[0], day, direction)] = unfiltered
         day_key = day.isoformat()
         for code, price in prices.items():
             screen = screens[code]
@@ -319,4 +339,6 @@ def run_discovery(
             "Use --debug to show per-batch diagnostics."
         )
 
-    return DiscoveryResult(screens=screens, failures=failures, requests=request_count)
+    return DiscoveryResult(
+        screens=screens, failures=failures, requests=request_count, singles=singles
+    )

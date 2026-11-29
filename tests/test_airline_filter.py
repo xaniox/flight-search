@@ -800,6 +800,8 @@ def test_no_confirmed_itineraries_names_the_airline_filter(
         rows = fake_detail_results(origins, destinations, *args, **kwargs)
         # Discovery requests both destination airports at once. Confirmation
         # requests a single city, so its rows keep their original airlines.
+        # A country choice, not --dest: explicit airports are fetched alone
+        # and their confirmation reuses discovery (LOG-DECISION-41).
         if {"BCN", "PMI"} in (set(origins), set(destinations)):
             for row in rows:
                 for leg in row.legs:
@@ -808,7 +810,9 @@ def test_no_confirmed_itineraries_names_the_airline_filter(
 
     monkeypatch.setattr(fli_api, "detail_results", detail_results)
 
-    code, _, err = _roundtrip(offline, capsys, "--dest", "BCN,PMI", "--airlines", "A3")
+    code, _, err = _roundtrip(
+        offline, capsys, "--countries", "ES", "--exclude", "GRO", "--airlines", "A3"
+    )
 
     assert code == 1, err
     assert "No itineraries confirmed" in err

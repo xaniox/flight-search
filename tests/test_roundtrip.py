@@ -69,7 +69,8 @@ def test_prepare_roundtrip_resolves_structured_search():
     assert plan.request.allow_codeshare is True
     assert plan.request.batch_size == 1
     assert plan.request.max_candidates == 3
-    assert plan.estimated_requests == 10
+    # LOG-DECISION-99: LIS is fetched alone and reused, no confirmation fetch.
+    assert plan.estimated_requests == 4
 
 
 def test_prepare_roundtrip_rejects_past_start_before_loading_airports():
@@ -92,13 +93,13 @@ def test_roundtrip_resources_apply_the_preview_estimate_at_the_budget_boundary(
 
     airport_loader = Mock(return_value=(LISBON,))
     at_limit = prepare_roundtrip(
-        roundtrip_query(max_requests=10), today=TODAY, airport_loader=airport_loader
+        roundtrip_query(max_requests=4), today=TODAY, airport_loader=airport_loader
     )
     over_limit = prepare_roundtrip(
-        roundtrip_query(max_requests=9), today=TODAY, airport_loader=airport_loader
+        roundtrip_query(max_requests=3), today=TODAY, airport_loader=airport_loader
     )
 
-    assert at_limit.estimated_requests == over_limit.estimated_requests == 10
+    assert at_limit.estimated_requests == over_limit.estimated_requests == 4
     cache_dir = tmp_path / "roundtrip"
     cache, budget = at_limit.create_resources(
         cache_dir=cache_dir, cache_ttl="30m", cache_enabled=False

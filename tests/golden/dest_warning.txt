@@ -2,10 +2,10 @@
 Round trips from FRA, STR
 Fri 05 Mar 2027 – Sun 21 Mar 2027 · depart fri · return sun · 1–4 nights
 depart 15:00–23:59 (local times)
-1 destination airports in 1 cities · 3 date pairs · up to ~126 requests (3 depart + 3 return dates × 1 batches)
+1 destination airports in 1 cities · 3 date pairs · up to ~6 requests (3 depart + 3 return dates × (1 single airport))
 
 
-1 airports · 1 cities · 12 requests · cache 0 hits
+1 airports · 1 cities · 6 requests · cache 0 hits
 
 1  €106  Palma (ES) · 2 nights · 2 segments
          out  Fri 05.03.  FRA → PMI  18:40 – 20:42  LH
