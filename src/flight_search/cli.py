@@ -44,7 +44,7 @@ from flight_search.config import (
 )
 from flight_search.destinations import DestinationChoice, select_destinations
 from flight_search.detail import add_roundtrip_comparison
-from flight_search.discover import DiscoveryAborted
+from flight_search.discover import DiscoveryAborted, plan_batches
 from flight_search.links import attach_links
 from flight_search.refresh import refresh_airports
 from flight_search.render import (
@@ -213,7 +213,7 @@ REGION_HELP = (
 )
 EXCLUDE_COUNTRIES_HELP = (
     "Leave out whole countries by ISO code (comma-separated), e.g. RU,BY; "
-    "explicit --dest codes are kept."
+    "airports named by code are kept."
 )
 INCLUDE_SMALL_HELP = (
     "Include small scheduled airports (more requests); airports named by "
@@ -231,7 +231,11 @@ MAX_DISTANCE_HELP = "Radius used by --region weekend (default: %(default)g)."
 
 # The options that choose the destinations; their file values give way to any
 # of them on the command line (see _drop_file_selection).
-SELECTION_OPTIONS = frozenset({"dest", "countries", "region"})
+SELECTION_OPTIONS = frozenset({"dest", "countries", "region", "add_dest"})
+DEST_CONFLICT = (
+    "--dest cannot be combined with --region, --countries or --add-dest; "
+    "use --add-dest to add airports to a region or countries."
+)
 
 
 class _DefaultsHelpFormatter(argparse.HelpFormatter):
@@ -292,7 +296,19 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         "--dest",
         action=_StoreGiven,
         default=None,
-        help="Explicit destination airport codes (comma-separated); overrides --region.",
+        help=(
+            "Only these destination airport codes (comma-separated), each fetched "
+            "alone; cannot be combined with --region, --countries or --add-dest."
+        ),
+    )
+    roundtrip.add_argument(
+        "--add-dest",
+        action=_StoreGiven,
+        default=None,
+        help=(
+            "Add destination airport codes (comma-separated) to the region or the "
+            "countries; each is fetched alone."
+        ),
     )
     roundtrip.add_argument(
         "--region",
@@ -328,7 +344,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         "--include-small",
         action=argparse.BooleanOptionalAction,
         default=False,
-        help=INCLUDE_SMALL_HELP.format(named="--dest or --from"),
+        help=INCLUDE_SMALL_HELP.format(named="--dest, --add-dest or --from"),
     )
     roundtrip.add_argument(
         "--depart-days",
@@ -593,16 +609,34 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
 def _drop_file_selection(args) -> None:
     """Let a destination choice on the command line beat the file's.
 
-    ``--dest`` and ``--countries`` take precedence over ``--region`` whatever
-    their source, so a ``countries`` or ``dest`` from the config file would
-    beat a ``--region`` on the command line. Once the command line names any
-    of the three, the file's ``countries`` and ``dest`` are dropped.
+    ``countries`` takes precedence over ``region`` whatever their source, and a
+    ``dest`` of the file beats the file's region, so a ``countries`` or
+    ``dest`` from the config file would beat a ``--region`` on the command
+    line. Once the command line names any of the four selection options, the
+    file's ``countries``, ``dest`` and ``add_dest`` are dropped.
     """
     if args.given & SELECTION_OPTIONS:
         if "countries" not in args.given:
             args.countries = ""
         if "dest" not in args.given:
             args.dest = None
+        if "add_dest" not in args.given and hasattr(args, "add_dest"):
+            args.add_dest = None
+
+
+def _dest_conflict(args) -> bool:
+    """``dest`` together with another selection (LOG-DECISION-49, -102).
+
+    On the command line, ``--dest`` conflicts with any other selection option
+    given, even an empty one, and an empty ``--dest`` with any of them. A
+    ``--dest`` alone beats the file's region; the file's ``countries`` and
+    ``add_dest`` were dropped already. A ``dest`` of the file conflicts with
+    the file's ``countries``, ``add_dest`` or named region, and beats its
+    built-in region. Every command that chooses destinations checks here.
+    """
+    if "dest" in args.given:
+        return bool(args.given & (SELECTION_OPTIONS - {"dest"}))
+    return bool(args.dest) and bool(getattr(args, "add_dest", None) or _countries(args))
 
 
 def _countries(args) -> frozenset[str]:
@@ -614,8 +648,10 @@ def _countries(args) -> frozenset[str]:
 
 def _destination_choice(args, **extra) -> DestinationChoice:
     """The destination options of ``roundtrip`` and ``airports`` as one choice."""
+    added = getattr(args, "add_dest", None)
     return DestinationChoice(
         codes=_csv_tuple(args.dest) if args.dest else (),
+        added_codes=_csv_tuple(added) if added else (),
         countries=_countries(args),
         region=args.region,
         max_distance_km=args.max_distance_km,
@@ -720,6 +756,20 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
     airlines = request.airlines
     batch_size = request.batch_size
     estimated = plan.estimated_requests
+    batches, single_codes = plan_batches(
+        (a.iata for a in destinations), request.explicit, batch_size
+    )
+    fetch_groups = f"{max(1, len(batches))} batches"
+    if single_codes:
+        broad_batches = len(batches)
+        explicit = len(single_codes)
+        singles = f"{explicit} single {'airport' if explicit == 1 else 'airports'}"
+        fetch_groups = (
+            f"({broad_batches} {'batch' if broad_batches == 1 else 'batches'} + "
+            f"{singles})"
+            if broad_batches
+            else f"({singles})"
+        )
     cities = build_city_groups(destinations)
     carrier_label = ", ".join(sorted(airlines)) or "any airline"
     if airlines and args.allow_codeshare:
@@ -753,7 +803,7 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
             f"{len(destinations)} destination airports in {len(cities)} cities · "
             f"{len(pairs)} date pairs · up to ~{estimated} requests "
             f"({len(depart_dates)} depart + {len(return_dates)} return dates × "
-            f"{max(1, (len(destinations) + batch_size - 1) // batch_size)} batches)"
+            f"{fetch_groups})"
         )
         console.print()
 
@@ -864,6 +914,10 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
         "region": "dest" if args.dest else args.region,
         "destinations": list(_csv_tuple(args.dest)) if args.dest else None,
         "countries": list(_csv_tuple(args.countries)) if args.countries else None,
+    }
+    if args.add_dest:
+        query["added_destinations"] = list(_csv_tuple(args.add_dest))
+    query |= {
         "airlines": sorted(airlines),
         "allow_codeshare": bool(airlines) and args.allow_codeshare,
         "settings": settings.cache_key(),
@@ -997,6 +1051,8 @@ def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
             (today + timedelta(days=13)).isoformat(),
         ]
     )
+    if _dest_conflict(defaults):
+        parser.error(DEST_CONFLICT)
     app = create_app(
         _roundtrip_query(defaults),
         configured_regions=defaults.regions,
@@ -1028,6 +1084,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command in CONFIGURED_COMMANDS:
         _drop_file_selection(args)
     if args.command in ROUNDTRIP_COMMANDS:
+        if _dest_conflict(args):
+            parser.error(DEST_CONFLICT)
         if not args.debug:
             return _run_roundtrip(args)
         with _debug_logging(args.debug) as error_console:

@@ -17,8 +17,11 @@ from flight_search.config import Coordinate
 class DestinationChoice:
     """What the user asked for; ``codes`` override everything else.
 
-    ``exclude_countries`` (upper-case ISO codes) leaves those countries out of
-    region, country and radius selections, never out of explicit ``codes``.
+    ``added_codes`` join the selection of ``codes`` or of the region and the
+    countries, each airport once. ``exclude_countries`` (upper-case ISO codes)
+    leaves those countries out of region, country and radius selections, never
+    out of explicit ``codes`` or ``added_codes``; ``exclude_codes`` removes
+    airports from every part.
     """
 
     codes: tuple[str, ...] = ()
@@ -28,6 +31,7 @@ class DestinationChoice:
     exclude_codes: frozenset[str] = frozenset()
     include_small: bool = False
     exclude_countries: frozenset[str] = frozenset()
+    added_codes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -70,6 +74,19 @@ def _destination_pool(
     return tuple(a for a in airports if in_default_region(a))
 
 
+def explicit_codes(
+    choice: DestinationChoice | BrowserDestinationChoice,
+) -> frozenset[str]:
+    """The codes a choice names one by one, fetched alone (LOG-DECISION-41).
+
+    Codes of ``--dest`` count like those of ``--add-dest`` (LOG-DECISION-99);
+    a browser choice names none.
+    """
+    if isinstance(choice, BrowserDestinationChoice):
+        return frozenset()
+    return frozenset(code.upper() for code in (*choice.added_codes, *choice.codes))
+
+
 def select_destinations(
     choice: DestinationChoice | BrowserDestinationChoice,
     *,
@@ -79,7 +96,29 @@ def select_destinations(
     """The selected airports and the warnings about unknown codes."""
     if isinstance(choice, BrowserDestinationChoice):
         return _select_browser_destinations(choice, airports=airports, center=center)
+    if not choice.added_codes:
+        return _select_choice(choice, airports=airports, center=center)
 
+    selected, warnings = _select_choice(
+        replace(choice, added_codes=()), airports=airports, center=center
+    )
+    added, added_warnings = _select_choice(
+        replace(choice, codes=choice.added_codes, added_codes=()),
+        airports=airports,
+        center=center,
+    )
+    by_code = {airport.iata: airport for airport in selected}
+    for airport in added:
+        by_code.setdefault(airport.iata, airport)
+    return tuple(by_code.values()), warnings + added_warnings
+
+
+def _select_choice(
+    choice: DestinationChoice,
+    *,
+    airports: tuple[AirportInfo, ...],
+    center: Coordinate,
+) -> tuple[tuple[AirportInfo, ...], list[str]]:
     weekend = choice.region == "weekend"
     if choice.codes:
         known = {a.iata for a in airports}

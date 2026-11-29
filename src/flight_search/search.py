@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 from flight_search.airports import AirportInfo, build_city_groups
@@ -21,11 +21,13 @@ from flight_search.config import SearchSettings
 from flight_search.dates import DatePair, unique_dates
 from flight_search.detail import (
     OptionKey,
+    SingleKey,
     confirm_options,
     fetch_options,
     rank_itineraries,
+    reuse_singles,
 )
-from flight_search.discover import run_discovery
+from flight_search.discover import plan_batches, run_discovery
 from flight_search.fli_api import RequestBudget, destination_batch_size
 from flight_search.windows import DepartureWindow, ReturnWindow
 
@@ -72,6 +74,8 @@ class SearchRequest:
     """IATA codes every leg must be sold and operated by; empty means any."""
     allow_codeshare: bool = False
     """Check only the selling airline of each leg against ``airlines``."""
+    explicit: frozenset[str] = frozenset()
+    """Destination codes fetched alone per date and direction (LOG-DECISION-41)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +100,8 @@ class SearchResult:
     failures: tuple[str, ...]
     candidates: tuple[Candidate, ...] = ()
     """Every ranked phase-1 candidate; the shortlist is the confirmed part."""
+    singles: Mapping[SingleKey, tuple[FlightOption, ...]] = field(default_factory=dict)
+    """The unfiltered options of the successful single fetches of discovery."""
 
     def itineraries(
         self, *, compatible: Callable[[FlightOption, FlightOption], bool] | None = None
@@ -125,7 +131,11 @@ def run_search(
     pairs = list(request.pairs)
     depart_dates, return_dates = unique_dates(pairs)
     batch_size = destination_batch_size(len(request.home), request.batch_size)
-    batch_count = max(1, -(-len(destinations) // batch_size))
+    batches, singles = plan_batches(
+        (a.iata for a in destinations), request.explicit, batch_size
+    )
+    explicit = frozenset(singles)
+    batch_count = max(1, len(batches) + len(singles))
 
     update = (
         progress.start(
@@ -151,6 +161,7 @@ def run_search(
             progress=update,
             airlines=request.airlines,
             allow_codeshare=request.allow_codeshare,
+            explicit=explicit,
         )
     finally:
         if progress:
@@ -187,6 +198,7 @@ def run_search(
                 depart_window=request.depart_window,
                 return_window=request.return_window,
                 progress=update,
+                singles=discovery.singles,
             )
         finally:
             if progress:
@@ -210,6 +222,7 @@ def run_search(
         stats=stats,
         failures=failures,
         candidates=tuple(candidates),
+        singles=discovery.singles,
     )
 
 
@@ -226,16 +239,32 @@ def next_candidates(result: SearchResult, city_key: str, count: int) -> list[Can
 def missing_fetches(
     result: SearchResult, candidates: Sequence[Candidate]
 ) -> list[tuple[Candidate, OptionKey]]:
-    """Each (city, day, direction) the candidates need that is not confirmed yet."""
+    """Each (city, day, direction) the candidates need that costs a fetch.
+
+    A key that is confirmed already, or whose airports all have a successful
+    single fetch from discovery, needs none.
+    """
     missing: dict[OptionKey, Candidate] = {}
+    for candidate, key in _unconfirmed(result, candidates):
+        _, remaining = reuse_singles(key, candidate.city.codes, result.singles)
+        if remaining:
+            missing.setdefault(key, candidate)
+    return [(candidate, key) for key, candidate in missing.items()]
+
+
+def _unconfirmed(
+    result: SearchResult, candidates: Sequence[Candidate]
+) -> list[tuple[Candidate, OptionKey]]:
+    """Each (city, day, direction) the candidates need that is not confirmed yet."""
+    unconfirmed: dict[OptionKey, Candidate] = {}
     for candidate in candidates:
         for key in (
             (candidate.city.key, candidate.pair.depart, "out"),
             (candidate.city.key, candidate.pair.ret, "ret"),
         ):
             if key not in result.options:
-                missing.setdefault(key, candidate)
-    return [(candidate, key) for key, candidate in missing.items()]
+                unconfirmed.setdefault(key, candidate)
+    return [(candidate, key) for key, candidate in unconfirmed.items()]
 
 
 def confirm_more(
@@ -250,19 +279,22 @@ def confirm_more(
 
     Only the days and directions that are not confirmed yet are fetched, each
     once, so the cost matches ``missing_fetches`` with or without the cache.
+    The successful single fetches of discovery are reused, as in
+    ``confirm_options``.
     """
     following = next_candidates(result, city_key, count)
     if not following:
         return result
     request = result.request
     options = dict(result.options)
-    for candidate, key in missing_fetches(result, following):
+    for candidate, key in _unconfirmed(result, following):
         _, day, direction = key
+        reused, remaining = reuse_singles(key, candidate.city.codes, result.singles)
         window = request.depart_window if direction == "out" else request.return_window
-        options[key] = tuple(
+        fetched = (
             fetch_options(
                 home=request.home,
-                city_codes=candidate.city.codes,
+                city_codes=remaining,
                 day=day,
                 direction=direction,
                 restrictions=window.restrictions(),
@@ -270,7 +302,10 @@ def confirm_more(
                 cache=cache,
                 budget=budget,
             )
+            if remaining
+            else []
         )
+        options[key] = (*reused, *fetched)
     return replace(
         result,
         shortlist=(*result.shortlist, *following),

@@ -24,6 +24,7 @@ from flight_search.dates import (
 from flight_search.destinations import (
     BrowserDestinationChoice,
     DestinationChoice,
+    explicit_codes,
     select_destinations,
 )
 from flight_search.fli_api import RequestBudget, destination_batch_size, resolve_airport
@@ -246,14 +247,16 @@ def prepare_roundtrip(
             "no destination airports selected.", warnings=tuple(warnings)
         )
 
+    explicit = explicit_codes(query.destination) & {a.iata for a in destinations}
     batch_size = destination_batch_size(len(home), query.batch_size)
     estimated_requests = request_estimate(
-        len(destinations),
+        [a.iata for a in destinations],
         depart_count,
         return_count,
         home_airports=len(home),
         batch_size=batch_size,
         max_candidates=query.max_candidates,
+        explicit=explicit,
     )
     date_pairs = count_date_pairs(
         start, end, depart_days, return_days, query.min_nights, query.max_nights
@@ -277,6 +280,7 @@ def prepare_roundtrip(
         per_city=max(1, query.per_city),
         airlines=airlines,
         allow_codeshare=query.allow_codeshare,
+        explicit=explicit,
     )
     return RoundtripPlan(
         request=request,

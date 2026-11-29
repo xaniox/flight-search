@@ -151,8 +151,9 @@ uv run flight-search roundtrip ... --format json > results.json
 | --- | --- |
 | `--from` | Home airports, default `FKB,STR,SXB,FRA`. All are searched at once. |
 | `--region europe\|weekend\|<name>` | `europe` = every scheduled airport in Europe including Cyprus, the Greek islands and the Canaries, plus North Africa, Turkey and the Caucasus (658); `weekend` = the same, within `--max-distance-km` of Karlsruhe (or the `home` of the config file); `<name>` = a named region from the config file. |
-| `--countries`, `--dest`, `--exclude`, `--include-small` | Override or narrow the destination set. `--countries` and `--dest` choose from the worldwide dataset, e.g. `--countries IL` or `--dest TLV`. `--include-small` adds small scheduled airports (more requests); airports named by `--dest` or `--from` are always used, even when small. |
-| `--exclude-countries` | Leave out whole countries, e.g. `RU,BY`; explicit `--dest` codes are kept. |
+| `--countries`, `--add-dest`, `--exclude`, `--include-small` | Override or narrow the destination set. `--countries` chooses from the worldwide dataset instead of the region, e.g. `--countries IL`; `--add-dest` adds airports to the region or the countries, e.g. `--add-dest TLV`. `--include-small` adds small scheduled airports (more requests); airports named by `--dest`, `--add-dest` or `--from` are always used, even when small. |
+| `--dest` | Only these airports, e.g. `--dest TLV`. It stands alone: together with `--region`, `--countries` or `--add-dest` the run stops with exit code 2. Every airport named by `--dest` or `--add-dest` is fetched alone per date and direction instead of in a batch. |
+| `--exclude-countries` | Leave out whole countries, e.g. `RU,BY`; explicit `--dest` and `--add-dest` codes are kept. |
 | `--depart-days`, `--return-days` | Weekday sets, e.g. `thu,fri` and `sun,mon`. |
 | `--start`, `--end` | Date range; both legs must fall inside it. |
 | `--min-nights`, `--max-nights` | Trip length constraint. A search builds at most 100,000 departure/return date pairs. |
@@ -217,14 +218,20 @@ countries = ["IL", "LB", "JO"]
 The keys are the option names with `_` instead of `-` (`--from` is
 `home_airports`); lists become comma-separated values, and `~` in `cache_dir`
 and `output` means your home directory. The command line wins over the file,
-the file over the built-in default. `--dest` and `--countries` override
-`--region europe` and a named region; with `--region weekend` the radius
-still applies to `--countries`, not to `--dest`. Once the
-command line names any of `--region`, `--countries` or `--dest`, the file's `countries` and `dest` no longer apply, so
+the file over the built-in default. `--countries` overrides `--region europe`
+and a named region; with `--region weekend` the radius still applies to
+`--countries`. `--dest` stands alone: together with `--region`,
+`--countries` or `--add-dest` on the command line the run stops with exit
+code 2. A region from the file gives way to `--dest` on the command line.
+Once the command line names any of `--region`, `--countries`, `--dest` or
+`--add-dest`, the file's `countries`, `dest` and `add_dest` no longer apply, so
 `countries = ["ES"]` in the file plus `--region levant` searches the Levant.
+The same rule holds inside the file: `dest` beats the built-in region of the
+file, but `dest` together with `countries`, `add_dest` or a named region stops
+`roundtrip` and `web` with exit code 2.
 A named region is used as `--region levant`: it selects the airports of its
 countries worldwide, like `--countries IL,LB,JO`, and has no radius;
-`--countries` and `--dest` override it. Without `home` distances are measured
+`--countries` overrides it. Without `home` distances are measured
 from Karlsruhe. An unknown key (also inside `home` or a region, and
 `start`/`end`, which are set per search), a value of the wrong type, a `home`
 outside -90..90 / -180..180, a file that cannot be read or is not UTF-8, or a
@@ -237,8 +244,10 @@ region named `europe` or `weekend` stops the run with exit code 2.
    airports** and at most **14 airports in total**. These caps reflect live tests.
    Both one and four home airports worked with 10 destinations. With one home
    airport, batches of 11–13 destinations returned pages without flight data.
-   Discovery keeps the cheapest price per airport and date. Its request count
-   grows with `(depart dates + return dates) × batches`.
+   Airports named by `--dest` or `--add-dest` are fetched alone per date
+   instead, and confirmation reuses these single fetches. Discovery keeps the
+   cheapest price per airport and date. Its request count grows with
+   `(depart dates + return dates) × (batches + single airports)`.
 2. **Shortlist.** Cities are ranked by cheapest observed outbound + cheapest
    observed return, with a per-city cap so one cheap city cannot fill the list.
 3. **Confirmation.** For each shortlisted city/date pair, complete searches

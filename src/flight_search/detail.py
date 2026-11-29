@@ -20,6 +20,7 @@ from flight_search.combine import (
     filter_return_legs,
 )
 from flight_search.config import SearchSettings
+from flight_search.discover import SingleKey
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import fetch_leg_options
 from flight_search.windows import DepartureWindow, ReturnWindow, restrictions_key
@@ -157,6 +158,30 @@ OptionKey = tuple[str, date, Literal["out", "ret"]]
 """(city key, day, direction) of one phase-2 fetch."""
 
 
+def reuse_singles(
+    key: OptionKey,
+    city_codes: tuple[str, ...],
+    singles: Mapping[SingleKey, Sequence[FlightOption]],
+) -> tuple[tuple[FlightOption, ...], tuple[str, ...]]:
+    """The reused single-fetch options of one city key and the codes left to fetch.
+
+    An airport whose single fetch in discovery succeeded is not fetched again
+    (LOG-DECISION-41); the city's other airports are fetched together. A
+    failed single fetch is not reused: it is refetched here and charged to the
+    budget, so the request estimate of an all-explicit run is a lower bound.
+    """
+    _, day, direction = key
+    reused: list[FlightOption] = []
+    remaining: list[str] = []
+    for code in city_codes:
+        found = singles.get((code, day, direction))
+        if found is None:
+            remaining.append(code)
+        else:
+            reused.extend(found)
+    return tuple(reused), tuple(remaining)
+
+
 def confirm_options(
     candidates: Sequence[Candidate],
     *,
@@ -167,6 +192,7 @@ def confirm_options(
     depart_window: DepartureWindow,
     return_window: ReturnWindow,
     progress: Callable[[int], None] | None = None,
+    singles: Mapping[SingleKey, Sequence[FlightOption]] | None = None,
 ) -> dict[OptionKey, tuple[FlightOption, ...]]:
     """Fetch the complete, unfiltered options of every shortlisted candidate.
 
@@ -175,6 +201,11 @@ def confirm_options(
     With the cache on, the cache answers the repeat, so request and cache
     counts stay as before. With the cache off, the repeat is fetched again and
     its answer overwrites the earlier entry for that city, day and direction.
+
+    The options of an explicit airport come from its successful single fetch
+    in discovery (``singles``), also with the cache off; the fetch asks only
+    for the city's other airports, or is left out when none remain. The
+    options of both go under the same city, day and direction.
 
     Phase 1 only returns the cheapest page rows, so its prices are an upper
     bound for each city, not a provable lower bound. We therefore confirm a
@@ -189,10 +220,12 @@ def confirm_options(
             (candidate.pair.depart, "out", depart_window),
             (candidate.pair.ret, "ret", return_window),
         ):
-            options[(city.key, day, direction)] = tuple(
+            key = (city.key, day, direction)
+            reused, remaining = reuse_singles(key, city.codes, singles or {})
+            fetched = (
                 fetch_options(
                     home=home,
-                    city_codes=city.codes,
+                    city_codes=remaining,
                     day=day,
                     direction=direction,
                     restrictions=window.restrictions(),
@@ -200,7 +233,10 @@ def confirm_options(
                     cache=cache,
                     budget=budget,
                 )
+                if remaining
+                else []
             )
+            options[key] = (*reused, *fetched)
         if progress:
             progress(index)
     return options

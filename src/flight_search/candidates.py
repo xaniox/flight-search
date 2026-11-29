@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from flight_search.airports import CityGroup
 from flight_search.dates import DatePair
-from flight_search.discover import AirportScreen
+from flight_search.discover import AirportScreen, plan_batches
 from flight_search.fli_api import destination_batch_size
 
 
@@ -74,20 +75,29 @@ def build_candidates(
 
 
 def request_estimate(
-    destination_airports: int,
+    destinations: Collection[str],
     depart_dates: int,
     return_dates: int,
     home_airports: int = 4,
     batch_size: int | None = None,
     max_candidates: int = 60,
+    explicit: Collection[str] = frozenset(),
 ) -> int:
-    """Approximate total page fetches for a run."""
-    if destination_airports == 0:
+    """Approximate total page fetches for a run, before cache and retries.
+
+    The destination codes in ``explicit`` are fetched alone per date and
+    direction, the rest in batches, split as discovery splits them. Confirmation reuses those single fetches,
+    so a run in which every destination is explicit estimates no confirmation
+    fetches. For such runs the estimate is a lower bound: a failed single
+    fetch is refetched during confirmation and is charged to the budget.
+    """
+    if not destinations:
         return 0
     per_request = destination_batch_size(home_airports, batch_size)
-    batches = (destination_airports + per_request - 1) // per_request
-    discovery = (depart_dates + return_dates) * batches
-    return discovery + max_candidates * 2
+    batches, singles = plan_batches(destinations, explicit, per_request)
+    discovery = (depart_dates + return_dates) * (len(batches) + len(singles))
+    confirmations = max_candidates * 2 if batches else 0
+    return discovery + confirmations
 
 
 def select_candidates(

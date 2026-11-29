@@ -354,12 +354,13 @@ def test_countries_override_a_named_region(monkeypatch, xdg_config_home):
     assert codes == {"AMM"}
 
 
-def test_dest_overrides_a_named_region(monkeypatch, xdg_config_home):
+def test_dest_with_a_named_region_aborts_and_names_add_dest(capsys, xdg_config_home):
+    # LOG-DECISION-49: --dest no longer silently overrides --region.
     _write_config(xdg_config_home, LEVANT)
-    codes = _destination_codes(
-        monkeypatch, "--from", "FRA", "--region", "levant", "--dest", "MUC"
-    )
-    assert codes == {"MUC"}
+    capsys.readouterr()
+    code = _run(_roundtrip_args("--from", "FRA", "--region", "levant", "--dest", "MUC"))
+    assert code == 2
+    assert "--add-dest" in capsys.readouterr().err
 
 
 def test_the_airports_command_lists_a_named_region(capsys, xdg_config_home):
@@ -619,10 +620,10 @@ def test_countries_on_the_command_line_still_win_over_region(
 
 
 def test_dest_on_the_command_line_still_wins_over_region(monkeypatch, xdg_config_home):
-    _write_config(xdg_config_home, 'countries = ["ES"]\n' + LEVANT)
-    codes = _destination_codes(
-        monkeypatch, "--from", "FRA", "--region", "levant", "--dest", "MUC"
-    )
+    # LOG-DECISION-49: the region and the countries come from the file here;
+    # --dest on the command line drops them instead of aborting.
+    _write_config(xdg_config_home, 'region = "levant"\ncountries = ["ES"]\n' + LEVANT)
+    codes = _destination_codes(monkeypatch, "--from", "FRA", "--dest", "MUC")
     assert codes == {"MUC"}
 
 
@@ -803,3 +804,57 @@ def test_airports_builds_a_destination_choice_for_select_destinations(
     assert len(calls) == 1
     assert isinstance(calls[0], DestinationChoice)
     assert calls[0].codes == ("MUC",)
+
+
+# --- LOG-DECISION-102, -173: a dest conflict in the file aborts -----------------
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        'dest = ["MUC"]\ncountries = ["IL"]\n',
+        'dest = ["MUC"]\nadd_dest = ["TLV"]\n',
+        'dest = ["MUC"]\nregion = "levant"\n' + LEVANT,
+    ],
+    ids=["countries", "add_dest", "named-region"],
+)
+def test_dest_with_another_selection_in_the_file_aborts(
+    monkeypatch, capsys, xdg_config_home, lines
+):
+    _write_config(xdg_config_home, lines)
+    monkeypatch.setattr(cli, "run_search", lambda *_a, **_k: pytest.fail("searched"))
+    capsys.readouterr()
+
+    assert _run(_roundtrip_args("--from", "FRA")) == 2
+    assert cli.DEST_CONFLICT in capsys.readouterr().err
+
+
+def test_dest_in_the_file_beats_the_built_in_region_of_the_file(
+    monkeypatch, xdg_config_home
+):
+    _write_config(xdg_config_home, 'dest = ["MUC"]\nregion = "europe"\n')
+
+    assert _destination_codes(monkeypatch, "--from", "FRA") == {"MUC"}
+
+
+def test_web_does_not_start_with_a_dest_conflict_in_the_file(
+    monkeypatch, capsys, xdg_config_home
+):
+    _write_config(xdg_config_home, 'dest = ["MUC"]\nadd_dest = ["TLV"]\n')
+    served = []
+    monkeypatch.setattr("waitress.serve", lambda *a, **k: served.append(a))
+    capsys.readouterr()
+
+    assert _run(["web"]) == 2
+    assert cli.DEST_CONFLICT in capsys.readouterr().err
+    assert served == []
+
+
+def test_an_empty_dest_with_another_selection_aborts_roundtrip(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "run_search", lambda *_a, **_k: pytest.fail("searched"))
+    capsys.readouterr()
+
+    assert (
+        _run(_roundtrip_args("--from", "FRA", "--dest", "", "--countries", "IL")) == 2
+    )
+    assert cli.DEST_CONFLICT in capsys.readouterr().err
