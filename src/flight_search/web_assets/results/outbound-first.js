@@ -2,14 +2,7 @@ import { computed, watch } from '../vendor/vue.esm-browser.prod.js';
 import { currentRun, store } from '../store.js';
 import { cheapestByCity, keptSelection, returnEntries } from '../view-model.js';
 import CityGroup from './city-group.js';
-import {
-  clocks,
-  countLabel,
-  dateLabel,
-  money,
-  route,
-  segmentCount,
-} from './format.js';
+import { clocks, countLabel, dateLabel, money, route } from './format.js';
 import FlightCard from './flight-card.js';
 import { PriceBox } from './trip-parts.js';
 
@@ -32,11 +25,11 @@ const ReturnCard = {
         : null;
     });
     const links = computed(() => [
-      [props.bookingUrl, 'Reise bei Google Flights öffnen'],
-      [props.outbound.booking_url, 'Hinflug öffnen'],
-      [props.entry.option.booking_url, 'Rückflug öffnen'],
+      [props.outbound.booking_url, 'Hinflug'],
+      [props.entry.option.booking_url, 'Rückflug'],
+      [props.bookingUrl, 'Hin & zurück'],
     ]);
-    return { dateLabel, segmentCount, stay, links };
+    return { countLabel, dateLabel, stay, links };
   },
   template: /* HTML */ `
     <flight-card
@@ -48,7 +41,7 @@ const ReturnCard = {
     >
       <template #heading>
         <strong>{{ dateLabel(entry.date) }}</strong>
-        <small>{{ segmentCount(outbound, entry.option) }}</small>
+        <small>{{ countLabel(entry.keys.stops, 'Stopp', 'Stopps') }}</small>
         <price-box
           :surcharge="surcharge"
           :total="entry.price"

@@ -1,6 +1,6 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
 import FlightCard from './flight-card.js';
-import { dateLabel, money, segmentCount } from './format.js';
+import { countLabel, dateLabel, money } from './format.js';
 
 export default {
   name: 'PairCard',
@@ -11,12 +11,12 @@ export default {
       const { pair } = props.row;
       return {
         dates: `${dateLabel(pair.depart_date)} – ${dateLabel(pair.return_date)}`,
-        facts: `${pair.nights} Nächte · ${segmentCount(pair.outbound, pair.return)}`,
+        facts: `${pair.nights} Nächte · ${countLabel(props.row.keys.stops, 'Stopp', 'Stopps')}`,
         total: money(pair.total, pair.currency),
         links: [
-          [pair.booking_url, 'Reise bei Google Flights öffnen'],
-          [pair.outbound_url, 'Hinflug öffnen'],
-          [pair.return_url, 'Rückflug öffnen'],
+          [pair.outbound_url, 'Hinflug'],
+          [pair.return_url, 'Rückflug'],
+          [pair.booking_url, 'Hin & zurück'],
         ],
       };
     });
@@ -26,7 +26,6 @@ export default {
     <flight-card
       :outbound="row.pair.outbound"
       :inbound="row.pair.return"
-      outbound-line
       :stay="row.pair.stay_minutes"
       :travel="row.keys.travel"
       :links="card.links"

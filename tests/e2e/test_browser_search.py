@@ -63,8 +63,9 @@ def test_search_shows_pairs_with_details(page: Page, app_url: str):
     trips = page.locator("#pairs .trip")
     expect(trips.first).to_be_visible()
     expect(page.locator("#context")).to_contain_text("Flugpaar")
-    trips.first.locator(":scope > summary").click()
-    expect(trips.first.get_by_role("link", name="Hinflug öffnen")).to_be_visible()
+    expect(
+        trips.first.get_by_role("link", name="Google Flights: Hinflug")
+    ).to_be_visible()
 
 
 def test_outbound_first_offers_returns_for_the_chosen_outbound(
@@ -332,8 +333,7 @@ def test_booking_link_of_a_newly_loaded_flight_resolves(page: Page, app_url: str
     rome.locator(".option").last.click()
 
     first_return = page.locator("#returns > .trip").first
-    first_return.locator(":scope > summary").click()
-    link = first_return.get_by_role("link", name="Reise bei Google Flights öffnen")
+    link = first_return.get_by_role("link", name="Google Flights: Hin & zurück")
     expect(link).to_be_visible(timeout=2000)
     href = link.evaluate("node => node.getAttribute('href')")
     assert "/booking?" in href

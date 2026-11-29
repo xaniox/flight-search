@@ -1,32 +1,4 @@
-import {
-  clocks,
-  duration,
-  localTime,
-  money,
-  route,
-  stayLabel,
-} from './format.js';
-
-export const TripDirection = {
-  name: 'TripDirection',
-  props: { label: String, option: Object },
-  setup(props) {
-    return {
-      route,
-      clocks,
-      airlines: () =>
-        [...new Set(props.option.legs.map((leg) => leg.airline))].join(', '),
-    };
-  },
-  template: /* HTML */ `
-    <div class="direction">
-      <span class="muted">{{ label }}</span>
-      <span class="route">{{ route(option) }}</span>
-      <span>{{ clocks(option) }}</span>
-      <span class="airline">{{ airlines() }}</span>
-    </div>
-  `,
-};
+import { duration, localTime, money, stayLabel } from './format.js';
 
 export const TripMetrics = {
   name: 'TripMetrics',
@@ -114,13 +86,20 @@ export const PriceBox = {
 
 export const BookingLinks = {
   name: 'BookingLinks',
-  // Pairs of [url, label]; a link without url is left out.
+  // Pairs of [url, label] for Google Flights; a link without url is left out.
   props: { links: Array },
   template: /* HTML */ `
-    <div class="actions">
+    <div class="booking-links">
       <template v-for="[url, label] in links" :key="label">
-        <a v-if="url" :href="url" target="_blank" rel="noopener noreferrer">
-          {{ label }}
+        <a
+          v-if="url"
+          class="outline"
+          :href="url"
+          :aria-label="'Google Flights: ' + label"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {{ label }} ↗
         </a>
       </template>
     </div>
