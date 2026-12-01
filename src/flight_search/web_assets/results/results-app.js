@@ -15,6 +15,7 @@ import { countLabel } from './format.js';
 import OnewayCard from './oneway-card.js';
 import OutboundFirst from './outbound-first.js';
 import PairCard from './pair-card.js';
+import PriceMatrix from './price-matrix.js';
 import SortBar from './sort-bar.js';
 
 const tabs = [
@@ -29,7 +30,14 @@ const tabs = [
 
 export default {
   name: 'ResultsApp',
-  components: { CityGroup, OnewayCard, OutboundFirst, PairCard, SortBar },
+  components: {
+    CityGroup,
+    OnewayCard,
+    OutboundFirst,
+    PairCard,
+    PriceMatrix,
+    SortBar,
+  },
   setup() {
     const store = useStore();
     const oneway = computed(() => store.mode === 'oneway');
@@ -145,10 +153,12 @@ export default {
             </div>
           </div>
         </div>
+        <price-matrix v-if="oneway" :data="run.data" />
         <div v-if="oneway" id="oneway" class="list-panel">
           <city-group
             v-for="group in flightGroups"
             :key="group.key"
+            :id="'oneway-' + group.key"
             :city-key="group.key"
             :city="group.city"
             :country="group.country"

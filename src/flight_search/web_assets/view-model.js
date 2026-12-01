@@ -167,3 +167,43 @@ export function returnEntries(row, sort) {
   const cheapest = Math.min(...entries.map((entry) => entry.option.price));
   return { entries, cheapest };
 }
+
+export const MATRIX_PAGE_SIZE = 14;
+export const MATRIX_PREVIEW_SIZE = 15;
+
+// The rows of the price matrix of one origin: each destination with its
+// cheapest found price, the cheapest first, a tie by name; destinations
+// without a price only when the view shows them.
+export function matrixRows(data, origin, { showEmpty }) {
+  const cellsByCity = data.matrix[origin];
+  return data.cities
+    .map((city) => {
+      const cells = cellsByCity[city.key];
+      const minimum = cells.reduce(
+        (lowest, [status, price]) =>
+          status === 'found' ? Math.min(lowest, price) : lowest,
+        Infinity,
+      );
+      return { key: city.key, city, minimum, cells };
+    })
+    .filter((row) => showEmpty || Number.isFinite(row.minimum))
+    .sort(
+      (a, b) => a.minimum - b.minimum || a.city.name.localeCompare(b.city.name),
+    );
+}
+
+// The dates of one page of the matrix.
+export function matrixDates(axis, page) {
+  const offset = page * MATRIX_PAGE_SIZE;
+  return axis.slice(offset, offset + MATRIX_PAGE_SIZE);
+}
+
+// The rows the matrix shows, the top ones unless all are shown, each with the
+// cells of the page.
+export function visibleMatrixRows(rows, { page, showAll }) {
+  const offset = page * MATRIX_PAGE_SIZE;
+  return (showAll ? rows : rows.slice(0, MATRIX_PREVIEW_SIZE)).map((row) => ({
+    ...row,
+    cells: row.cells.slice(offset, offset + MATRIX_PAGE_SIZE),
+  }));
+}

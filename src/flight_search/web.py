@@ -27,12 +27,12 @@ from flight_search.oneway import (
     prepare_oneway,
     run_oneway,
 )
+from flight_search.result_view import build_oneway_view
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import SearchResult, confirm_more, run_search
 from flight_search.settings_file import BUILT_IN_REGIONS
 from flight_search.web_results import (
     OutboundProjection,
-    oneway_results,
     pair_results,
     pending_by_city,
     project_outbound_choices,
@@ -515,11 +515,7 @@ def create_app(
             )
             run.finish(
                 status="done",
-                result={
-                    **oneway_results(result, plan.settings),
-                    "per_city": run.per_city,
-                    "currency": plan.settings.currency,
-                },
+                result=build_oneway_view(result, plan=plan, per_city=run.per_city),
                 result_source=result,
                 warnings=warnings,
             )

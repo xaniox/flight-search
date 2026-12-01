@@ -214,6 +214,7 @@ function defaultView() {
     // Open `n weitere` folds per panel, by city key.
     folds: { pairs: {}, outbound: {} },
     revealed: {},
+    matrix: { origin: '', page: 0, showEmpty: false, showAll: false },
   };
 }
 

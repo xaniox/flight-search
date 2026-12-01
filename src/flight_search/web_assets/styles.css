@@ -49,6 +49,81 @@
   --popover-shadow: #172d3933;
   --backdrop: #172d3980;
 }
+
+.price-matrix {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 1rem;
+  min-width: 0;
+}
+.price-matrix h3 {
+  margin: 0;
+}
+.matrix-controls,
+.matrix-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.matrix-controls {
+  align-items: end;
+  gap: 0.75rem 1rem;
+}
+.matrix-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+.price-matrix table {
+  width: max-content;
+  min-width: 100%;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.price-matrix th,
+.price-matrix td {
+  padding: 0.45rem 0.65rem;
+  border-inline-end: 1px solid var(--line);
+  border-block-end: 1px solid var(--line);
+  background: var(--surface);
+}
+.price-matrix th:not(:first-child),
+.price-matrix td {
+  width: 6.5rem;
+  min-width: 6.5rem;
+  text-align: center;
+  white-space: nowrap;
+}
+.price-matrix th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  text-align: start;
+  background: var(--raised);
+}
+.price-matrix tr > :last-child {
+  border-inline-end: 0;
+}
+.price-matrix tbody tr:last-child > * {
+  border-block-end: 0;
+}
+.matrix-found {
+  color: var(--green);
+}
+.matrix-empty,
+.matrix-excluded {
+  color: var(--muted);
+}
+.matrix-failed {
+  color: var(--amber);
+}
+.price-matrix > button {
+  justify-self: start;
+}
+.matrix-pages button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
 * {
   box-sizing: border-box;
 }
@@ -59,7 +134,8 @@ body {
   margin: 0;
 }
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
@@ -224,7 +300,8 @@ label {
   color: var(--muted);
   min-width: 0;
 }
-input {
+input,
+select {
   width: 100%;
   min-width: 0;
   background: var(--bg);
@@ -233,6 +310,26 @@ input {
   padding: 8px 9px;
   color: var(--text);
   min-height: 42px;
+}
+select {
+  appearance: none;
+  padding-right: 27px;
+  cursor: pointer;
+}
+label:has(> select) {
+  position: relative;
+}
+label:has(> select)::after {
+  content: '⌄';
+  position: absolute;
+  right: 9px;
+  bottom: 0;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+  pointer-events: none;
 }
 .form-footer,
 .results-header,
@@ -271,7 +368,9 @@ input {
 }
 .primary,
 .outline,
-.tab {
+.tab,
+.matrix-pages button,
+.price-matrix > button {
   border: 1px solid var(--line);
   border-radius: 7px;
   padding: 8px 13px;
@@ -289,7 +388,9 @@ input {
 }
 .outline:hover,
 .tab:hover,
-.option:hover {
+.option:hover,
+.matrix-pages button:enabled:hover,
+.price-matrix > button:hover {
   background: var(--hover);
 }
 .results-header {
@@ -678,17 +779,56 @@ dialog p {
   padding: 4px 7px;
   font-size: 0.8rem;
 }
-label.check {
+label.check,
+.matrix-controls label:has(> input[type='checkbox']) {
   display: flex;
   align-items: center;
   align-self: end;
   min-height: 42px;
   gap: 8px;
 }
-label.check input {
-  width: auto;
+label.check input,
+.matrix-controls input[type='checkbox'] {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 18px;
+  height: 18px;
   min-height: 0;
-  accent-color: var(--blue);
+  margin: 0;
+  padding: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+label.check input::before,
+.matrix-controls input[type='checkbox']::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  background: var(--primary-text);
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0, 43% 62%);
+  transform: scale(0);
+}
+label.check input:hover,
+.matrix-controls input[type='checkbox']:hover {
+  border-color: var(--selected-border);
+}
+label.check input:checked,
+.matrix-controls input[type='checkbox']:checked {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+label.check input:checked::before,
+.matrix-controls input[type='checkbox']:checked::before {
+  transform: scale(1);
+}
+@media (forced-colors: active) {
+  label.check input::before,
+  .matrix-controls input[type='checkbox']::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
 }
 .segments li {
   overflow-wrap: anywhere;

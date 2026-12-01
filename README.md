@@ -97,6 +97,15 @@ line. Next to the search button the form predicts the requests of the search
 One-way results are also grouped by destination city. **n weitere anzeigen**
 reveals more flights from that city locally, without another request.
 
+Above the one-way list, a **Preismatrix** shows the cheapest flight per
+destination city and departure day for one departure airport at a time
+(**Abflughafen**, the first airport of the search by default). It pages
+through 14 days at a time, lists the 15 cheapest cities until you choose
+**Alle n Ziele anzeigen**, and hides cities without a flight unless you tick
+**Ziele ohne Treffer anzeigen**. A cell shows the price, `—` for no flight,
+`×` for a day outside the search and `!` for a failed request. Clicking a city
+jumps to its flights in the list; the matrix never filters the list.
+
 The server logs the search plan, discovery, confirmation and load-more activity
 to stderr by default. Set `debug = false` in `config.toml` or pass `--no-debug`
 to turn off these diagnostics. `--debug` overrides the config file. Use
