@@ -94,6 +94,19 @@ line. Next to the search button the form predicts the requests of the search
 ("≈ n Anfragen") and turns that note into a warning colour once it exceeds
 `max_requests` from the configuration file.
 
+Above the round-trip list, a **Preismatrix** has two views for one departure
+airport at a time. **Ziele × Hinflug** shows, per destination city and
+outbound day, the best price with its return day; a checked price comes before
+an estimate, and clicking a cell with more priced return days lists them.
+**Hinflug × Rückflug** shows one city (**Zielstadt**): a column per return
+day and a row per outbound day that has at least one return day the trip
+length allows. A price marked `≈` is an estimate from the phase-1 bulk
+search: the cheapest outbound plus the cheapest return of those days, with no
+check that the two flights fit together or that the price still holds. An
+unmarked price is a pair checked with Google Flights. If phase 2 confirms no
+pair but phase 1 found prices, the browser still shows the matrix with these
+estimates and says so in the status line.
+
 One-way results are also grouped by destination city. **n weitere anzeigen**
 reveals more flights from that city locally, without another request.
 

@@ -1,11 +1,14 @@
 // Pure derivations of the result area from a run's data and the view state.
 
+// Whether the result area shows a run: a one-way flight, a confirmed pair,
+// a city to confirm more of, or a priced matrix cell, if only an estimate.
 export function hasResults(mode, result) {
   if (mode === 'oneway') return Boolean(result.count);
   return Boolean(
     result.pairs.length ||
     result.outbound_choices.outbound_groups.length ||
-    Object.keys(result.pending || {}).length,
+    Object.keys(result.pending || {}).length ||
+    result.priced,
   );
 }
 
@@ -148,25 +151,69 @@ export function returnEntries(row, sort) {
 export const MATRIX_PAGE_SIZE = 14;
 export const MATRIX_PREVIEW_SIZE = 15;
 
-// The rows of the price matrix of one origin: each destination with its
-// cheapest found price, the cheapest first, a tie by name; destinations
-// without a price only when the view shows them.
-export function matrixRows(data, origin, { showEmpty }) {
-  const cellsByCity = data.matrix[origin];
+function matrixRow(key, cells, city = null) {
+  const minimum = Object.values(cells).reduce(
+    (lowest, [, price]) =>
+      typeof price === 'number' ? Math.min(lowest, price) : lowest,
+    Infinity,
+  );
+  return { key, city, minimum, cells };
+}
+
+// Whether the matrix shows the date pairs of one city (round trip only).
+export function showsDatePairs(data, view) {
+  return data.type === 'roundtrip' && view.variant === 'pairs';
+}
+
+// The dates of the matrix columns: return days for date pairs, else
+// departure days.
+export function matrixAxis(data, view) {
+  return showsDatePairs(data, view) ? data.axis.ret : data.axis.depart;
+}
+
+// Each destination of one origin with its cheapest price, confirmed or
+// estimated, the cheapest first, a tie by name.
+export function matrixCityRows(data, origin) {
+  const byOrigin = data.matrix[origin];
+  const cellsByCity = data.type === 'roundtrip' ? byOrigin.overview : byOrigin;
   return data.cities
-    .map((city) => {
-      const cells = cellsByCity[city.key];
-      const minimum = cells.reduce(
-        (lowest, [status, price]) =>
-          status === 'found' ? Math.min(lowest, price) : lowest,
-        Infinity,
-      );
-      return { key: city.key, city, minimum, cells };
-    })
-    .filter((row) => showEmpty || Number.isFinite(row.minimum))
+    .map((city) => matrixRow(city.key, cellsByCity[city.key], city))
     .sort(
       (a, b) => a.minimum - b.minimum || a.city.name.localeCompare(b.city.name),
     );
+}
+
+// The city whose date pairs the matrix shows: the chosen one, else the
+// cheapest.
+export function matrixCity(data, origin, view) {
+  return view.city || matrixCityRows(data, origin)[0]?.key;
+}
+
+// The rows of the price matrix of one origin. For date pairs one row per
+// departure day of the city, each with a cell per return day; else the
+// destinations, cheapest first, those without a price only when the view
+// shows them.
+export function matrixRows(data, origin, view) {
+  const cities = matrixCityRows(data, origin);
+  if (!showsDatePairs(data, view))
+    return view.showEmpty
+      ? cities
+      : cities.filter((row) => Number.isFinite(row.minimum));
+  const city = matrixCity(data, origin, view);
+  const columns = data.axis.return_columns;
+  return (data.matrix[origin].pairs[city] ?? []).flatMap((cells, index) => {
+    if (!columns[index].length) return [];
+    const allowed = new Set(columns[index]);
+    return [
+      matrixRow(
+        data.axis.depart[index],
+        data.axis.ret.map(
+          (_, column) =>
+            cells[column] ?? [allowed.has(column) ? 'empty' : 'excluded'],
+        ),
+      ),
+    ];
+  });
 }
 
 // The dates of one page of the matrix.
@@ -175,12 +222,32 @@ export function matrixDates(axis, page) {
   return axis.slice(offset, offset + MATRIX_PAGE_SIZE);
 }
 
-// The rows the matrix shows, the top ones unless all are shown, each with the
-// cells of the page.
+// The rows the matrix shows, each with the cells of the page; of the
+// destinations the top ones unless all are shown.
 export function visibleMatrixRows(rows, { page, showAll }) {
   const offset = page * MATRIX_PAGE_SIZE;
-  return (showAll ? rows : rows.slice(0, MATRIX_PREVIEW_SIZE)).map((row) => ({
-    ...row,
-    cells: row.cells.slice(offset, offset + MATRIX_PAGE_SIZE),
-  }));
+  const cities = rows.every((row) => row.city);
+  return (showAll || !cities ? rows : rows.slice(0, MATRIX_PREVIEW_SIZE)).map(
+    (row) => ({
+      ...row,
+      cells: row.cells.slice(offset, offset + MATRIX_PAGE_SIZE),
+    }),
+  );
+}
+
+// The return day of the overview cell of one city and outbound day, and the
+// other priced return days of that outbound day with their pair cells.
+export function overviewReturns(data, origin, cityKey, departure) {
+  const index = data.axis.depart.indexOf(departure);
+  const { overview, pairs } = data.matrix[origin];
+  const extra = overview[cityKey]?.[index]?.[2];
+  if (!extra) return null;
+  const row = pairs[cityKey][index];
+  return {
+    day: data.axis.ret[extra.return],
+    alternatives: extra.alternatives.map((column) => ({
+      day: data.axis.ret[column],
+      cell: row[column],
+    })),
+  };
 }

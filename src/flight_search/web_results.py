@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from functools import cache
 
 from flight_search.airport_timezones import arrival_utc, departure_utc, stay_minutes
-from flight_search.combine import FlightOption, direction_dict, option_rank
+from flight_search.combine import FlightOption, Itinerary, direction_dict, option_rank
 from flight_search.config import SearchSettings
 from flight_search.detail import OptionKey, eligible_options
 from flight_search.links import attach_links, itinerary_url, leg_url
@@ -93,7 +93,20 @@ def oneway_results(result: OnewayResult, settings: SearchSettings) -> dict:
     }
 
 
-def pair_results(result: SearchResult, settings: SearchSettings) -> dict:
+@dataclass(frozen=True, slots=True)
+class ConfirmedPair:
+    """A confirmed round trip with its content ID, sort keys and rank."""
+
+    itinerary: Itinerary
+    id: str
+    keys: dict
+    rank: int
+
+
+def confirmed_pairs(
+    result: SearchResult, settings: SearchSettings
+) -> list[ConfirmedPair]:
+    """The compatible confirmed round trips in the order of the search core."""
     outbound_arrival = cache(arrival_utc)
     inbound_departure = cache(departure_utc)
 
@@ -108,25 +121,38 @@ def pair_results(result: SearchResult, settings: SearchSettings) -> dict:
         else result.itineraries()
     )
     attach_links(itineraries, settings)
+    return [
+        ConfirmedPair(
+            pair,
+            _content_id(
+                _option_id(pair.out, outbound=True),
+                _option_id(pair.ret, outbound=False),
+                pair.total,
+            ),
+            _keys(
+                round(pair.total, 2),
+                pair.out.duration + pair.ret.duration,
+                pair.out.stops + pair.ret.stops,
+            ),
+            rank,
+        )
+        for rank, pair in enumerate(itineraries)
+    ]
+
+
+def pair_payload(pairs: list[ConfirmedPair]) -> dict:
+    """The browser payload of the confirmed round trips."""
     return {
         "pairs": [
             {
-                **pair.to_dict(),
-                "id": _content_id(
-                    _option_id(pair.out, outbound=True),
-                    _option_id(pair.ret, outbound=False),
-                    pair.total,
-                ),
-                "city_key": pair.city_key,
-                "stay_minutes": stay_minutes(pair.out, pair.ret),
-                "keys": _keys(
-                    round(pair.total, 2),
-                    pair.out.duration + pair.ret.duration,
-                    pair.out.stops + pair.ret.stops,
-                ),
-                "rank": rank,
+                **row.itinerary.to_dict(),
+                "id": row.id,
+                "city_key": row.itinerary.city_key,
+                "stay_minutes": stay_minutes(row.itinerary.out, row.itinerary.ret),
+                "keys": row.keys,
+                "rank": row.rank,
             }
-            for rank, pair in enumerate(itineraries)
+            for row in pairs
         ]
     }
 
@@ -145,7 +171,6 @@ class OutboundProjection:
         return {
             "options": self.options,
             "outbound_groups": self.outbound_groups,
-            "return_groups": self.return_groups,
             "returns_by_outbound": self.returns_by_outbound,
         }
 
@@ -171,10 +196,10 @@ class OutboundProjection:
             }
         return ids
 
-    def add_outbound_group(self, group: dict) -> None:
+    def add_outbound_group(self, group: dict, return_groups: list[str]) -> None:
         self.outbound_groups.append(group)
         for flight_id in group["options"]:
-            self._return_groups_by_outbound[flight_id] = group["return_groups"]
+            self._return_groups_by_outbound[flight_id] = return_groups
 
     def rank_outbounds(self) -> None:
         """Give each listed outbound its return entries, sort keys and rank.
@@ -248,7 +273,7 @@ def project_outbound_choices(result: SearchResult) -> OutboundProjection:
     """Index each filtered flight once and connect valid city/date groups."""
     request = result.request
     projection = OutboundProjection(request.settings)
-    out_groups: dict[OptionKey, dict] = {}
+    return_groups_by_out: dict[OptionKey, list[str]] = {}
     return_ids: dict[OptionKey, str] = {}
 
     @cache
@@ -278,27 +303,22 @@ def project_outbound_choices(result: SearchResult) -> OutboundProjection:
                 "date": ret.isoformat(),
                 "options": projection.add_options(inbound, outbound=False),
             }
-        if out_key not in out_groups:
+        if out_key not in return_groups_by_out:
             group = {
                 "city_key": city.key,
                 "city": city.display,
                 "country": city.country,
                 "date": depart.isoformat(),
                 "options": projection.add_options(outbound, outbound=True),
-                "return_groups": [],
             }
-            out_groups[out_key] = group
-            projection.add_outbound_group(group)
+            return_groups_by_out[out_key] = []
+            projection.add_outbound_group(group, return_groups_by_out[out_key])
         return_group_id = return_ids[return_key]
-        return_groups = out_groups[out_key]["return_groups"]
+        return_groups = return_groups_by_out[out_key]
         if return_group_id not in return_groups:
             return_groups.append(return_group_id)
     projection.rank_outbounds()
     return projection
-
-
-def outbound_choices(result: SearchResult) -> dict:
-    return project_outbound_choices(result).payload()
 
 
 def pending_by_city(result: SearchResult, count: int) -> dict[str, dict]:
