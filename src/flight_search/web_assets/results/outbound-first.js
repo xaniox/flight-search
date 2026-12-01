@@ -1,5 +1,5 @@
 import { computed, watch } from '../vendor/vue.esm-browser.prod.js';
-import { currentRun, store } from '../store.js';
+import { currentRun, useStore } from '../store.js';
 import { cheapestByCity, keptSelection, returnEntries } from '../view-model.js';
 import CityGroup from './city-group.js';
 import { clocks, countLabel, dateLabel, money, route } from './format.js';
@@ -59,6 +59,7 @@ export default {
   components: { CityGroup, PriceBox, ReturnCard },
   props: { rows: Array, groups: Array, pendingGroups: Array, currency: String },
   setup(props) {
+    const store = useStore();
     watch(
       [() => props.rows, () => store.view.selectedOutbound],
       ([rows], [previous]) => {

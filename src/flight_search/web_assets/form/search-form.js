@@ -15,7 +15,7 @@ import {
   saveForm,
   searchFields,
   showRun,
-  store,
+  useStore,
   updateEstimate,
 } from '../store.js';
 import PickerField from './picker-field.js';
@@ -101,6 +101,7 @@ export default {
   name: 'SearchForm',
   components: { PickerField, RequestEstimate, TimeField },
   setup() {
+    const store = useStore();
     const form = computed(() => store.forms[store.mode]);
     const groups = ref({});
     const minDate = ref('');

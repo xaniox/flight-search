@@ -1,5 +1,5 @@
-import { estimateSearch } from './api.js';
-import { reactive } from './vendor/vue.esm-browser.prod.js';
+import { estimateSearch, loadMore } from './api.js';
+import { inject, reactive } from './vendor/vue.esm-browser.prod.js';
 
 // The search form of each mode, kept in localStorage under its own key as the
 // entries the form would submit, in the order of its fields.
@@ -162,7 +162,8 @@ export function createStore() {
   });
 }
 
-export const store = createStore();
+export const storeKey = Symbol('search store');
+export const useStore = () => inject(storeKey);
 
 const cancelEstimates = new WeakMap();
 
@@ -224,4 +225,19 @@ export function toggleSort(store, key) {
     sort.key === key
       ? { key, ascending: !sort.ascending }
       : { key, ascending: true };
+}
+
+export async function loadMoreForCity(store, cityKey) {
+  const started = currentRun(store);
+  started.loading[cityKey] = true;
+  delete started.errors[cityKey];
+  try {
+    const answer = await loadMore(started.url, cityKey);
+    applyAnswer(store, started.url, answer);
+    if (currentRun(store)?.url === started.url) openFolds(store, cityKey);
+  } catch (error) {
+    started.errors[cityKey] = error.message;
+  } finally {
+    delete started.loading[cityKey];
+  }
 }

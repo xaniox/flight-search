@@ -29,7 +29,8 @@ def bar(page: Page, app_url: str):
             const host = document.createElement('div');
             host.id = 'sort-bar-fixture';
             document.body.append(host);
-            createApp(SortBar).mount(host);
+            const { createStore, storeKey } = await import('/assets/store.js');
+            createApp(SortBar).provide(storeKey, createStore()).mount(host);
         }"""
     )
     return page.locator("#sort-bar-fixture").get_by_role(
@@ -40,7 +41,9 @@ def bar(page: Page, app_url: str):
 def sort_state(page: Page) -> dict:
     return page.evaluate(
         """async () => {
-            const { store } = await import('/assets/store.js');
+            const { storeKey } = await import('/assets/store.js');
+            const app = document.querySelector('#sort-bar-fixture').__vue_app__;
+            const store = app._context.provides[storeKey];
             return { ...store.view.sort };
         }"""
     )
