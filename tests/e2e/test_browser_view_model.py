@@ -327,3 +327,77 @@ def test_oneway_rows_keep_city_details_and_backend_rank_for_tied_prices(
         "cityKey": "LIS",
         "price": 100,
     }
+
+
+# Price matrix (slice 6, design note §5.1 and §7 level 3): the rows of one
+# origin, the cheapest destination first, ties by name; destinations without a
+# price only on request; the top 15 unless all are shown; 14 dates per page.
+
+
+def oneway_matrix(prices: dict[str, list[float | None]]) -> dict:
+    days = 30
+    cells = {}
+    for key, found in prices.items():
+        row = [["empty"] for _ in range(days)]
+        for day, price in enumerate(found):
+            if price is not None:
+                row[day] = ["found", price]
+        cells[key] = row
+    return {
+        "origins": ["FRA"],
+        "axis": {"depart": [f"2027-03-{day + 1:02d}" for day in range(days)]},
+        "cities": [{"key": key, "name": key, "rows": []} for key in prices],
+        "matrix": {"FRA": cells},
+    }
+
+
+def test_matrix_rows_put_the_cheapest_destination_first_and_hide_empty_ones(
+    page: Page, app_url: str
+):
+    prices = {f"C{index:02d}": [None, 200.0 - index] for index in range(16)}
+    prices["TIE"] = [190.0]  # the same minimum as C10, ordered by name
+    prices["NONE"] = [None]
+    data = oneway_matrix(prices)
+    rows = evaluate(
+        page,
+        app_url,
+        """return [false, true].map((showEmpty) =>
+            vm.matrixRows(arg, 'FRA', { showEmpty }).map((row) =>
+                [row.key, row.minimum]));""",
+        data,
+    )
+
+    hidden, shown = rows
+    expected = [f"C{index:02d}" for index in range(15, 10, -1)]
+    assert [key for key, _ in hidden[:6]] == [*expected, "C10"]
+    assert hidden[6][0] == "TIE"
+    assert len(hidden) == 17
+    assert [key for key, _ in shown] == [key for key, _ in hidden] + ["NONE"]
+    assert shown[-1][1] == float("inf")
+
+
+def test_visible_matrix_rows_show_the_top_15_and_one_page_of_dates(
+    page: Page, app_url: str
+):
+    prices = {f"C{index:02d}": [100.0 + index] * 30 for index in range(16)}
+    data = oneway_matrix(prices)
+    result = evaluate(
+        page,
+        app_url,
+        """const rows = vm.matrixRows(arg, 'FRA', { showEmpty: false });
+        return [false, true].map((showAll) => ({
+            dates: vm.matrixDates(arg.axis.depart, 1),
+            rows: vm.visibleMatrixRows(rows, { page: 1, showAll }).map(
+                (row) => [row.key, row.cells.length, row.cells[0]]),
+        }));""",
+        data,
+    )
+
+    preview, everything = result
+    assert preview["dates"] == [f"2027-03-{day:02d}" for day in range(15, 29)]
+    assert [key for key, *_ in preview["rows"]] == [
+        f"C{index:02d}" for index in range(15)
+    ]
+    assert all(length == 14 for _, length, _ in preview["rows"])
+    assert preview["rows"][0][2] == ["found", 100.0]
+    assert len(everything["rows"]) == 16
