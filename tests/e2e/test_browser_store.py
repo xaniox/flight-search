@@ -68,7 +68,6 @@ def result(revision: int, city: str = "Rome") -> dict:
         "outbound_choices": {
             "options": {},
             "outbound_groups": [],
-            "return_groups": {},
         },
         "revision": revision,
     }

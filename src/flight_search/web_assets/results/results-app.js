@@ -82,6 +82,12 @@ export default {
     });
 
     const buttons = {};
+    function showCity(cityKey) {
+      const panel = oneway.value ? 'oneway' : store.view.tab;
+      document
+        .getElementById(`${panel}-${cityKey}`)
+        ?.scrollIntoView({ block: 'start' });
+    }
     async function onTabKey(event, tab) {
       const moves = {
         ArrowRight: tabs.find((other) => other !== tab),
@@ -110,6 +116,7 @@ export default {
       outboundPending,
       context,
       formChanged,
+      showCity,
       tabs,
       buttons,
       onTabKey,
@@ -153,7 +160,11 @@ export default {
             </div>
           </div>
         </div>
-        <price-matrix v-if="oneway" :data="run.data" />
+        <price-matrix
+          v-if="run.data.matrix"
+          :data="run.data"
+          @show-city="showCity"
+        />
         <div v-if="oneway" id="oneway" class="list-panel">
           <city-group
             v-for="group in flightGroups"
@@ -179,6 +190,7 @@ export default {
             <city-group
               v-for="group in pairGroups"
               :key="group.key"
+              :id="'pairs-' + group.key"
               :city-key="group.key"
               :city="group.city"
               :country="group.country"
@@ -190,6 +202,7 @@ export default {
             <city-group
               v-for="group in pairPending"
               :key="group.key"
+              :id="'pairs-' + group.key"
               :city-key="group.key"
               :city="group.city"
               :country="group.country"

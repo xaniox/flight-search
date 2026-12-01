@@ -4,7 +4,11 @@ from zoneinfo import ZoneInfo
 
 from test_web_results import LISBON, candidate, option, result_with
 
-from flight_search.web_results import outbound_choices, pair_results
+from flight_search.web_results import (
+    confirmed_pairs,
+    pair_payload,
+    project_outbound_choices,
+)
 
 
 def epoch(year, month, day, hour, minute=0):
@@ -86,14 +90,14 @@ def test_both_browser_projections_include_stay_data_and_unknown_values():
                 ("LIS", sunday, "ret"): (inbound,),
             },
         )
-        [pair] = pair_results(result, result.request.settings)["pairs"]
+        [pair] = pair_payload(confirmed_pairs(result, result.request.settings))["pairs"]
         assert pair["stay_minutes"] == minutes
 
-        projection = outbound_choices(result)
+        projection = project_outbound_choices(result).payload()
         [group] = projection["outbound_groups"]
         [out_id] = group["options"]
-        [return_group_id] = group["return_groups"]
-        [return_id] = projection["return_groups"][return_group_id]["options"]
+        [return_entry] = projection["returns_by_outbound"][out_id]
+        return_id = return_entry["id"]
         assert projection["options"][out_id]["arrival_utc"] == arrival_utc
         assert projection["options"][return_id]["departure_utc"] == epoch(
             2027, 1, 17, 18

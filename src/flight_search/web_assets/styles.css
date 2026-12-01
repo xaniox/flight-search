@@ -110,6 +110,26 @@
 .matrix-found {
   color: var(--green);
 }
+.matrix-estimate {
+  color: var(--muted);
+}
+.price-matrix td small {
+  display: block;
+}
+.matrix-cell-button {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+.matrix-cell-button:hover,
+.matrix-cell-button[aria-expanded='true'] {
+  text-decoration: underline;
+}
+.matrix-alternatives ul {
+  margin-block: 0.25rem 0;
+}
 .matrix-empty,
 .matrix-excluded {
   color: var(--muted);
@@ -415,8 +435,7 @@ label:has(> select)::after {
   border-color: transparent;
 }
 .tab[aria-selected='true'],
-.mode-tabs .tab[aria-pressed='true'],
-.sort-options .tab[aria-pressed='true'] {
+.tab[aria-pressed='true'] {
   background: var(--raised);
   color: var(--blue);
   border-color: var(--line);

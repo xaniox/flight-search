@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from threading import Event
 from typing import Protocol
 
@@ -28,7 +28,7 @@ from flight_search.detail import (
     rank_itineraries,
     reuse_singles,
 )
-from flight_search.discover import plan_batches, run_discovery
+from flight_search.discover import DiscoveryResult, plan_batches, run_discovery
 from flight_search.fli_api import RequestBudget, destination_batch_size
 from flight_search.leg_options import LegTransport, check_cancelled
 from flight_search.windows import DepartureWindow, ReturnWindow
@@ -102,8 +102,13 @@ class SearchResult:
     failures: tuple[str, ...]
     candidates: tuple[Candidate, ...] = ()
     """Every ranked phase-1 candidate; the shortlist is the confirmed part."""
-    singles: Mapping[SingleKey, tuple[FlightOption, ...]] = field(default_factory=dict)
-    """The unfiltered options of the successful single fetches of discovery."""
+    discovery: DiscoveryResult | None = None
+    """Phase 1: prices, failed fetches and reusable single fetches."""
+
+    @property
+    def singles(self) -> Mapping[SingleKey, tuple[FlightOption, ...]]:
+        """The unfiltered options of the successful single fetches of discovery."""
+        return self.discovery.singles if self.discovery else {}
 
     def itineraries(
         self, *, compatible: Callable[[FlightOption, FlightOption], bool] | None = None
@@ -231,7 +236,7 @@ def run_search(
         stats=stats,
         failures=failures,
         candidates=tuple(candidates),
-        singles=discovery.singles,
+        discovery=discovery,
     )
 
 

@@ -77,8 +77,8 @@ def flight_numbers(projection, ids):
     return {projection["options"][key]["legs"][0]["flight_number"] for key in ids}
 
 
-def test_outbound_choices_keep_costlier_flights_and_share_return_group_ids():
-    from flight_search.web_results import outbound_choices
+def test_outbound_choices_keep_costlier_flights_and_share_return_options():
+    from flight_search.web_results import project_outbound_choices
 
     saturday = FRIDAY + timedelta(days=1)
     cheap = option("10", FRIDAY, ("FRA", "LIS"))
@@ -95,20 +95,23 @@ def test_outbound_choices_keep_costlier_flights_and_share_return_group_ids():
     )
     assert {pair.out for pair in result.itineraries()} == {cheap, following}
 
-    projection = outbound_choices(result)
+    projection = project_outbound_choices(result).payload()
+    assert set(projection) == {"options", "outbound_groups", "returns_by_outbound"}
     groups = choices_by_date(projection)
     friday_group = groups[FRIDAY.isoformat()]
     saturday_group = groups[saturday.isoformat()]
+    for group in projection["outbound_groups"]:
+        assert set(group) == {"city_key", "city", "country", "date", "options"}
     assert friday_group["city"] == "Lisbon"
     assert friday_group["country"] == "PT"
     assert flight_numbers(projection, friday_group["options"]) == {"10", "11"}
     assert flight_numbers(projection, saturday_group["options"]) == {"12"}
-    [return_group_id] = friday_group["return_groups"]
-    assert saturday_group["return_groups"] == [return_group_id]
-    assert set(projection["return_groups"]) == {return_group_id}
-    shared_return = projection["return_groups"][return_group_id]
-    assert shared_return["date"] == SUNDAY.isoformat()
-    [return_option_id] = shared_return["options"]
+    returns = projection["returns_by_outbound"]
+    listed = [*friday_group["options"], *saturday_group["options"]]
+    assert {(row["id"], row["date"]) for out in listed for row in returns[out]} == {
+        (returns[listed[0]][0]["id"], SUNDAY.isoformat())
+    }
+    return_option_id = returns[listed[0]][0]["id"]
     returned = projection["options"][return_option_id]
     assert returned["legs"][0]["flight_number"] == "20"
     assert returned["price"] == 100
@@ -122,7 +125,7 @@ def test_outbound_choices_keep_costlier_flights_and_share_return_group_ids():
 
 
 def test_outbound_choices_apply_shortlist_windows_and_codeshare_filter():
-    from flight_search.web_results import outbound_choices
+    from flight_search.web_results import project_outbound_choices
 
     saturday = FRIDAY + timedelta(days=1)
     monday = SUNDAY + timedelta(days=1)
@@ -157,22 +160,22 @@ def test_outbound_choices_apply_shortlist_windows_and_codeshare_filter():
         (True, {"10", "12"}, {"20", "22"}),
     ):
         request = replace(result.request, allow_codeshare=allow_codeshare)
-        projection = outbound_choices(replace(result, request=request))
+        projection = project_outbound_choices(
+            replace(result, request=request)
+        ).payload()
         assert {group["city"] for group in projection["outbound_groups"]} == {"Lisbon"}
         groups = choices_by_date(projection)
         assert set(groups) == {FRIDAY.isoformat(), saturday.isoformat()}
         friday_group = groups[FRIDAY.isoformat()]
         assert flight_numbers(projection, friday_group["options"]) == outbound
-        [sunday_id] = friday_group["return_groups"]
-        assert (
-            flight_numbers(
-                projection, projection["return_groups"][sunday_id]["options"]
-            )
-            == inbound
-        )
-        assert projection["return_groups"][sunday_id]["date"] == SUNDAY.isoformat()
-        [monday_id] = groups[saturday.isoformat()]["return_groups"]
-        assert projection["return_groups"][monday_id]["date"] == monday.isoformat()
+        returns = projection["returns_by_outbound"]
+        for outbound_id in friday_group["options"]:
+            rows = returns[outbound_id]
+            assert flight_numbers(projection, [row["id"] for row in rows]) == inbound
+            assert {row["date"] for row in rows} == {SUNDAY.isoformat()}
+        for outbound_id in groups[saturday.isoformat()]["options"]:
+            rows = returns[outbound_id]
+            assert {row["date"] for row in rows} == {monday.isoformat()}
 
 
 def test_search_status_and_booking_reuse_confirmed_options():
@@ -200,8 +203,8 @@ def test_search_status_and_booking_reuse_confirmed_options():
     choices = state["result"]["outbound_choices"]
     [group] = choices["outbound_groups"]
     [outbound_id] = group["options"]
-    [return_group_id] = group["return_groups"]
-    [return_id] = choices["return_groups"][return_group_id]["options"]
+    [return_entry] = choices["returns_by_outbound"][outbound_id]
+    return_id = return_entry["id"]
 
     url = f"{path}/booking"
     booking = client.get(
@@ -221,7 +224,7 @@ def test_search_status_and_booking_reuse_confirmed_options():
 
 
 def test_pair_results_keep_every_confirmed_itinerary():
-    from flight_search.web_results import pair_results
+    from flight_search.web_results import confirmed_pairs, pair_payload
 
     days = [FRIDAY + timedelta(days=offset) for offset in range(25)]
     shortlist = [candidate(LISBON, day, day + timedelta(days=2)) for day in days]
@@ -233,7 +236,7 @@ def test_pair_results_keep_every_confirmed_itinerary():
     result = result_with(shortlist, options)
     assert len(result.itineraries()) > 20
 
-    pairs = pair_results(result, result.request.settings)["pairs"]
+    pairs = pair_payload(confirmed_pairs(result, result.request.settings))["pairs"]
 
     assert len(pairs) == len(result.itineraries())
 
@@ -251,11 +254,11 @@ def two_city_result():
 
 
 def test_pair_ids_are_stable_and_unique_per_result():
-    from flight_search.web_results import pair_results
+    from flight_search.web_results import confirmed_pairs, pair_payload
 
     result = two_city_result()
-    first = pair_results(result, result.request.settings)["pairs"]
-    second = pair_results(result, result.request.settings)["pairs"]
+    first = pair_payload(confirmed_pairs(result, result.request.settings))["pairs"]
+    second = pair_payload(confirmed_pairs(result, result.request.settings))["pairs"]
 
     ids = [pair["id"] for pair in first]
     assert ids == [pair["id"] for pair in second]
@@ -263,11 +266,11 @@ def test_pair_ids_are_stable_and_unique_per_result():
 
 
 def test_pairs_carry_the_city_key():
-    from flight_search.web_results import pair_results
+    from flight_search.web_results import confirmed_pairs, pair_payload
 
     result = two_city_result()
 
-    pairs = pair_results(result, result.request.settings)["pairs"]
+    pairs = pair_payload(confirmed_pairs(result, result.request.settings))["pairs"]
 
     assert {pair["city"]: pair["city_key"] for pair in pairs} == {
         "Lisbon": "LIS",
@@ -276,11 +279,11 @@ def test_pairs_carry_the_city_key():
 
 
 def test_outbound_groups_carry_the_city_key():
-    from flight_search.web_results import outbound_choices
+    from flight_search.web_results import project_outbound_choices
 
     result = two_city_result()
 
-    groups = outbound_choices(result)["outbound_groups"]
+    groups = project_outbound_choices(result).payload()["outbound_groups"]
 
     assert {group["city"]: group["city_key"] for group in groups} == {
         "Lisbon": "LIS",
@@ -312,19 +315,19 @@ def test_search_state_carries_the_per_city_limit():
 
 
 def test_option_and_group_ids_are_the_same_for_the_same_result():
-    from flight_search.web_results import outbound_choices
+    from flight_search.web_results import project_outbound_choices
 
     result = two_city_result()
 
-    first = outbound_choices(result)
-    second = outbound_choices(result)
+    first = project_outbound_choices(result).payload()
+    second = project_outbound_choices(result).payload()
 
     assert first == second
     assert len(first["options"]) == 4
 
 
 def test_option_id_follows_the_flight_content_and_changes_with_its_price():
-    from flight_search.web_results import outbound_choices
+    from flight_search.web_results import project_outbound_choices
 
     def projected(outbound_price):
         result = result_with(
@@ -336,22 +339,21 @@ def test_option_id_follows_the_flight_content_and_changes_with_its_price():
                 ("LIS", SUNDAY, "ret"): (option("20", SUNDAY, ("LIS", "FRA")),),
             },
         )
-        projection = outbound_choices(result)
+        projection = project_outbound_choices(result).payload()
         [group] = projection["outbound_groups"]
         [outbound_id] = group["options"]
-        [return_group_id] = group["return_groups"]
-        [return_id] = projection["return_groups"][return_group_id]["options"]
-        return outbound_id, return_group_id, return_id
+        [return_entry] = projection["returns_by_outbound"][outbound_id]
+        return outbound_id, return_entry["id"]
 
-    cheap_out, cheap_group, cheap_return = projected(100)
-    dear_out, dear_group, dear_return = projected(120)
+    cheap_out, cheap_return = projected(100)
+    dear_out, dear_return = projected(120)
 
     assert dear_out != cheap_out
-    assert (dear_group, dear_return) == (cheap_group, cheap_return)
+    assert dear_return == cheap_return
 
 
 def test_equal_flights_in_one_group_are_listed_once():
-    from flight_search.web_results import outbound_choices
+    from flight_search.web_results import project_outbound_choices
 
     flight = option("10", FRIDAY, ("FRA", "LIS"))
     inbound = option("20", SUNDAY, ("LIS", "FRA"))
@@ -363,12 +365,11 @@ def test_equal_flights_in_one_group_are_listed_once():
         },
     )
 
-    projection = outbound_choices(result)
+    projection = project_outbound_choices(result).payload()
 
     [group] = projection["outbound_groups"]
-    [return_group_id] = group["return_groups"]
-    assert len(group["options"]) == 1
-    assert len(projection["return_groups"][return_group_id]["options"]) == 1
+    [outbound_id] = group["options"]
+    assert len(projection["returns_by_outbound"][outbound_id]) == 1
     assert len(projection["options"]) == 2
 
 
@@ -386,7 +387,7 @@ def flight(number, depart_at, arrive_at, route, *, price, duration, stops):
 
 
 def test_pairs_carry_keys_summed_over_both_directions_and_the_core_rank():
-    from flight_search.web_results import pair_results
+    from flight_search.web_results import confirmed_pairs, pair_payload
 
     result = result_with(
         [candidate(LISBON, FRIDAY, SUNDAY), candidate(ROME, FRIDAY, SUNDAY)],
@@ -439,7 +440,7 @@ def test_pairs_carry_keys_summed_over_both_directions_and_the_core_rank():
     )
     ranked = [pair.city for pair in result.itineraries()]
 
-    pairs = pair_results(result, result.request.settings)["pairs"]
+    pairs = pair_payload(confirmed_pairs(result, result.request.settings))["pairs"]
 
     by_city = {pair["city"]: pair for pair in pairs}
     assert by_city["Lisbon"]["keys"] == {"price": 160, "travel": 500, "stops": 3}
@@ -452,7 +453,7 @@ def test_outbound_keys_take_the_best_compatible_return_per_key():
     plus the fewest of its compatible returns, like the travel time, which
     takes the shortest compatible return, and the price, the cheapest one.
     A return that leaves before the outbound lands does not count."""
-    from flight_search.web_results import outbound_choices
+    from flight_search.web_results import project_outbound_choices
 
     outbound = flight(
         "10",
@@ -507,7 +508,7 @@ def test_outbound_keys_take_the_best_compatible_return_per_key():
         },
     )
 
-    projection = outbound_choices(result)
+    projection = project_outbound_choices(result).payload()
 
     [group] = projection["outbound_groups"]
     [outbound_id] = group["options"]
@@ -530,7 +531,7 @@ def test_outbound_keys_take_the_best_compatible_return_per_key():
 
 
 def test_an_outbound_without_a_compatible_return_has_no_keys():
-    from flight_search.web_results import outbound_choices
+    from flight_search.web_results import project_outbound_choices
 
     outbound = flight(
         "10",
@@ -555,7 +556,7 @@ def test_an_outbound_without_a_compatible_return_has_no_keys():
         {("LIS", FRIDAY, "out"): (outbound,), ("LIS", SUNDAY, "ret"): (too_early,)},
     )
 
-    projection = outbound_choices(result)
+    projection = project_outbound_choices(result).payload()
 
     [group] = projection["outbound_groups"]
     [outbound_id] = group["options"]
@@ -563,7 +564,7 @@ def test_an_outbound_without_a_compatible_return_has_no_keys():
 
 
 def test_outbound_ranks_follow_the_order_of_the_search_core():
-    from flight_search.web_results import outbound_choices
+    from flight_search.web_results import project_outbound_choices
 
     saturday = FRIDAY + timedelta(days=1)
     result = result_with(
@@ -584,7 +585,7 @@ def test_outbound_ranks_follow_the_order_of_the_search_core():
         },
     )
 
-    projection = outbound_choices(result)
+    projection = project_outbound_choices(result).payload()
 
     listed = [
         option_id
@@ -627,7 +628,11 @@ def test_search_state_sends_the_keys_and_rank_of_each_pair():
 def test_price_keys_round_to_cents_so_equal_prices_tie():
     """LOG-DECISION-43: a tie in price is the price the card shows, so the
     key is the sum rounded to cents (10.10 + 10.20 ties with 10.00 + 10.30)."""
-    from flight_search.web_results import outbound_choices, pair_results
+    from flight_search.web_results import (
+        confirmed_pairs,
+        pair_payload,
+        project_outbound_choices,
+    )
 
     def trip(route, out_price, ret_price):
         out = flight(
@@ -655,9 +660,9 @@ def test_price_keys_round_to_cents_so_equal_prices_tie():
         trip("LIS", 10.10, 10.20) | trip("FCO", 10.00, 10.30),
     )
 
-    pairs = pair_results(result, result.request.settings)["pairs"]
+    pairs = pair_payload(confirmed_pairs(result, result.request.settings))["pairs"]
     assert [pair["keys"]["price"] for pair in pairs] == [20.3, 20.3]
-    choices = outbound_choices(result)
+    choices = project_outbound_choices(result).payload()
     options = choices["options"]
     assert sorted(o["keys"]["price"] for o in options.values() if "keys" in o) == [
         20.3,

@@ -402,3 +402,123 @@ def test_visible_matrix_rows_show_the_top_15_and_one_page_of_dates(
     assert all(length == 14 for _, length, _ in preview["rows"])
     assert preview["rows"][0][2] == ["found", 100.0]
     assert len(everything["rows"]) == 16
+
+
+def roundtrip_matrix() -> dict:
+    """Two outbound days, three return days; Friday allows Sunday and Monday."""
+    days = ["2027-03-05", "2027-03-06", "2027-03-07", "2027-03-08"]
+    return {
+        "type": "roundtrip",
+        "origins": ["FRA"],
+        "axis": {
+            "depart": days,
+            "ret": days,
+            "return_columns": [[2, 3], [3], [], []],
+        },
+        "cities": [
+            {"key": "LIS", "name": "Lisbon", "rows": []},
+            {"key": "FCO", "name": "Rome", "rows": []},
+        ],
+        "matrix": {
+            "FRA": {
+                "overview": {
+                    "LIS": [
+                        ["estimate", 90.0, {"return": 2, "alternatives": []}],
+                        ["empty"],
+                        ["excluded"],
+                        ["excluded"],
+                    ],
+                    "FCO": [
+                        ["found", 120.0, {"return": 2, "alternatives": [3]}],
+                        ["failed"],
+                        ["excluded"],
+                        ["excluded"],
+                    ],
+                },
+                "pairs": {
+                    "LIS": [{"2": ["estimate", 90.0]}, {}, {}, {}],
+                    "FCO": [
+                        {"2": ["found", 120.0], "3": ["estimate", 130.0]},
+                        {"3": ["failed"]},
+                        {},
+                        {},
+                    ],
+                },
+            }
+        },
+    }
+
+
+def test_roundtrip_matrix_rows_rank_cities_by_confirmed_or_estimated_price(
+    page: Page, app_url: str
+):
+    rows = evaluate(
+        page,
+        app_url,
+        """return vm.matrixRows(arg, 'FRA', { variant: 'overview', showEmpty: false })
+            .map((row) => [row.key, row.minimum]);""",
+        roundtrip_matrix(),
+    )
+
+    assert rows == [["LIS", 90.0], ["FCO", 120.0]]
+
+
+def test_date_pair_rows_fill_each_return_day_of_the_chosen_city(
+    page: Page, app_url: str
+):
+    rows = evaluate(
+        page,
+        app_url,
+        """const view = { variant: 'pairs', city: 'FCO', showEmpty: true,
+            showAll: false, page: 0 };
+        return vm.visibleMatrixRows(vm.matrixRows(arg, 'FRA', view), view)
+            .map((row) => [row.key, row.cells]);""",
+        roundtrip_matrix(),
+    )
+
+    assert rows == [
+        [
+            "2027-03-05",
+            [["excluded"], ["excluded"], ["found", 120.0], ["estimate", 130.0]],
+        ],
+        ["2027-03-06", [["excluded"], ["excluded"], ["excluded"], ["failed"]]],
+    ]
+
+
+def test_an_overview_cell_reads_its_return_days_from_the_pair_cells(
+    page: Page, app_url: str
+):
+    """LOG-DECISION-187: the overview names columns, the pairs hold the cells."""
+    result = evaluate(
+        page,
+        app_url,
+        """return [
+            vm.overviewReturns(arg, 'FRA', 'FCO', '2027-03-05'),
+            vm.overviewReturns(arg, 'FRA', 'FCO', '2027-03-06'),
+        ];""",
+        roundtrip_matrix(),
+    )
+
+    assert result == [
+        {
+            "day": "2027-03-07",
+            "alternatives": [{"day": "2027-03-08", "cell": ["estimate", 130.0]}],
+        },
+        None,
+    ]
+
+
+def test_date_pairs_show_every_departure_day_without_a_price_filter(
+    page: Page, app_url: str
+):
+    """plan-oneway.md: only destinations hide without a hit; the date pairs of
+    a city keep each departure day, also one whose fetch failed."""
+    keys = evaluate(
+        page,
+        app_url,
+        """const view = { variant: 'pairs', city: 'FCO', showEmpty: false };
+        return vm.matrixRows(arg, 'FRA', view).map((row) => row.key);""",
+        roundtrip_matrix(),
+    )
+
+    assert keys == ["2027-03-05", "2027-03-06"]

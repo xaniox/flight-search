@@ -119,6 +119,7 @@ export default {
         <city-group
           v-for="group in groups"
           :key="group.key"
+          :id="'outbound-' + group.key"
           :city-key="group.key"
           :city="group.city"
           :country="group.country"
@@ -149,6 +150,7 @@ export default {
         <city-group
           v-for="group in pendingGroups"
           :key="group.key"
+          :id="'outbound-' + group.key"
           :city-key="group.key"
           :city="group.city"
           :country="group.country"

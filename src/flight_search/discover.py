@@ -55,6 +55,10 @@ class AirportScreen:
 
 SingleKey = tuple[str, date, str]
 """(airport code, day, direction) of one single fetch of an explicit airport."""
+FetchKey = tuple[str, date, str]
+"""(airport code, day, direction) of an airport in one fetch, batch or single."""
+OutboundPriceKey = tuple[str, str, date]
+"""(home, destination airport, day) of an observed outbound price."""
 
 
 @dataclass(slots=True)
@@ -64,6 +68,12 @@ class DiscoveryResult:
     requests: int
     singles: dict[SingleKey, tuple[FlightOption, ...]] = field(default_factory=dict)
     """The unfiltered options of each successful single fetch."""
+    outbound_prices: dict[OutboundPriceKey, float] = field(default_factory=dict)
+    """The cheapest outbound price per actual departure airport, destination
+    airport and day, from every successful outbound fetch."""
+    failed: set[FetchKey] = field(default_factory=set)
+    """Each airport, day and direction of a fetch that failed, batch or single;
+    ``failures`` holds the messages."""
 
 
 def batch_codes(codes: Iterable[str], size: int) -> list[tuple[str, ...]]:
@@ -155,6 +165,8 @@ def run_discovery(
     failure_counts: Counter[str] = Counter()
     failure_examples: dict[str, str] = {}
     singles: dict[SingleKey, tuple[FlightOption, ...]] = {}
+    outbound_prices: dict[OutboundPriceKey, float] = {}
+    failed: set[FetchKey] = set()
     jobs: list[tuple[str, date, tuple[str, ...]]] = []
     for day in depart_dates:
         for batch in batches:
@@ -183,6 +195,7 @@ def run_discovery(
         error = None
         received = within_window = matched = 0
         prices: dict[str, float] = {}
+        origin_prices: dict[OutboundPriceKey, float] = {}
         unfiltered: tuple[FlightOption, ...] | None = None
 
         def charge() -> None:
@@ -228,6 +241,11 @@ def run_discovery(
                 previous = prices.get(code)
                 if previous is None or option.price < previous:
                     prices[code] = option.price
+                if direction == "out":
+                    route = (option.origin, code, day)
+                    origin_prices[route] = min(
+                        origin_prices.get(route, option.price), option.price
+                    )
         except SearchCancelled:
             raise
         except Exception as exc:  # noqa: BLE001 - one bad batch must not kill the run
@@ -269,7 +287,7 @@ def run_discovery(
                 matched,
                 len(prices),
             )
-        return direction, day, batch, prices, error, unfiltered
+        return direction, day, batch, prices, error, unfiltered, origin_prices
 
     consecutive = 0
     aborted = False
@@ -277,7 +295,7 @@ def run_discovery(
 
     def handle(result) -> None:
         nonlocal done, consecutive
-        direction, day, batch, prices, error, unfiltered = result
+        direction, day, batch, prices, error, unfiltered, origin_prices = result
         done += 1
         if progress:
             progress(done)
@@ -290,10 +308,12 @@ def run_discovery(
             consecutive += 1
             for code in batch:
                 screens[code].errors.append(message)
+                failed.add((code, day, direction))
             return
         consecutive = 0
         if unfiltered is not None:
             singles[(batch[0], day, direction)] = unfiltered
+        outbound_prices.update(origin_prices)
         day_key = day.isoformat()
         for code, price in prices.items():
             screen = screens[code]
@@ -347,5 +367,10 @@ def run_discovery(
         )
 
     return DiscoveryResult(
-        screens=screens, failures=failures, requests=request_count, singles=singles
+        screens=screens,
+        failures=failures,
+        requests=request_count,
+        singles=singles,
+        outbound_prices=outbound_prices,
+        failed=failed,
     )

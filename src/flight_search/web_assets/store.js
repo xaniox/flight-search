@@ -214,11 +214,19 @@ function defaultView() {
     // Open `n weitere` folds per panel, by city key.
     folds: { pairs: {}, outbound: {} },
     revealed: {},
-    matrix: { origin: '', page: 0, showEmpty: false, showAll: false },
+    matrix: {
+      origin: '',
+      variant: 'overview',
+      city: '',
+      page: 0,
+      showEmpty: false,
+      showAll: false,
+    },
   };
 }
 
 const hiddenStatus = { shown: false, progress: null };
+const estimatesOnly = 'Nur Schätzungen aus Phase 1, siehe Preismatrix.';
 
 export function createStore() {
   return reactive({
@@ -310,6 +318,34 @@ export function setStatus(
   store.statuses[mode] = { shown: true, title, note, progress, error };
 }
 
+// The status of a finished run, derived from its current data, so that a pair
+// that `n weitere laden` confirms also ends the note on only estimates. A run
+// owns the status while its `warnings` are set: from the end of its search
+// until the next search of its mode starts.
+function showEndStatus(store, mode) {
+  const { data, warnings } = store.runs[mode];
+  if (!hasResults(mode, data)) {
+    if (mode === 'oneway') {
+      setStatus(store, mode, 'Keine Einwegflüge gefunden', warnings);
+    } else {
+      setStatus(
+        store,
+        mode,
+        'Keine bestätigten Paare gefunden',
+        warnings || 'Passe die Suchfilter oder den Zeitraum an.',
+      );
+    }
+  } else if (mode === 'roundtrip' && !data.pairs.length) {
+    setStatus(
+      store,
+      mode,
+      'Keine bestätigten Paare gefunden',
+      [estimatesOnly, warnings].filter(Boolean).join(' '),
+    );
+  } else if (warnings) setStatus(store, mode, 'Suche abgeschlossen', warnings);
+  else store.statuses[mode] = { ...hiddenStatus };
+}
+
 const activeSearches = new WeakMap();
 
 export async function submitSearch(store, fields, confirmCancellation) {
@@ -336,6 +372,7 @@ export async function submitSearch(store, fields, confirmCancellation) {
   }
 
   abortLoads(store.runs[mode]);
+  if (store.runs[mode]) store.runs[mode].warnings = null;
   const controller = new AbortController();
   const started = startSearch({ type: mode, ...fields });
   const job = { mode, controller, started };
@@ -364,22 +401,9 @@ export async function submitSearch(store, fields, confirmCancellation) {
       return;
     }
     const { result } = state;
-    const warnings = state.warnings.join(' ');
     showRun(store, url, result, mode, JSON.stringify(fields));
-    if (!hasResults(mode, result)) {
-      if (mode === 'oneway') {
-        setStatus(store, mode, 'Keine Einwegflüge gefunden', warnings);
-      } else {
-        setStatus(
-          store,
-          mode,
-          'Keine bestätigten Paare gefunden',
-          warnings || 'Passe die Suchfilter oder den Zeitraum an.',
-        );
-      }
-    } else if (warnings)
-      setStatus(store, mode, 'Suche abgeschlossen', warnings);
-    else store.statuses[mode] = { ...hiddenStatus };
+    store.runs[mode].warnings = state.warnings.join(' ');
+    showEndStatus(store, mode);
   } catch (error) {
     if (!controller.signal.aborted)
       setStatus(store, mode, 'Suche fehlgeschlagen', error.message, null, true);
@@ -411,7 +435,10 @@ export async function loadMoreForCity(store, cityKey) {
     const answer = await loadMore(run.url, cityKey, controller.signal);
     if (!controller.signal.aborted) {
       applyAnswer(store, run.url, answer);
-      if (store.runs[mode] === run) openFolds(store, cityKey, mode);
+      if (store.runs[mode] === run) {
+        openFolds(store, cityKey, mode);
+        if (run.warnings != null) showEndStatus(store, mode);
+      }
     }
   } catch (error) {
     if (!controller.signal.aborted) run.errors[cityKey] = error.message;

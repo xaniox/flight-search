@@ -27,13 +27,14 @@ from flight_search.oneway import (
     prepare_oneway,
     run_oneway,
 )
-from flight_search.result_view import build_oneway_view
+from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import SearchResult, confirm_more, run_search
 from flight_search.settings_file import BUILT_IN_REGIONS
 from flight_search.web_results import (
     OutboundProjection,
-    pair_results,
+    confirmed_pairs,
+    pair_payload,
     pending_by_city,
     project_outbound_choices,
 )
@@ -59,16 +60,16 @@ class _SearchRun:
     def __init__(
         self,
         cache: Cache,
+        plan: RoundtripPlan | OnewayPlan,
         search_type: str,
-        query: dict,
         per_city: int,
     ) -> None:
         self._lock = Lock()
         self.loading = Lock()
         self.cancel = Event()
         self.cache = cache
+        self.plan = plan
         self.type = search_type
-        self.query = query
         self.per_city = per_city
         self.result: SearchResult | OnewayResult | None = None
         self._outbound: OutboundProjection | None = None
@@ -134,6 +135,15 @@ class _SearchRun:
             self._outbound = outbound
             self.result = result
 
+    @property
+    def query(self) -> dict:
+        """The run parameters the browser shows, read from the plan."""
+        return {
+            "start": self.plan.start.isoformat(),
+            "end": self.plan.end.isoformat(),
+            "origins": list(self.plan.origins),
+        }
+
     def _stamp_result(self, payload: dict) -> None:
         self._revision += 1
         payload.update(revision=self._revision, type=self.type, query=self.query)
@@ -150,9 +160,11 @@ class _SearchRun:
             return self._state.copy()
 
 
-def _result_payload(result, settings, per_city: int):
+def _result_payload(result, plan: RoundtripPlan):
     """The browser payload of a search result and its booking projection."""
-    payload = pair_results(result, settings)
+    settings, per_city = plan.request.settings, plan.request.per_city
+    pairs = confirmed_pairs(result, settings)
+    payload = pair_payload(pairs)
     outbound = (
         project_outbound_choices(result)
         if isinstance(result, SearchResult)
@@ -164,6 +176,10 @@ def _result_payload(result, settings, per_city: int):
     payload["pending"] = (
         pending_by_city(result, per_city) if isinstance(result, SearchResult) else {}
     )
+    if isinstance(result, SearchResult):
+        payload.update(
+            build_roundtrip_matrix(result, pairs, start=plan.start, end=plan.end)
+        )
     return payload, outbound
 
 
@@ -454,12 +470,8 @@ def create_app(
         search_id = uuid4().hex
         run = _SearchRun(
             cache,
+            plan,
             search_type,
-            {
-                "start": plan.start.isoformat(),
-                "end": plan.end.isoformat(),
-                "origins": list(plan.origins),
-            },
             max(1, query.per_city),
         )
         with runs_lock:
@@ -543,9 +555,7 @@ def create_app(
                 progress=run,
                 cancel=run.cancel,
             )
-            results, outbound = _result_payload(
-                result, search_request.settings, search_request.per_city
-            )
+            results, outbound = _result_payload(result, plan)
             warnings = plan.warnings
             failures = run.snapshot().get("discovery_failures", 0)
             if failures:
@@ -630,9 +640,8 @@ def create_app(
                     cache=run.cache,
                     budget=budget,
                 )
-                payload, outbound = _result_payload(
-                    result, result.request.settings, result.request.per_city
-                )
+                assert isinstance(run.plan, RoundtripPlan)
+                payload, outbound = _result_payload(result, run.plan)
             except Exception as exc:
                 logger.exception("Loading more pairs failed")
                 return jsonify(error=str(exc) or type(exc).__name__), 500

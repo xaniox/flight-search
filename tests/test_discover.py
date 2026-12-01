@@ -450,6 +450,7 @@ def test_discovery_transport_error_is_counted_and_reported(
     assert result.requests == 1
     assert result.failures == ["out 2026-11-13 BCN: RuntimeError: boom"]
     assert result.screens["BCN"].errors == ["RuntimeError: boom"]
+    assert result.failed == {("BCN", date(2026, 11, 13), "out")}
     assert list(tmp_path.glob("*.json")) == []
     assert any(
         record.getMessage().startswith(

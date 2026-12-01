@@ -268,9 +268,17 @@ def test_more_endpoint_confirms_the_next_candidates_of_one_city(finished):
         "revision",
         "type",
         "query",
+        "v",
+        "priced",
+        "origins",
+        "axis",
+        "cities",
+        "matrix",
     }
     assert after["type"] == before["type"] == "roundtrip"
     assert after["query"] == before["query"]
+    for field in ("v", "origins", "axis"):
+        assert after[field] == before[field]
     assert after["per_city"] == 1
     lisbon_after = [p for p in after["pairs"] if p["city_key"] == LISBON]
     assert len(lisbon_after) > len(lisbon_before)
@@ -304,14 +312,13 @@ def test_more_endpoint_keeps_booking_links_of_new_flights_working(finished):
     choices = after["outbound_choices"]
     checked = 0
     for group in new_groups:
-        for return_group_id in group["return_groups"]:
-            for outbound_id in group["options"]:
-                for return_id in choices["return_groups"][return_group_id]["options"]:
-                    response = client.get(
-                        f"{path}/booking?outbound={outbound_id}&return={return_id}"
-                    )
-                    assert response.status_code == 302
-                    checked += 1
+        for outbound_id in group["options"]:
+            for return_entry in choices["returns_by_outbound"][outbound_id]:
+                response = client.get(
+                    f"{path}/booking?outbound={outbound_id}&return={return_entry['id']}"
+                )
+                assert response.status_code == 302
+                checked += 1
     assert checked
 
 
@@ -516,13 +523,13 @@ def test_more_endpoint_raises_the_revision_and_keeps_every_option_id(finished):
 
 def test_option_ids_of_a_city_survive_confirming_more_of_it(searched):
     from flight_search.search import confirm_more
-    from flight_search.web_results import outbound_choices
+    from flight_search.web_results import project_outbound_choices
 
     result, cache, budget = searched
-    before = outbound_choices(result)
+    before = project_outbound_choices(result).payload()
 
     more = confirm_more(result, LISBON, 1, cache=cache, budget=budget)
-    after = outbound_choices(more)
+    after = project_outbound_choices(more).payload()
 
     lisbon = [
         option_id
@@ -535,3 +542,22 @@ def test_option_ids_of_a_city_survive_confirming_more_of_it(searched):
         "options"
     ]
     assert len(after["options"]) > len(before["options"])
+
+
+def test_confirming_more_turns_an_estimated_cell_into_a_checked_one(searched):
+    from flight_search.result_view import build_roundtrip_matrix
+    from flight_search.search import confirm_more
+    from flight_search.web_results import confirmed_pairs
+
+    result, cache, budget = searched
+    start, end = date(2027, 3, 5), date(2027, 3, 14)
+    depart, ret = (date(2027, 3, 12) - start).days, (end - start).days
+
+    def cell(searched_result):
+        pairs = confirmed_pairs(searched_result, searched_result.request.settings)
+        matrix = build_roundtrip_matrix(searched_result, pairs, start=start, end=end)
+        return matrix["matrix"]["FRA"]["pairs"][BARCELONA][depart][ret]
+
+    assert cell(result)[0] == "estimate"
+    more = confirm_more(result, BARCELONA, 1, cache=cache, budget=budget)
+    assert cell(more)[0] == "found"
