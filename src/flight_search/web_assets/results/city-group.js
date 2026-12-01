@@ -1,6 +1,5 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
-import { loadMore } from '../api.js';
-import { applyAnswer, currentRun, openFolds, store } from '../store.js';
+import { currentRun, loadMoreForCity, useStore } from '../store.js';
 import { currencyOf, lowestPrice } from '../view-model.js';
 import { countryName, money, priceRange } from './format.js';
 
@@ -17,6 +16,7 @@ export default {
     panel: String,
   },
   setup(props) {
+    const store = useStore();
     const run = computed(() => currentRun(store));
     const data = computed(() => run.value.data);
     const currency = computed(() => currencyOf(data.value));
@@ -47,22 +47,6 @@ export default {
       return ` · ${remaining} offen · ${priceRange(low, high, currency.value)} geschätzt · ≤ ${next_requests} Anfragen`;
     });
 
-    async function load() {
-      const { cityKey } = props;
-      const started = run.value;
-      started.loading[cityKey] = true;
-      delete started.errors[cityKey];
-      try {
-        const answer = await loadMore(started.url, cityKey);
-        applyAnswer(store, started.url, answer);
-        if (currentRun(store)?.url === started.url) openFolds(store, cityKey);
-      } catch (error) {
-        started.errors[cityKey] = error.message;
-      } finally {
-        delete started.loading[cityKey];
-      }
-    }
-
     return {
       countryName,
       pending,
@@ -74,7 +58,7 @@ export default {
       summary,
       label,
       note,
-      load,
+      load: () => loadMoreForCity(store, props.cityKey),
     };
   },
   template: /* HTML */ `

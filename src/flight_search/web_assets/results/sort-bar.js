@@ -1,4 +1,4 @@
-import { store, toggleSort } from '../store.js';
+import { toggleSort, useStore } from '../store.js';
 
 const criteria = [
   { key: 'price', label: 'Preis' },
@@ -11,6 +11,7 @@ const criteria = [
 export default {
   name: 'SortBar',
   setup() {
+    const store = useStore();
     const ascending = (key) =>
       store.view.sort.key !== key || store.view.sort.ascending;
     return {

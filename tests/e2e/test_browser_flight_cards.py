@@ -41,7 +41,9 @@ def search(page: Page, app_url: str) -> None:
 def run_data(page: Page) -> dict:
     return page.evaluate(
         """async () => {
-            const { store } = await import('/assets/store.js');
+            const { storeKey } = await import('/assets/store.js');
+            const app = document.querySelector('#app').__vue_app__;
+            const store = app._context.provides[storeKey];
             const run = store.runs.roundtrip;
             return {
                 url: run.url,

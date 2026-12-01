@@ -1,5 +1,5 @@
 import { computed, nextTick } from '../vendor/vue.esm-browser.prod.js';
-import { currentRun, store } from '../store.js';
+import { currentRun, useStore } from '../store.js';
 import {
   citiesOf,
   cityGroups,
@@ -28,6 +28,7 @@ export default {
   name: 'ResultsApp',
   components: { CityGroup, OutboundFirst, PairCard, SortBar },
   setup() {
+    const store = useStore();
     const run = computed(() => currentRun(store));
     const data = computed(() => run.value.data);
     const currency = computed(() => currencyOf(data.value));

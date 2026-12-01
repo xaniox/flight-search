@@ -1,9 +1,10 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
-import { store } from '../store.js';
+import { useStore } from '../store.js';
 
 export default {
   name: 'RequestEstimate',
   setup() {
+    const store = useStore();
     return { estimate: computed(() => store.estimate) };
   },
   template: /* HTML */ `
