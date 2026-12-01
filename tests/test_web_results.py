@@ -516,6 +516,17 @@ def test_outbound_keys_take_the_best_compatible_return_per_key():
         "travel": 300,
         "stops": 1,
     }
+    returns = projection["returns_by_outbound"][outbound_id]
+    by_flight = {
+        next(iter(flight_numbers(projection, [row["id"]]))): row for row in returns
+    }
+    assert set(by_flight) == {"21", "22", "23"}
+    assert by_flight["21"]["keys"] == {"price": 140, "travel": 600, "stops": 3}
+    assert by_flight["22"]["keys"] == {"price": 190, "travel": 300, "stops": 2}
+    assert by_flight["23"]["keys"] == {"price": 195, "travel": 380, "stops": 1}
+    assert [by_flight[n]["stay_minutes"] for n in ("21", "22", "23")] == [60, 120, 150]
+    assert {row["date"] for row in returns} == {SUNDAY.isoformat()}
+    assert len({row["rank"] for row in returns}) == 3
 
 
 def test_an_outbound_without_a_compatible_return_has_no_keys():
@@ -646,11 +657,17 @@ def test_price_keys_round_to_cents_so_equal_prices_tie():
 
     pairs = pair_results(result, result.request.settings)["pairs"]
     assert [pair["keys"]["price"] for pair in pairs] == [20.3, 20.3]
-    options = outbound_choices(result)["options"]
+    choices = outbound_choices(result)
+    options = choices["options"]
     assert sorted(o["keys"]["price"] for o in options.values() if "keys" in o) == [
         20.3,
         20.3,
     ]
+    assert sorted(
+        row["keys"]["price"]
+        for returns in choices["returns_by_outbound"].values()
+        for row in returns
+    ) == [20.3, 20.3]
 
 
 def test_oneway_results_rank_price_ties_globally_and_report_each_citys_best():

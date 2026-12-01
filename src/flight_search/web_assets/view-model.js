@@ -13,14 +13,6 @@ export function currencyOf(data) {
   return data.currency || data.pairs?.[0]?.currency || 'EUR';
 }
 
-export function canCombine(outbound, inbound) {
-  return (
-    !Number.isFinite(outbound.arrival_utc) ||
-    !Number.isFinite(inbound.departure_utc) ||
-    inbound.departure_utc >= outbound.arrival_utc
-  );
-}
-
 // Orders rows by `keys[sort.key]` in the chosen direction; a tie goes to the
 // lower price, then to the lower rank of the search core, in either direction.
 export function resultOrder({ key, ascending }) {
@@ -59,15 +51,12 @@ export function onewayRows({ cities, options }) {
 
 // One row per outbound flight that combines with at least one return flight,
 // with the keys the backend gives it from its best compatible returns.
-export function outboundRows({ options, outbound_groups, return_groups }) {
+export function outboundRows({
+  options,
+  outbound_groups,
+  returns_by_outbound,
+}) {
   return outbound_groups.flatMap((group) => {
-    const returnGroups = group.return_groups.map((id) => ({
-      date: return_groups[id].date,
-      options: return_groups[id].options.map((id) => ({
-        id,
-        option: options[id],
-      })),
-    }));
     return group.options.flatMap((id) => {
       const outbound = options[id];
       if (!outbound.keys) return [];
@@ -75,7 +64,10 @@ export function outboundRows({ options, outbound_groups, return_groups }) {
         {
           id,
           outbound,
-          returnGroups,
+          returns: returns_by_outbound[id].map((entry) => ({
+            ...entry,
+            option: options[entry.id],
+          })),
           city: group.city,
           country: group.country,
           cityKey: group.city_key,
@@ -144,25 +136,10 @@ export function keptSelection(rows, previous, id, sort) {
   );
 }
 
-// The return flights that fit the outbound row, each keyed as the round trip
-// of both flights, sorted, with the price of the cheapest one.
+// Sort the compatible return flights projected by the backend.
 export function returnEntries(row, sort) {
-  const { outbound } = row;
-  const entries = row.returnGroups
-    .flatMap(({ date, options }) =>
-      options.map(({ id, option }) => ({ id, option, date })),
-    )
-    .map((entry, rank) => ({ ...entry, rank }))
-    .filter(({ option }) => canCombine(outbound, option))
-    .map((entry) => {
-      const { option } = entry;
-      const keys = {
-        price: Math.round((outbound.price + option.price) * 100) / 100,
-        travel: outbound.duration + option.duration,
-        stops: outbound.stops + option.stops,
-      };
-      return { ...entry, price: keys.price, keys };
-    })
+  const entries = row.returns
+    .map((entry) => ({ ...entry, price: entry.keys.price }))
     .sort(resultOrder(sort));
   const cheapest = Math.min(...entries.map((entry) => entry.option.price));
   return { entries, cheapest };
