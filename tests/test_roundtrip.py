@@ -86,37 +86,20 @@ def test_prepare_roundtrip_rejects_past_start_before_loading_airports():
     airport_loader.assert_not_called()
 
 
-def test_roundtrip_resources_apply_the_preview_estimate_at_the_budget_boundary(
-    tmp_path,
-):
-    from flight_search.roundtrip import RoundtripBudgetError, prepare_roundtrip
+def test_create_search_resources_uses_the_supplied_cache_settings_and_limit(tmp_path):
+    from flight_search.search_setup import create_search_resources
 
-    airport_loader = Mock(return_value=(LISBON,))
-    at_limit = prepare_roundtrip(
-        roundtrip_query(max_requests=4), today=TODAY, airport_loader=airport_loader
-    )
-    over_limit = prepare_roundtrip(
-        roundtrip_query(max_requests=3), today=TODAY, airport_loader=airport_loader
-    )
-
-    assert at_limit.estimated_requests == over_limit.estimated_requests == 4
-    cache_dir = tmp_path / "roundtrip"
-    cache, budget = at_limit.create_resources(
-        cache_dir=cache_dir, cache_ttl="30m", cache_enabled=False
+    cache, budget = create_search_resources(
+        cache_dir=tmp_path, cache_ttl="30m", cache_enabled=False, request_limit=4
     )
 
     assert isinstance(cache, Cache)
-    assert cache.directory == cache_dir
+    assert cache.directory == tmp_path
     assert cache.ttl == timedelta(minutes=30)
     assert cache.enabled is False
     assert isinstance(budget, RequestBudget)
-    assert budget.limit == at_limit.estimated_requests
+    assert budget.limit == 4
     assert budget.used == 0
-
-    with pytest.raises(RoundtripBudgetError):
-        over_limit.create_resources(
-            cache_dir=cache_dir, cache_ttl="30m", cache_enabled=False
-        )
 
 
 def test_prepare_roundtrip_rejects_too_many_date_pairs_even_without_budget(monkeypatch):

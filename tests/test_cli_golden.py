@@ -300,14 +300,33 @@ def test_too_many_date_pairs_exit_2_without_expanding_them(
     assert "date pairs" in (captured.out + captured.err).lower()
 
 
-def test_roundtrip_still_enforces_max_requests(offline, capsys, monkeypatch):
+@pytest.mark.parametrize("command", ["roundtrip", "oneway"])
+def test_cli_enforces_max_requests_before_fetching(
+    command, offline, capsys, monkeypatch
+):
     fetch = Mock(side_effect=AssertionError("Over-budget CLI run must not fetch"))
     monkeypatch.setattr(fli_api, "detail_results", fetch)
+    _, *shared_args = BASE_ARGS
 
-    code = cli.main([*BASE_ARGS, "--max-requests", "1", "--cache-dir", str(offline)])
+    code = cli.main(
+        [
+            command,
+            *shared_args,
+            "--region",
+            "europe",
+            "--max-requests",
+            "1",
+            "--cache-dir",
+            str(offline),
+        ]
+    )
 
     assert code == 2
-    assert "above --max-requests 1" in capsys.readouterr().err
+    assert re.fullmatch(
+        r"Error: this run needs ~[0-9]+ requests, above --max-requests 1\. "
+        r"Narrow the destinations or the dates, or raise the limit\.\n",
+        capsys.readouterr().err,
+    )
     fetch.assert_not_called()
 
 

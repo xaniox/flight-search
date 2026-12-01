@@ -14,6 +14,7 @@ from uuid import uuid4
 from flask import Flask, jsonify, redirect, request
 from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 
+from flight_search import search_setup
 from flight_search.airports import AirportDataError, load_airports
 from flight_search.cache import Cache
 from flight_search.destinations import BrowserDestinationChoice, DestinationChoice
@@ -343,11 +344,11 @@ def create_app(
                     requests=plan.estimated_requests,
                     over_limit=plan.estimated_requests > plan.max_requests,
                 )
-            cache, budget = plan.create_resources(
+            cache, budget = search_setup.create_search_resources(
                 cache_dir=cache_dir,
                 cache_ttl=cache_ttl,
                 cache_enabled=cache_enabled,
-                enforce_budget=False,
+                request_limit=None,
             )
         except ValueError as exc:
             return jsonify(error=str(exc)), 400

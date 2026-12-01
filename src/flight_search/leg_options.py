@@ -5,11 +5,25 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date
 
+from fli.models import TimeRestrictions
+
 from flight_search import fli_api
 from flight_search.cache import Cache
 from flight_search.combine import FlightOption, options_from_cache, options_from_results
 from flight_search.config import SearchSettings
 from flight_search.fli_api import RequestBudget
+
+LegTransport = Callable[
+    [
+        tuple[str, ...],
+        tuple[str, ...],
+        date,
+        str,
+        TimeRestrictions | None,
+        SearchSettings,
+    ],
+    list,
+]
 
 
 def fetch_leg_options(
@@ -23,6 +37,7 @@ def fetch_leg_options(
     settings: SearchSettings,
     cache: Cache,
     budget: RequestBudget,
+    transport: LegTransport | None = None,
     before_acquire: Callable[[], None] | None = None,
     before_request: Callable[[], None] | None = None,
 ) -> list[FlightOption]:
@@ -39,7 +54,8 @@ def fetch_leg_options(
     budget.acquire()
     if before_request:
         before_request()
-    results = fli_api.fetch_leg(home, codes, day, direction, restrictions, settings)
+    fetch = transport if transport is not None else fli_api.fetch_leg
+    results = fetch(home, codes, day, direction, restrictions, settings)
     options = options_from_results(results)
     cache.put(key, [option.to_dict() for option in options])
     return options

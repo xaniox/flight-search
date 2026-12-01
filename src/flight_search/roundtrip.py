@@ -5,11 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
-from pathlib import Path
-from typing import Protocol
 
 from flight_search.airports import AirportInfo, load_airports
-from flight_search.cache import Cache, default_cache_dir, parse_duration
 from flight_search.candidates import request_estimate
 from flight_search.config import Coordinate, SearchSettings
 from flight_search.dates import (
@@ -27,8 +24,13 @@ from flight_search.destinations import (
     explicit_codes,
     select_destinations,
 )
-from flight_search.fli_api import RequestBudget, destination_batch_size, resolve_airport
+from flight_search.fli_api import destination_batch_size, resolve_airport
 from flight_search.search import SearchRequest
+from flight_search.search_setup import (
+    AirportLoader,
+    SearchInputError,
+    parse_airline_codes,
+)
 from flight_search.windows import (
     DepartureWindow,
     ReturnWindow,
@@ -37,27 +39,8 @@ from flight_search.windows import (
 )
 
 
-class RoundtripError(ValueError):
+class RoundtripError(SearchInputError):
     """Invalid round-trip search parameters."""
-
-    def __init__(self, message: str, *, warnings: tuple[str, ...] = ()) -> None:
-        super().__init__(message)
-        self.warnings = warnings
-
-
-class AirlineError(RoundtripError):
-    """An entry is not an IATA airline code."""
-
-
-class RoundtripBudgetError(RoundtripError):
-    """The prepared search estimate exceeds the configured budget."""
-
-    def __init__(self, estimated_requests: int, max_requests: int) -> None:
-        super().__init__(
-            f"Estimated requests ({estimated_requests}) exceed the limit ({max_requests})."
-        )
-        self.estimated_requests = estimated_requests
-        self.max_requests = max_requests
 
 
 MAX_DATE_PAIRS = 100_000
@@ -73,10 +56,6 @@ class RoundtripDatePairError(RoundtripError):
         )
         self.date_pairs = date_pairs
         self.max_date_pairs = max_date_pairs
-
-
-class AirportLoader(Protocol):
-    def __call__(self, *, include_small: bool) -> tuple[AirportInfo, ...]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,41 +95,6 @@ class RoundtripPlan:
     return_days: frozenset[int]
     depart_dates: tuple[date, ...]
     return_dates: tuple[date, ...]
-
-    def create_resources(
-        self,
-        *,
-        cache_dir: Path | None,
-        cache_ttl: str,
-        cache_enabled: bool,
-        enforce_budget: bool = True,
-    ) -> tuple[Cache, RequestBudget]:
-        limit = self.max_requests if enforce_budget else None
-        if limit is not None and self.estimated_requests > limit:
-            raise RoundtripBudgetError(self.estimated_requests, limit)
-
-        ttl = parse_duration(cache_ttl)
-        cache = Cache(
-            directory=cache_dir or default_cache_dir(),
-            ttl=ttl,
-            enabled=cache_enabled,
-        )
-        return cache, RequestBudget(limit)
-
-
-def parse_airline_codes(values: tuple[str, ...], *, source: str) -> frozenset[str]:
-    codes = set()
-    for part in values:
-        entry = part.strip()
-        if not entry:
-            continue
-        if not (len(entry) == 2 and entry.isascii() and entry.isalnum()):
-            raise AirlineError(
-                f"{source} entry {entry!r} is not an airline code "
-                "(two letters or digits)."
-            )
-        codes.add(entry.upper())
-    return frozenset(codes)
 
 
 def resolve_roundtrip_destinations(
