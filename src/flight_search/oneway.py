@@ -322,7 +322,9 @@ def prepare_oneway(
 
 
 @dataclass(slots=True)
-class _Outcome:
+class OnewayOutcome:
+    """What one fetch of a day and destination set brought."""
+
     flights: list[OnewayFlight] = field(default_factory=list)
     failure: OnewayFailure | None = None
     requested: bool = False
@@ -347,7 +349,7 @@ class _Tally:
     aborted: threading.Event = field(default_factory=threading.Event)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def add(self, outcome: _Outcome) -> None:
+    def add(self, outcome: OnewayOutcome) -> None:
         if outcome.skipped:
             return
         with self.lock:
@@ -362,6 +364,62 @@ class _Tally:
                 self.done >= 20 and self.failed / self.done > self.failure_ratio
             ):
                 self.aborted.set()
+
+
+def fetch_oneway(
+    plan: OnewayPlan,
+    day: date,
+    codes: tuple[str, ...],
+    *,
+    cache: Cache,
+    budget: RequestBudget,
+    transport: LegTransport | None = None,
+    cancel: threading.Event | None = None,
+) -> OnewayOutcome:
+    """Fetch one day and destination set; a failure is recorded, not raised."""
+    restrictions = plan.window.restrictions()
+    # The cache key ignores the order in which the origins were given.
+    home_key = tuple(sorted(plan.origins))
+    outcome = OnewayOutcome()
+    if cancel is not None and cancel.is_set():
+        outcome.skipped = True
+        return outcome
+
+    def sent() -> None:
+        outcome.requested = True
+
+    try:
+        options = fetch_leg_options(
+            batch_key(home_key, codes, day, "out", plan.settings, restrictions),
+            home=plan.origins,
+            codes=codes,
+            day=day,
+            direction="out",
+            restrictions=restrictions,
+            settings=plan.settings,
+            cache=cache,
+            budget=budget,
+            transport=transport,
+            cancel=cancel,
+            before_request=sent,
+        )
+    except SearchCancelled:
+        outcome.skipped = True
+        return outcome
+    except Exception as exc:  # noqa: BLE001 - one bad fetch must not kill the run
+        message = (
+            str(exc)
+            if isinstance(exc, BudgetExceeded)
+            else f"{type(exc).__name__}: {exc}"
+        )
+        outcome.failure = OnewayFailure(day, codes, message)
+        return outcome
+    options = filter_departures(options, plan.window)
+    options = filter_airlines(options, plan.airlines, plan.allow_codeshare)
+    outcome.flights = [
+        OnewayFlight(day, option) for option in options if option.destination in codes
+    ]
+    return outcome
 
 
 def run_oneway(
@@ -385,61 +443,21 @@ def run_oneway(
     A cancel set only after every fetch has started does not discard the result;
     the caller (the web server) checks the event itself before publishing.
     """
-    restrictions = plan.window.restrictions()
-    # The cache key ignores the order in which the origins were given.
-    home_key = tuple(sorted(plan.origins))
-
     tally = _Tally(failure_ratio, min_consecutive_failures)
 
-    def fetch(day: date, codes: tuple[str, ...]) -> _Outcome:
+    def fetch(day: date, codes: tuple[str, ...]) -> OnewayOutcome:
         if tally.aborted.is_set():
-            return _Outcome()
-        outcome = load(day, codes)
+            return OnewayOutcome()
+        outcome = fetch_oneway(
+            plan,
+            day,
+            codes,
+            cache=cache,
+            budget=budget,
+            transport=transport,
+            cancel=cancel,
+        )
         tally.add(outcome)
-        return outcome
-
-    def load(day: date, codes: tuple[str, ...]) -> _Outcome:
-        outcome = _Outcome()
-        if cancel is not None and cancel.is_set():
-            outcome.skipped = True
-            return outcome
-
-        def sent() -> None:
-            outcome.requested = True
-
-        try:
-            options = fetch_leg_options(
-                batch_key(home_key, codes, day, "out", plan.settings, restrictions),
-                home=plan.origins,
-                codes=codes,
-                day=day,
-                direction="out",
-                restrictions=restrictions,
-                settings=plan.settings,
-                cache=cache,
-                budget=budget,
-                transport=transport,
-                cancel=cancel,
-                before_request=sent,
-            )
-        except SearchCancelled:
-            outcome.skipped = True
-            return outcome
-        except Exception as exc:  # noqa: BLE001 - one bad fetch must not kill the run
-            message = (
-                str(exc)
-                if isinstance(exc, BudgetExceeded)
-                else f"{type(exc).__name__}: {exc}"
-            )
-            outcome.failure = OnewayFailure(day, codes, message)
-            return outcome
-        options = filter_departures(options, plan.window)
-        options = filter_airlines(options, plan.airlines, plan.allow_codeshare)
-        outcome.flights = [
-            OnewayFlight(day, option)
-            for option in options
-            if option.destination in codes
-        ]
         return outcome
 
     fetches = plan.fetches
