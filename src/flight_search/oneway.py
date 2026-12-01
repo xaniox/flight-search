@@ -51,8 +51,12 @@ from flight_search.fli_api import (
     resolve_airport,
 )
 from flight_search.leg_options import fetch_leg_options
-from flight_search.roundtrip import AirportLoader, RoundtripError, parse_airline_codes
 from flight_search.search import SearchProgress
+from flight_search.search_setup import (
+    AirportLoader,
+    SearchInputError,
+    parse_airline_codes,
+)
 from flight_search.windows import DepartureWindow, TimeWindowError, parse_clock
 
 # LOG-DECISION-99: up to 13 distinct origins share every request, so at least
@@ -109,6 +113,9 @@ class OnewayQuery:
 
 @dataclass(frozen=True, slots=True)
 class OnewayPlan:
+    start: date
+    end: date
+    depart_days: frozenset[int]
     origins: tuple[str, ...]
     days: tuple[date, ...]
     destinations: tuple[AirportInfo, ...]
@@ -203,7 +210,9 @@ def _settings(settings: SearchSettings) -> SearchSettings:
     return settings
 
 
-def _days(query: OnewayQuery, today: date) -> tuple[date, ...]:
+def _dates(
+    query: OnewayQuery, today: date
+) -> tuple[date, date, frozenset[int], tuple[date, ...]]:
     start, end = parse_date(query.start), parse_date(query.end)
     if start < today:
         raise OnewayError(f"start date {start} is in the past.")
@@ -217,7 +226,7 @@ def _days(query: OnewayQuery, today: date) -> tuple[date, ...]:
     )
     if not days:
         raise OnewayError("no departure day matches the weekdays inside the range.")
-    return days
+    return start, end, weekdays, days
 
 
 def _destinations(
@@ -257,17 +266,18 @@ def prepare_oneway(
     *,
     today: date,
     airport_loader: AirportLoader = load_airports,
+    airline_source: str = "airline_codes",
 ) -> OnewayPlan:
     """Validate the query and plan its fetches without sending a request."""
     settings = _settings(query.settings)
     try:
-        days = _days(query, today)
+        start, end, depart_days, days = _dates(query, today)
         window = DepartureWindow(
             after=parse_clock(query.depart_after) if query.depart_after else None,
             before=parse_clock(query.depart_before) if query.depart_before else None,
         )
-        airlines = parse_airline_codes(query.airline_codes, source="airline_codes")
-    except (DateError, TimeWindowError, RoundtripError) as exc:
+        airlines = parse_airline_codes(query.airline_codes, source=airline_source)
+    except (DateError, TimeWindowError, SearchInputError) as exc:
         raise OnewayError(str(exc)) from exc
     origins = _origins(query.origins)
 
@@ -282,6 +292,9 @@ def prepare_oneway(
     )
     by_code = {a.iata: a for a in (*broad, *explicit)}
     return OnewayPlan(
+        start=start,
+        end=end,
+        depart_days=depart_days,
         origins=origins,
         days=days,
         destinations=tuple(by_code[code] for code in sorted(by_code)),

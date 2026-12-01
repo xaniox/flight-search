@@ -34,7 +34,6 @@ from flight_search.airports import (
     distance_km,
     load_airports,
 )
-from flight_search.cache import Cache, default_cache_dir, parse_duration
 from flight_search.config import (
     DEFAULT_COUNTRY,
     DEFAULT_CURRENCY,
@@ -42,14 +41,11 @@ from flight_search.config import (
     DEFAULT_LANGUAGE,
     DEFAULT_MAX_DISTANCE_KM,
     KARLSRUHE,
-    WEEKDAY_NAMES,
     SearchSettings,
 )
-from flight_search.dates import parse_date, parse_weekdays
 from flight_search.destinations import DestinationChoice, select_destinations
 from flight_search.detail import add_roundtrip_comparison
 from flight_search.discover import DiscoveryAborted, plan_batches
-from flight_search.fli_api import RequestBudget
 from flight_search.links import attach_links
 from flight_search.oneway import (
     OnewayAborted,
@@ -70,15 +66,16 @@ from flight_search.render import (
     results_payload,
 )
 from flight_search.roundtrip import (
-    AirlineError,
-    RoundtripBudgetError,
-    RoundtripError,
     RoundtripQuery,
-    parse_airline_codes,
     prepare_roundtrip,
     resolve_roundtrip_destinations,
 )
 from flight_search.search import run_search
+from flight_search.search_setup import (
+    AirlineError,
+    SearchInputError,
+    create_search_resources,
+)
 from flight_search.settings_file import (
     BUILT_IN_REGIONS,
     ConfigError,
@@ -900,6 +897,17 @@ def _write_output(payload: dict, path: Path, error_console: Console) -> bool:
     return True
 
 
+def _request_limit_exceeded(estimate: int, limit: int, console: Console) -> bool:
+    if estimate <= limit:
+        return False
+    console.print(
+        f"[bold red]Error:[/bold red] this run needs ~{estimate} requests, "
+        f"above --max-requests {limit}. Narrow the destinations or the dates, "
+        "or raise the limit."
+    )
+    return True
+
+
 def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
     started = monotonic()
     console = Console()
@@ -915,7 +923,7 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
             destination_resolver=lambda: _select_airports(args),
             airline_source=airline_source,
         )
-    except RoundtripError as exc:
+    except SearchInputError as exc:
         for warning in exc.warnings:
             error_console.print(f"[yellow]warning:[/yellow] {warning}")
         error_console.print(
@@ -1001,16 +1009,16 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
             error_console.print(f"  … and {len(pairs) - 10} more date pairs")
         return 0
 
-    try:
-        cache, budget = plan.create_resources(
-            cache_dir=args.cache_dir, cache_ttl=args.cache_ttl, cache_enabled=args.cache
-        )
-    except RoundtripBudgetError as exc:
-        error_console.print(
-            f"[bold red]Error:[/bold red] this run needs ~{exc.estimated_requests} requests, "
-            f"above --max-requests {exc.max_requests}. Narrow the region or raise the limit."
-        )
+    if _request_limit_exceeded(
+        plan.estimated_requests, args.max_requests, error_console
+    ):
         return 2
+    cache, budget = create_search_resources(
+        cache_dir=args.cache_dir,
+        cache_ttl=args.cache_ttl,
+        cache_enabled=args.cache,
+        request_limit=args.max_requests,
+    )
     logger.debug(
         "Cache: %s", f"enabled (TTL {args.cache_ttl})" if cache.active else "disabled"
     )
@@ -1204,18 +1212,16 @@ def _oneway_fetch_groups(plan: OnewayPlan) -> str:
     return parts[0] if len(parts) == 1 else f"({' + '.join(parts)})"
 
 
-def _print_oneway_header(
-    plan: OnewayPlan, args, weekdays: frozenset[int], console: Console
-) -> None:
+def _print_oneway_header(plan: OnewayPlan, console: Console) -> None:
     days = len(plan.days)
     cities = build_city_groups(plan.destinations)
+    weekdays = plan.depart_days
     depart = "every day" if len(weekdays) == 7 else _weekday_label(weekdays)
     window = plan.window.label()
     console.print()
     console.print(f"[bold]One-way flights from {', '.join(plan.origins)}[/bold]")
     console.print(
-        f"{_date_label(parse_date(args.start))} – {_date_label(parse_date(args.end))}"
-        f" · depart {depart}"
+        f"{_date_label(plan.start)} – {_date_label(plan.end)} · depart {depart}"
     )
     console.print(
         "Any departure time"
@@ -1240,17 +1246,14 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
     reporter = Reporter(console=error_console, quiet=args.quiet)
 
     try:
-        parse_airline_codes(
-            tuple(args.airlines.split(",")), source=_airline_source(args)
-        )
         plan = prepare_oneway(
-            _oneway_query(args), today=date.today(), airport_loader=load_airports
+            _oneway_query(args),
+            today=date.today(),
+            airport_loader=load_airports,
+            airline_source=_airline_source(args),
         )
-        weekdays = parse_weekdays(
-            (args.depart_days,) if args.depart_days else WEEKDAY_NAMES
-        )
-    except (OnewayError, AirlineError) as exc:
-        for warning in getattr(exc, "warnings", ()):
+    except OnewayError as exc:
+        for warning in exc.warnings:
             error_console.print(f"[yellow]warning:[/yellow] {warning}")
         error_console.print(
             f"[bold red]Error:[/bold red] {escape(str(exc))}", soft_wrap=True
@@ -1267,8 +1270,8 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
         "single airports · estimated requests: %d (budget: %d)",
         "Dry run" if args.dry_run else "Plan",
         ", ".join(plan.origins),
-        args.start,
-        args.end,
+        plan.start,
+        plan.end,
         len(plan.days),
         len(plan.destinations),
         len(plan.batches),
@@ -1277,7 +1280,7 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
         args.max_requests,
     )
     if args.format == "text":
-        _print_oneway_header(plan, args, weekdays, console)
+        _print_oneway_header(plan, console)
 
     if args.dry_run:
         if args.format == "json":
@@ -1289,18 +1292,16 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
             error_console.print(f"  … and {len(plan.days) - 10} more departure days")
         return 0
 
-    if plan.estimated_requests > args.max_requests:
-        error_console.print(
-            f"[bold red]Error:[/bold red] this run needs ~{plan.estimated_requests} "
-            f"requests, above --max-requests {args.max_requests}. Narrow the "
-            "destinations or the dates, or raise the limit."
-        )
+    if _request_limit_exceeded(
+        plan.estimated_requests, args.max_requests, error_console
+    ):
         return 2
     try:
-        cache = Cache(
-            directory=args.cache_dir or default_cache_dir(),
-            ttl=parse_duration(args.cache_ttl),
-            enabled=args.cache,
+        cache, budget = create_search_resources(
+            cache_dir=args.cache_dir,
+            cache_ttl=args.cache_ttl,
+            cache_enabled=args.cache,
+            request_limit=args.max_requests,
         )
     except (ValueError, OverflowError) as exc:
         error_console.print(
@@ -1309,7 +1310,6 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
             soft_wrap=True,
         )
         return 2
-    budget = RequestBudget(args.max_requests)
 
     try:
         result = run_oneway(plan, cache=cache, budget=budget, progress=reporter)
@@ -1375,9 +1375,9 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
     }
     query = {
         "origins": list(plan.origins),
-        "depart_days": sorted(weekdays),
-        "start": parse_date(args.start).isoformat(),
-        "end": parse_date(args.end).isoformat(),
+        "depart_days": sorted(plan.depart_days),
+        "start": plan.start.isoformat(),
+        "end": plan.end.isoformat(),
         "regions": list(_csv(args.region)) if args.region else None,
         "countries": list(_csv_tuple(args.countries)) if args.countries else None,
         "destinations": list(_csv_tuple(args.dest)) if args.dest else None,
