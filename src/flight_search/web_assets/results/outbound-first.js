@@ -17,25 +17,18 @@ const ReturnCard = {
     bookingUrl: String,
   },
   setup(props) {
-    const stay = computed(() => {
-      const { arrival_utc } = props.outbound;
-      const { departure_utc } = props.entry.option;
-      return Number.isInteger(arrival_utc) && Number.isInteger(departure_utc)
-        ? Math.floor((departure_utc - arrival_utc) / 60)
-        : null;
-    });
     const links = computed(() => [
       [props.outbound.booking_url, 'Hinflug'],
       [props.entry.option.booking_url, 'Rückflug'],
       [props.bookingUrl, 'Hin & zurück'],
     ]);
-    return { countLabel, dateLabel, stay, links };
+    return { countLabel, dateLabel, links };
   },
   template: /* HTML */ `
     <flight-card
       :outbound="outbound"
       :inbound="entry.option"
-      :stay="stay"
+      :stay="entry.stay_minutes"
       :travel="entry.keys.travel"
       :links="links"
     >

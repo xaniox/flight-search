@@ -169,10 +169,26 @@ def outbound_choices(keys):
                 "country": "PT",
                 "date": "2026-12-04",
                 "options": ["out-1"],
-                "return_groups": ["g"],
             }
         ],
-        "return_groups": {"g": {"date": "2026-12-06", "options": ["ret-1", "ret-2"]}},
+        "returns_by_outbound": {
+            "out-1": [
+                {
+                    "id": "ret-1",
+                    "date": "2026-12-06",
+                    "keys": {"price": 411, "travel": 622, "stops": 4},
+                    "rank": 9,
+                    "stay_minutes": 60,
+                },
+                {
+                    "id": "ret-2",
+                    "date": "2026-12-06",
+                    "keys": {"price": 433, "travel": 344, "stops": 2},
+                    "rank": 8,
+                    "stay_minutes": 180,
+                },
+            ]
+        },
     }
 
 
@@ -205,26 +221,30 @@ def test_an_outbound_without_keys_has_no_row(page: Page, app_url: str):
         ("travel", False, ["ret-1", "ret-2"]),
     ],
 )
-def test_return_entries_sort_by_the_sum_of_both_flights(
+def test_return_entries_sort_by_keys_supplied_by_the_backend(
     page: Page, app_url: str, key: str, ascending: bool, order: list[str]
 ):
-    """LOG-REQUIREMENT-15: a return entry is a round trip, its keys the sum of
-    the chosen outbound and the return flight."""
-    entries = evaluate(
+    """LOG-DECISION-86: use the backend keys, rank and stay for each return."""
+    result = evaluate(
         page,
         app_url,
         """const [row] = vm.outboundRows(arg.choices);
-        return vm.returnEntries(row, arg.sort).entries;""",
+        return vm.returnEntries(row, arg.sort);""",
         {
             "choices": outbound_choices({"price": 140, "travel": 300, "stops": 1}),
             "sort": {"key": key, "ascending": ascending},
         },
     )
 
+    assert result["cheapest"] == 40
+    entries = result["entries"]
     assert [entry["id"] for entry in entries] == order
     by_id = {entry["id"]: entry for entry in entries}
-    assert by_id["ret-1"]["keys"] == {"price": 140, "travel": 600, "stops": 3}
-    assert by_id["ret-2"]["keys"] == {"price": 190, "travel": 300, "stops": 1}
+    assert by_id["ret-1"]["keys"] == {"price": 411, "travel": 622, "stops": 4}
+    assert by_id["ret-2"]["keys"] == {"price": 433, "travel": 344, "stops": 2}
+    assert by_id["ret-1"]["rank"] == 9
+    assert by_id["ret-2"]["stay_minutes"] == 180
+    assert by_id["ret-2"]["date"] == "2026-12-06"
 
 
 @pytest.mark.parametrize(
@@ -265,25 +285,6 @@ def test_kept_selection_follows_the_current_sort(
     )
 
     assert actual == selected
-
-
-def test_return_entry_prices_round_to_cents(page: Page, app_url: str):
-    """LOG-DECISION-43: the price key is the price the card shows, the sum
-    rounded to cents, like the keys from the backend (10.10 + 10.20)."""
-    choices = outbound_choices({"price": 20.3, "travel": 300, "stops": 1})
-    choices["options"]["out-1"]["price"] = 10.10
-    choices["options"]["ret-1"]["price"] = 10.20
-    entries = evaluate(
-        page,
-        app_url,
-        """const [row] = vm.outboundRows(arg.choices);
-        return vm.returnEntries(row, { key: 'price', ascending: true }).entries;""",
-        {"choices": choices},
-    )
-
-    assert entries[0]["id"] == "ret-1"
-    assert entries[0]["price"] == 20.3
-    assert entries[0]["keys"]["price"] == 20.3
 
 
 def test_oneway_rows_keep_city_details_and_backend_rank_for_tied_prices(
