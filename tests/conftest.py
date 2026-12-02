@@ -2,7 +2,19 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+
+
+def pytest_configure(config):
+    worker = getattr(config, "workerinput", None)
+    output = config.getoption("--output", default=None)
+    if worker and output:
+        # pytest-playwright clears this directory at the start of each worker.
+        config.option.output = str(
+            Path(output) / worker["testrunuid"] / worker["workerid"]
+        )
 
 
 @pytest.fixture(scope="session", autouse=True)
