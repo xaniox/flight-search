@@ -1,14 +1,9 @@
 """Search form persistence through reloads and server restarts."""
 
 from datetime import date, timedelta
-from threading import Thread
 
 import pytest
-from conftest import AIRPORTS, _defaults
 from playwright.sync_api import Page, expect
-from werkzeug.serving import make_server
-
-from flight_search.web import create_app
 
 
 def submit_button(page: Page):
@@ -124,36 +119,6 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
     assert searches[-1].post_data_json["airline_codes"] == ["LH"]
     assert searches[-1].post_data_json["regions"] == []
     assert searches[-1].post_data_json["countries"] == ["IT"]
-
-
-@pytest.fixture
-def restartable_server():
-    def no_search(*args, cancel=None, **kwargs):
-        raise AssertionError("The form must not start a search")
-
-    def replace_app(**changes):
-        nonlocal app
-        app = create_app(
-            _defaults(**changes),
-            configured_regions={},
-            search_runner=no_search,
-            airport_loader=lambda *, include_small: AIRPORTS,
-            cache_enabled=False,
-        )
-
-    app = None
-    replace_app()
-    server = make_server(
-        "127.0.0.1", 0, lambda env, start: app(env, start), threaded=True
-    )
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}", replace_app
-    finally:
-        server.shutdown()
-        thread.join()
-        server.server_close()
 
 
 def test_restarted_server_restores_dates_and_uses_its_current_date_constraints(

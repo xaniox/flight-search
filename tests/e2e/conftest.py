@@ -8,7 +8,6 @@ Run them with ``uv run --group e2e pytest -m e2e`` after a one-time
 from __future__ import annotations
 
 import sys
-import time
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -21,9 +20,9 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 
 from airport_factory import airport
 from fake_flights import fake_detail_results
-from werkzeug.serving import make_server
+from local_test_server import FlightGates, local_server
 
-from flight_search import fli_api
+from flight_search import fli_api, web
 from flight_search.config import KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
@@ -64,41 +63,68 @@ def _defaults(**changes) -> RoundtripQuery:
     return replace(query, **changes)
 
 
-@pytest.fixture
-def delays() -> dict[str, list[float]]:
-    """Seconds the next one-way fetches to an airport sleep, by airport code.
-
-    A test fills it after the first search, e.g. ``delays["LIS"] = [3.0]`` slows
-    the next confirming fetch to Lisbon; each fetch takes the first entry.
-    """
-    return {}
+@pytest.fixture(autouse=True)
+def start_server_before_browser(request):
+    """Close pages and their pending routes before draining the test server."""
+    for name in ("app_url", "restartable_server"):
+        if name in request.fixturenames:
+            request.getfixturevalue(name)
 
 
 @pytest.fixture
-def app_url(monkeypatch, request, delays):
+def flight_gates() -> FlightGates:
+    return FlightGates()
+
+
+@pytest.fixture
+def app_url(monkeypatch, request, flight_gates):
     """A local server whose searches run the real core against fake flights.
 
     Parametrise it indirectly with a dict to change RoundtripQuery defaults, e.g.
     ``@pytest.mark.parametrize("app_url", [{"per_city": 1}], indirect=True)``.
     """
+    workers: list[Thread] = []
 
-    def slow_detail_results(origins, destinations, *args, **kwargs):
+    def tracked_thread(*args, **kwargs):
+        worker = Thread(*args, **kwargs)
+        workers.append(worker)
+        return worker
+
+    def gated_detail_results(origins, destinations, *args, **kwargs):
         if kwargs.get("return_date") is None:
-            for code in destinations:
-                if delays.get(code):
-                    time.sleep(delays[code].pop(0))
+            flight_gates.wait_for_fetch(destinations)
         return fake_detail_results(origins, destinations, *args, **kwargs)
 
-    monkeypatch.setattr(fli_api, "detail_results", slow_detail_results)
+    monkeypatch.setattr(web, "Thread", tracked_thread)
+    monkeypatch.setattr(fli_api, "detail_results", gated_detail_results)
     app = create_app(
         _defaults(**getattr(request, "param", {})),
         configured_regions={},
         airport_loader=lambda *, include_small: AIRPORTS,
         cache_enabled=False,
     )
-    server = make_server("127.0.0.1", 0, app, threaded=True)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://127.0.0.1:{server.server_port}"
-    server.shutdown()
-    thread.join()
+    with local_server(
+        app, workers=workers, release_workers=flight_gates.release_all
+    ) as url:
+        yield url
+
+
+@pytest.fixture
+def restartable_server():
+    def no_search(*args, cancel=None, **kwargs):
+        raise AssertionError("The form must not start a search")
+
+    def replace_app(**changes):
+        nonlocal app
+        app = create_app(
+            _defaults(**changes),
+            configured_regions={},
+            search_runner=no_search,
+            airport_loader=lambda *, include_small: AIRPORTS,
+            cache_enabled=False,
+        )
+
+    app = None
+    replace_app()
+    with local_server(lambda env, start: app(env, start)) as url:
+        yield url, replace_app

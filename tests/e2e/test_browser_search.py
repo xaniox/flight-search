@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date, timedelta
 from urllib.parse import urljoin
 
 import pytest
@@ -536,40 +537,68 @@ def test_selected_outbound_survives_loading_more_of_another_city(
     expect(page.locator("#selected-context")).to_contain_text(route)
 
 
-def pairs_card_count(page: Page) -> int:
-    return page.locator("#pairs .trip").count()
-
-
 @ONE_PER_CITY
 def test_a_new_search_keeps_its_results_when_an_old_deep_search_finishes(
-    page: Page, app_url: str, delays: dict
+    page: Page, app_url: str, flight_gates
 ):
     responses = watch_states(page)
     search(page, app_url)
-    run_url = responses[-1].url
-    original = pairs_card_count(page)
-    delays["LIS"] = [3.0, 3.0]
+    old = responses[-1].url
+    pending = flight_gates.block_next("LIS")
+    held = []
 
-    confirm_next(page, city_group(page, "#pairs", "Lisbon"))
+    def hold_poll(route):
+        held.append(route)
+
+    page.route(old, hold_poll)
+    with page.expect_request(
+        lambda request: request.method == "GET" and request.url == old
+    ) as watched:
+        confirm_next(page, city_group(page, "#pairs", "Lisbon"))
     expect(page.get_by_role("button", name="Abbrechen", exact=True)).to_be_visible(
         timeout=2000
     )
-    submit = page.get_by_role("button", name="Flüge suchen")
-    submit.click()
+    assert pending.entered.wait(5), "the old job did not reach its flight fetch"
+    start = page.locator("#search [name=start]")
+    replacement = date.fromisoformat(start.input_value()) + timedelta(days=28)
+    page.locator("#search [name=end]").fill(
+        (replacement + timedelta(days=2)).isoformat()
+    )
+    start.fill(replacement.isoformat())
 
-    expect(submit).to_be_enabled(timeout=15_000)
-    expect(page.locator("#results")).to_be_visible(timeout=15_000)
+    with (
+        page.expect_event(
+            "requestfailed", predicate=lambda request: request == watched.value
+        ) as failed_poll,
+        page.expect_response(
+            lambda response: (
+                response.request.method == "POST"
+                and response.url.startswith(f"{old}/cities/")
+                and response.url.endswith("/deep-search/cancel")
+            )
+        ) as cancelled,
+    ):
+        page.get_by_role("button", name="Flüge suchen").click()
+    assert cancelled.value.status == 202
+    assert failed_poll.value.failure == "net::ERR_ABORTED"
+    assert held, "the old watch must have sent a poll"
+    page.unroute(old, hold_poll)
+    headings = page.locator("#pairs .trip-heading")
+    expected_date = replacement.strftime("%d.%m.%Y")
+    expect(headings.first).to_contain_text(expected_date, timeout=15_000)
+    replacement_headings = headings.all_inner_texts()
+
+    pending.release.set()
     page.wait_for_function(
         """async url => {
             const state = await fetch(url, {cache: 'no-store'}).then(r => r.json());
             const action = Object.values(state.result.actions || {})[0];
-            return action && action.status !== 'running';
+            return action && ['done', 'cancelled'].includes(action.status);
         }""",
-        arg=run_url,
+        arg=old,
         timeout=10_000,
     )
-    page.wait_for_timeout(1000)  # a few polls of the page after the old job ended
-    assert pairs_card_count(page) == original
+    expect(headings).to_have_text(replacement_headings, use_inner_text=True)
     expect(deep_button(city_group(page, "#pairs", "Lisbon"))).to_be_enabled()
 
 
@@ -604,7 +633,7 @@ def test_failed_deep_search_can_be_reopened_in_outbound_first(page: Page, app_ur
 
 @ONE_PER_CITY
 def test_running_deep_search_disables_the_same_city_in_both_tabs(
-    page: Page, app_url: str, delays: dict
+    page: Page, app_url: str, flight_gates
 ):
     posts: list = []
     page.on(
@@ -616,7 +645,7 @@ def test_running_deep_search_disables_the_same_city_in_both_tabs(
         ),
     )
     search(page, app_url)
-    delays["LIS"] = [3.0, 3.0]
+    pending = flight_gates.block_next("LIS")
     confirm_next(page, city_group(page, "#pairs", "Lisbon"))
     expect(page.get_by_role("button", name="Abbrechen", exact=True)).to_be_visible(
         timeout=2000
@@ -625,6 +654,6 @@ def test_running_deep_search_disables_the_same_city_in_both_tabs(
     page.get_by_role("tab", name="Hinflug zuerst").click()
     twin = deep_button(city_group(page, "#outbounds", "Lisbon"))
     expect(twin).to_be_disabled(timeout=1000)
-    twin.click(force=True, no_wait_after=True)
-    page.wait_for_timeout(500)
-    assert len(posts) <= 1, posts
+    twin.click(force=True)
+    assert len(posts) == 1, posts
+    pending.release.set()
