@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 from threading import Event
 from time import monotonic, sleep
+from unittest.mock import Mock
 from urllib.parse import quote
 
 from airport_factory import airport
@@ -254,6 +255,8 @@ def test_roundtrip_pair_check_estimates_two_requests_and_confirms_the_pair(
 
 
 def test_roundtrip_pair_check_rejects_a_pair_the_date_rules_exclude(monkeypatch):
+    from flight_search import web
+
     client, start = browser_client()
     fetches = []
 
@@ -271,6 +274,8 @@ def test_roundtrip_pair_check_rejects_a_pair_the_date_rules_exclude(monkeypatch)
     late_index = before["axis"]["ret"].index(late.isoformat())
     assert roundtrip_cell(before, "FRA", LISBON, out_index, late_index) == ["excluded"]
     fetched = len(fetches)
+    worker = Mock()
+    monkeypatch.setattr(web, "Thread", worker)
 
     for depart, ret in (
         (start + timedelta(days=2), start),  # return before departure
@@ -284,7 +289,7 @@ def test_roundtrip_pair_check_rejects_a_pair_the_date_rules_exclude(monkeypatch)
         assert started.status_code == 400, (pair, started.get_data(as_text=True))
         assert started.get_json()["error"], pair
 
-    sleep(0.2)
+    worker.assert_not_called()
     assert len(fetches) == fetched
     assert LISBON not in client.get(path).get_json()["result"].get("actions", {})
 

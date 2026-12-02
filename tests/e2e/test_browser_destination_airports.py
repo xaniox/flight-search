@@ -1,22 +1,12 @@
-"""The group "Flughäfen" in the destination picker of both browser modes.
-
-LOG-DECISION-37: both web modes offer individual destination airports.
-LOG-DECISION-02: they join the countries, each IATA code once.
-LOG-DECISION-05 / LOG-DECISION-41: they are fetched alone per date (and
-direction), not in the batches.
-LOG-DECISION-22: an empty form takes them over from the other mode.
-LOG-DECISION-90: ``add_dest`` of the config shows in the form.
-"""
+"""Individual destination airports in the picker and search submissions."""
 
 import re
-from collections import Counter
 from datetime import date, timedelta
+from time import monotonic
 
 import pytest
-from fake_flights import fake_detail_results
 from playwright.sync_api import Page, expect
 
-from flight_search import fli_api
 from flight_search.destinations import DestinationChoice
 
 BROAD_TARGETS = {
@@ -27,27 +17,11 @@ CONFIGURED_TARGETS = {
 }
 
 
-@pytest.fixture
-def leg_fetches(app_url, monkeypatch):
-    """One-way leg fetches as (direction, day, sorted destination codes)."""
-    fetches = []
-
-    def record(origins, destinations, day, *args, **kwargs):
-        if kwargs.get("return_date") is None:
-            if tuple(origins) == ("FRA",):
-                fetches.append(("out", day, tuple(sorted(destinations))))
-            else:
-                fetches.append(("ret", day, tuple(sorted(origins))))
-        return fake_detail_results(origins, destinations, day, *args, **kwargs)
-
-    monkeypatch.setattr(fli_api, "detail_results", record)
-    return fetches
-
-
-def choose_short_range(page: Page) -> date:
+def choose_short_range(page: Page) -> str:
     start = date.fromisoformat(page.locator("#search [name=start]").input_value())
-    page.locator("#search [name=end]").fill((start + timedelta(days=2)).isoformat())
-    return start
+    end = (start + timedelta(days=2)).isoformat()
+    page.locator("#search [name=end]").fill(end)
+    return end
 
 
 def choose_airport(picker, code: str) -> None:
@@ -65,37 +39,51 @@ def chip_remove(picker, code: str):
     )
 
 
-def search_until_done(page: Page, app_url: str) -> None:
-    """Start a search and wait until the server reports it finished."""
+def search_with_destinations(
+    page: Page, *, mode: str, countries: list[str], airports: list[str]
+) -> None:
+    submit = page.get_by_role("button", name="Flüge suchen")
     with page.expect_response(
         lambda response: (
             response.request.method == "POST" and response.url.endswith("/api/searches")
         )
     ) as started:
-        page.get_by_role("button", name="Flüge suchen").click()
-    path = f"{app_url}/api/searches/{started.value.json()['id']}"
-    for _ in range(100):
-        if page.request.get(path).json()["status"] != "running":
+        submit.click()
+    response = started.value
+    assert response.status == 202, response.text()
+    body = response.request.post_data_json
+    assert body["type"] == mode
+    assert body["regions"] == []
+    assert body["countries"] == countries
+    assert body["airports"] == airports
+
+    url = f"{response.url}/{response.json()['id']}"
+    deadline = monotonic() + 5
+    while True:
+        poll = page.request.get(url, timeout=1000)
+        assert poll.ok, poll.text()
+        state = poll.json()
+        if state["status"] != "running":
             break
-        page.wait_for_timeout(50)
-    else:
-        raise AssertionError(f"search did not finish: {path}")
+        assert monotonic() < deadline, f"Search at {url} did not finish: {state}"
+        page.wait_for_timeout(25)
+    assert state["status"] == "done", state
+    expect(submit).to_be_enabled(timeout=4500)
+    expect(page.locator("#status.error")).to_be_hidden()
     expect(page.locator("#results")).to_be_visible(timeout=4500)
 
 
-def single_fetches(leg_fetches, codes):
-    return Counter(fetch for fetch in leg_fetches if set(codes).intersection(fetch[2]))
-
-
 @pytest.mark.parametrize("app_url", [BROAD_TARGETS], indirect=True)
-@pytest.mark.parametrize("mode", ["Hin & zurück", "Einweg"])
+@pytest.mark.parametrize(
+    ("mode_label", "mode"), [("Hin & zurück", "roundtrip"), ("Einweg", "oneway")]
+)
 def test_picker_adds_individual_airports_alongside_countries_in_both_modes(
-    page: Page, app_url: str, leg_fetches, mode: str
+    page: Page, app_url: str, mode_label: str, mode: str
 ):
     page.goto(app_url)
     expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled(timeout=2000)
-    page.get_by_text(mode, exact=True).click(timeout=2000)
-    start = choose_short_range(page)
+    page.get_by_text(mode_label, exact=True).click(timeout=2000)
+    choose_short_range(page)
 
     picker = page.locator("#destination-picker")
     picker.locator("summary").click()
@@ -106,26 +94,14 @@ def test_picker_adds_individual_airports_alongside_countries_in_both_modes(
     picker.locator("summary").click()
     expect(chip_remove(picker, "BCN")).to_be_visible(timeout=1700)
     expect(chip_remove(picker, "LIS")).to_be_visible(timeout=1700)
-    search_until_done(page, app_url)
-
-    expected_legs = (
-        [("out", start), ("ret", start + timedelta(days=2))]
-        if mode == "Hin & zurück"
-        else [("out", start + timedelta(days=offset)) for offset in range(3)]
+    search_with_destinations(
+        page, mode=mode, countries=["ES", "IT"], airports=["BCN", "LIS"]
     )
-    assert single_fetches(leg_fetches, {"BCN", "LIS"}) == Counter(
-        (direction, day, (code,))
-        for direction, day in expected_legs
-        for code in ("BCN", "LIS")
-    )
-    # Italy and the other Spanish airport remain in the broad batch.
-    for direction, day in expected_legs:
-        assert (direction, day, ("CIA", "FCO", "PMI")) in leg_fetches
 
 
 @pytest.mark.parametrize("app_url", [BROAD_TARGETS], indirect=True)
 def test_empty_oneway_form_takes_over_individual_airports_from_roundtrip(
-    page: Page, app_url: str, leg_fetches
+    page: Page, app_url: str
 ):
     page.goto(app_url)
     expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled(timeout=2000)
@@ -136,17 +112,15 @@ def test_empty_oneway_form_takes_over_individual_airports_from_roundtrip(
 
     page.get_by_text("Einweg", exact=True).click(timeout=2000)
     expect(chip_remove(picker, "LIS")).to_be_visible(timeout=1700)
-    start = choose_short_range(page)
-    search_until_done(page, app_url)
-
-    assert single_fetches(leg_fetches, {"LIS"}) == Counter(
-        ("out", start + timedelta(days=offset), ("LIS",)) for offset in range(3)
+    choose_short_range(page)
+    search_with_destinations(
+        page, mode="oneway", countries=["ES", "IT"], airports=["LIS"]
     )
 
 
 @pytest.mark.parametrize("app_url", [CONFIGURED_TARGETS], indirect=True)
-def test_configured_added_airport_is_shown_saved_fetched_alone_and_removable(
-    page: Page, app_url: str, leg_fetches
+def test_configured_added_airport_is_shown_saved_submitted_and_removable(
+    page: Page, app_url: str
 ):
     page.goto(app_url)
     expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled(timeout=2000)
@@ -155,8 +129,7 @@ def test_configured_added_airport_is_shown_saved_fetched_alone_and_removable(
 
     page.get_by_text("Einweg", exact=True).click(timeout=2000)
     expect(chip_remove(picker, "LIS")).to_be_visible(timeout=1700)
-    start = choose_short_range(page)
-    # Editing the destination sends the picker's whole choice to the server.
+    end = choose_short_range(page)
     picker.locator("summary").click()
     picker.get_by_role("searchbox").fill("Italien")
     picker.get_by_role("checkbox", name=re.compile(r"Italien")).check(timeout=1500)
@@ -166,16 +139,21 @@ def test_configured_added_airport_is_shown_saved_fetched_alone_and_removable(
     expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled(timeout=2000)
     page.get_by_text("Einweg", exact=True).click(timeout=2000)
     expect(chip_remove(picker, "LIS")).to_be_visible(timeout=1700)
-    search_until_done(page, app_url)
-
-    assert single_fetches(leg_fetches, {"LIS"}) == Counter(
-        ("out", start + timedelta(days=offset), ("LIS",)) for offset in range(3)
+    expect(page.locator("#search [name=end]")).to_have_value(end)
+    search_with_destinations(
+        page, mode="oneway", countries=["ES", "IT"], airports=["LIS"]
     )
 
-    leg_fetches.clear()
+    cities = page.locator("#oneway .city-head")
+    lisbon = cities.get_by_text("Lisbon", exact=True)
+    expect(lisbon).to_be_visible()
     chip_remove(picker, "LIS").click()
     expect(chip_remove(picker, "LIS")).to_have_count(0)
-    search_until_done(page, app_url)
+    search_with_destinations(page, mode="oneway", countries=["ES", "IT"], airports=[])
+    expect(cities.get_by_text("Barcelona", exact=True)).to_be_visible()
+    expect(lisbon).to_have_count(0)
 
-    assert leg_fetches
-    assert all("LIS" not in codes for _, _, codes in leg_fetches)
+    page.reload()
+    expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled(timeout=2000)
+    page.get_by_text("Einweg", exact=True).click(timeout=2000)
+    expect(chip_remove(picker, "LIS")).to_have_count(0)

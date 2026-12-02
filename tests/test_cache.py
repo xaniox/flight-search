@@ -1,4 +1,5 @@
-from datetime import timedelta
+import json
+from datetime import datetime, timedelta
 
 from flight_search.cache import Cache, parse_duration
 
@@ -20,9 +21,17 @@ def test_cache_roundtrip(tmp_path):
 
 
 def test_cache_expiry(tmp_path):
-    cache = Cache(directory=tmp_path, ttl=timedelta(seconds=-1))
+    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     key = {"a": 1}
     cache.put(key, "value")
+    assert cache.get(key) == "value"
+
+    record = next(tmp_path.glob("*.json"))
+    entry = json.loads(record.read_text(encoding="utf-8"))
+    created = datetime.fromisoformat(entry["created"]) - timedelta(hours=2)
+    entry["created"] = created.isoformat()
+    record.write_text(json.dumps(entry), encoding="utf-8")
+
     assert cache.get(key) is None
 
 

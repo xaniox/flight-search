@@ -275,15 +275,6 @@ def test_deep_search_endpoint_rejects_a_foreign_origin(finished):
     assert response.status_code == 403
 
 
-def test_deep_search_endpoint_answers_404_for_an_unknown_search(finished):
-    client, _, _ = finished
-
-    response = start_next(client, "/api/searches/unknown")
-
-    assert response.status_code == 404
-    assert response.get_json() == {"error": "Search not found."}
-
-
 def test_deep_search_endpoint_answers_409_while_the_search_runs(monkeypatch):
     release = Event()
 

@@ -6,6 +6,8 @@ select every airport. The mixed known+unknown case is a guard.
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from airport_factory import airport
 
@@ -68,12 +70,22 @@ def test_roundtrip_dest_unknown_selects_no_airport_and_warns():
     assert any("ZZZ" in w for w in warnings)
 
 
-def test_roundtrip_dest_unknown_ends_with_exit_2_and_no_destination_message(capsys):
+def test_roundtrip_dest_unknown_ends_with_exit_2_and_no_destination_message(
+    capsys, monkeypatch
+):
+    start = date(2026, 12, 4)
+
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return start
+
+    monkeypatch.setattr(cli, "date", FixedDate)
     code = cli.main(
         [
             "roundtrip",
             "--start",
-            "2026-12-04",
+            start.isoformat(),
             "--end",
             "2026-12-20",
             "--from",
