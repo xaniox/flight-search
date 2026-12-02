@@ -8,4 +8,8 @@ export default [
     files: ['src/flight_search/web_assets/**/*.js'],
     languageOptions: { globals: globals.browser },
   },
+  {
+    files: ['tests/js/**/*.js'],
+    languageOptions: { globals: globals.node },
+  },
 ];
