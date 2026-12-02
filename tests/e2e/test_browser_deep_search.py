@@ -11,7 +11,7 @@ from test_browser_search import ONE_PER_CITY, city_group, search
 
 @ONE_PER_CITY
 def test_deep_search_dialog_shows_both_roundtrip_choices_and_can_cancel(
-    page: Page, app_url: str, delays
+    page: Page, app_url: str, flight_gates
 ):
     search(page, app_url)
     lisbon = city_group(page, "#pairs", "Lisbon")
@@ -29,21 +29,17 @@ def test_deep_search_dialog_shows_both_roundtrip_choices_and_can_cancel(
     ).to_be_visible(timeout=2000)
     expect(dialog).to_contain_text(re.compile(r"≈\s*\d+"), timeout=2000)
 
-    delays["LIS"] = [3.0, 3.0]
-    confirm.click()
+    fetch = flight_gates.block_next("LIS")
+    with deep_search_started(page) as started:
+        confirm.click()
+    assert fetch.entered.wait(5), "the job did not reach its flight fetch"
     expect(dialog).to_be_hidden(timeout=2000)
     cancel = page.get_by_role("button", name="Abbrechen", exact=True)
     expect(cancel).to_be_visible(timeout=2000)
-    with page.expect_request(
-        lambda request: (
-            request.method == "POST"
-            and "/cities/" in request.url
-            and "lisbon" in request.url.lower()
-            and request.url.endswith("/deep-search/cancel")
-        ),
-        timeout=2000,
-    ):
+    with deep_search_cancelled(page, run_url(started.value)) as cancelled:
         cancel.click()
+    assert cancelled.value.status == 202
+    fetch.release.set()
     expect(cancel).to_be_hidden(timeout=5000)
     expect(page.locator(".toast").filter(has_text="Lisbon")).to_contain_text(
         "abgebrochen"
@@ -58,10 +54,10 @@ def job_toast(page: Page, control, city: str):
 
 @ONE_PER_CITY
 def test_running_deep_search_shows_city_and_progress_in_a_toast(
-    page: Page, app_url: str, delays
+    page: Page, app_url: str, flight_gates
 ):
     search(page, app_url)
-    delays["LIS"] = [1.6, 1.6, 1.6, 1.6]
+    fetch = flight_gates.block_next("LIS")
     city_group(page, "#pairs", "Lisbon").get_by_role(
         "button", name=re.compile("Gezielt nachsuchen")
     ).click()
@@ -73,6 +69,8 @@ def test_running_deep_search_shows_city_and_progress_in_a_toast(
     toast = job_toast(page, cancel, "Lisbon")
     expect(toast.locator(".city-group")).to_have_count(0)
     expect(toast).to_contain_text(re.compile(r"\d+\s*/\s*\d+"), timeout=2000)
+    assert fetch.entered.wait(5), "the job did not reach its flight fetch"
+    fetch.release.set()
 
 
 @ONE_PER_CITY
@@ -215,10 +213,10 @@ class HeldPolls:
 
 @ONE_PER_CITY
 def test_one_failed_poll_does_not_end_the_watch_of_a_running_deep_search(
-    page: Page, app_url: str, delays
+    page: Page, app_url: str, flight_gates
 ):
     search(page, app_url)
-    delays["LIS"] = [0.5, 0.5, 0.5, 0.5]
+    fetch = flight_gates.block_next("LIS")
     failed = []
 
     def fail_first_poll(route):
@@ -229,7 +227,11 @@ def test_one_failed_poll_does_not_end_the_watch_of_a_running_deep_search(
             route.continue_()
 
     page.route(RUN_STATE, fail_first_poll)
-    start_all_days(page)
+    with page.expect_event(
+        "requestfailed", predicate=lambda request: RUN_STATE.search(request.url)
+    ):
+        start_all_days(page)
+    fetch.release.set()
 
     show = page.get_by_text("anzeigen", exact=True)
     expect(show).to_be_visible(timeout=15_000)
@@ -241,25 +243,60 @@ def test_one_failed_poll_does_not_end_the_watch_of_a_running_deep_search(
 
 @ONE_PER_CITY
 def test_polls_that_keep_failing_end_in_an_error_toast(
-    page: Page, app_url: str, delays
+    page: Page, app_url: str, flight_gates
 ):
-    # Guard (LOG-DECISION-128): the error still comes, only later.
     search(page, app_url)
-    delays["LIS"] = [3.0, 3.0, 3.0, 3.0]
-    page.route(RUN_STATE, lambda route: route.abort())
-    start_all_days(page)
-
-    expect(page.locator(".toasts")).to_contain_text(
-        "Nachsuche fehlgeschlagen", timeout=10_000
+    fetch = flight_gates.block_next("LIS")
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now() + 1000).toISOString()"))
+    page.evaluate(
+        """() => {
+            const schedule = window.setTimeout;
+            let delays = 0;
+            window.setTimeout = (callback, delay, ...args) => {
+                if (delay === 350) document.documentElement.dataset.pollDelays = ++delays;
+                return schedule(callback, delay, ...args);
+            };
+        }"""
     )
+    failed = []
+
+    def fail_poll(route):
+        failed.append(route.request.url)
+        route.abort()
+
+    page.route(RUN_STATE, fail_poll)
+    toasts = page.locator(".toasts")
+    with page.expect_event(
+        "requestfailed", predicate=lambda request: RUN_STATE.search(request.url)
+    ):
+        start_all_days(page)
+
+    for failed_count in (1, 2):
+        expect(page.locator("html")).to_have_attribute(
+            "data-poll-delays", str(failed_count)
+        )
+        assert len(failed) == failed_count
+        expect(toasts).not_to_contain_text("Nachsuche fehlgeschlagen")
+        page.clock.run_for(349)
+        assert len(failed) == failed_count
+        with page.expect_event(
+            "requestfailed", predicate=lambda request: RUN_STATE.search(request.url)
+        ):
+            page.clock.run_for(1)
+
+    assert len(failed) == 3
+    expect(toasts).to_contain_text("Nachsuche fehlgeschlagen")
+    assert fetch.entered.wait(5), "the job did not reach its flight fetch"
+    fetch.release.set()
 
 
 @ONE_PER_CITY
 def test_running_toast_counts_against_the_total_the_server_answered(
-    page: Page, app_url: str, delays
+    page: Page, app_url: str, flight_gates
 ):
     search(page, app_url)
-    delays["LIS"] = [1.0, 1.0, 1.0, 1.0]
+    fetch = flight_gates.block_next("LIS")
 
     def stale_estimate(route):
         if route.request.method != "GET":
@@ -290,6 +327,7 @@ def test_running_toast_counts_against_the_total_the_server_answered(
             re.compile(rf"\b0\s*/\s*{total}(?!\d)"), timeout=2000
         )
     finally:
+        fetch.release.set()
         held.release()
     expect(page.get_by_text("anzeigen", exact=True)).to_be_visible(timeout=15_000)
 
@@ -315,10 +353,10 @@ def test_a_choice_estimated_at_zero_requests_is_shown_greyed_out(
 
 @ONE_PER_CITY
 def test_a_409_on_cancel_shows_no_raw_error_in_the_toast(
-    page: Page, app_url: str, delays
+    page: Page, app_url: str, flight_gates
 ):
     search(page, app_url)
-    delays["LIS"] = [1.0, 1.0, 1.0, 1.0]
+    fetch = flight_gates.block_next("LIS")
     page.route(
         re.compile(r"/deep-search/cancel$"),
         lambda route: route.fulfill(
@@ -337,6 +375,7 @@ def test_a_409_on_cancel_shows_no_raw_error_in_the_toast(
         expect(toast).not_to_contain_text("No deep search")
         expect(toast.locator(".error")).to_have_count(0)
     finally:
+        fetch.release.set()
         held.release()
     expect(page.get_by_text("anzeigen", exact=True)).to_be_visible(timeout=15_000)
 
@@ -361,9 +400,13 @@ def wait_for_server(page: Page, url: str, done, timeout: float = 15.0) -> dict:
     deadline = time.monotonic() + timeout
     while True:
         actions = server_actions(page, url)
-        if done(actions) or time.monotonic() > deadline:
+        if done(actions):
             return actions
-        page.wait_for_timeout(100)
+        if time.monotonic() > deadline:
+            raise AssertionError(
+                f"actions at {url} did not reach expected state: {actions}"
+            )
+        page.wait_for_timeout(25)
 
 
 def deep_search_started(page: Page):
@@ -374,12 +417,23 @@ def deep_search_started(page: Page):
     )
 
 
+def deep_search_cancelled(page: Page, run: str):
+    return page.expect_response(
+        lambda response: (
+            response.request.method == "POST"
+            and response.url.startswith(f"{run}/cities/")
+            and response.url.endswith("/deep-search/cancel")
+        ),
+        timeout=10_000,
+    )
+
+
 @ONE_PER_CITY
 def test_a_failed_new_search_keeps_watching_the_running_deep_search(
-    page: Page, app_url: str, delays
+    page: Page, app_url: str, flight_gates
 ):
     search(page, app_url)
-    delays["LIS"] = [1.0, 1.0, 1.0, 1.0]
+    fetch = flight_gates.block_next("LIS")
     start_all_days(page)
     expect(page.get_by_role("button", name="Abbrechen", exact=True)).to_be_visible(
         timeout=2000
@@ -398,6 +452,7 @@ def test_a_failed_new_search_keeps_watching_the_running_deep_search(
     expect(page.get_by_text("Suche fehlgeschlagen", exact=True)).to_be_visible(
         timeout=2000
     )
+    fetch.release.set()
     show = page.get_by_text("anzeigen", exact=True)
     expect(show).to_be_visible(timeout=15_000)
     expect(job_toast(page, show, "Lisbon")).to_contain_text(re.compile(r"\d+\s+neue"))
@@ -405,7 +460,7 @@ def test_a_failed_new_search_keeps_watching_the_running_deep_search(
 
 @ONE_PER_CITY
 def test_a_city_started_while_an_older_poll_is_on_its_way_keeps_its_toast(
-    page: Page, app_url: str, delays
+    page: Page, app_url: str, flight_gates
 ):
     search(page, app_url)
     held = []
@@ -423,26 +478,32 @@ def test_a_city_started_while_an_older_poll_is_on_its_way_keeps_its_toast(
     # The answer of the held poll leaves the server now, before Rome starts.
     stale = held[0].fetch()
 
-    delays["CIA"] = [1.0, 1.0]
-    delays["FCO"] = [1.0, 1.0]
+    fetch = flight_gates.block_next("CIA")
     with deep_search_started(page):
         start_all_days(page, "Rome")
+    assert fetch.entered.wait(5), "Rome did not reach its flight fetch"
+    rome = page.locator(".toast").filter(has_text="Rome")
+    cancel = rome.get_by_role("button", name="Abbrechen")
+    expect(cancel).to_be_visible()
     held.pop(0).fulfill(response=stale)
     page.unroute(RUN_STATE)
     for route in held:
         route.continue_()
 
-    rome = page.locator(".toast").filter(has_text="Rome")
+    lisbon = page.locator(".toast").filter(has_text="Lisbon")
+    expect(lisbon).to_contain_text("anzeigen")
+    expect(cancel).to_be_visible()
+    fetch.release.set()
     expect(rome).to_contain_text(re.compile(r"\d+\s+neue"), timeout=15_000)
 
 
 @ONE_PER_CITY
 def test_a_deep_search_of_the_hidden_mode_keeps_its_toast_and_leads_back(
-    page: Page, app_url: str, delays
+    page: Page, app_url: str, flight_gates
 ):
     page.set_viewport_size({"width": 1280, "height": 600})
     search(page, app_url)
-    delays["LIS"] = [1.0, 1.0, 1.0, 1.0]
+    fetch = flight_gates.block_next("LIS")
     start_all_days(page)
 
     page.get_by_text("Einweg", exact=True).click()
@@ -450,6 +511,7 @@ def test_a_deep_search_of_the_hidden_mode_keeps_its_toast_and_leads_back(
     cancel = page.get_by_role("button", name="Abbrechen", exact=True)
     expect(cancel).to_be_visible(timeout=2000)
     expect(job_toast(page, cancel, "Lisbon")).to_contain_text("Hin & zurück")
+    fetch.release.set()
     show = page.get_by_text("anzeigen", exact=True)
     expect(show).to_be_visible(timeout=15_000)
     expect(job_toast(page, show, "Lisbon")).to_contain_text(re.compile(r"neue Paare"))
@@ -462,7 +524,7 @@ def test_a_deep_search_of_the_hidden_mode_keeps_its_toast_and_leads_back(
 
 @ONE_PER_CITY
 def test_a_new_search_cancels_the_running_deep_searches_of_the_replaced_run(
-    page: Page, app_url: str, delays
+    page: Page, app_url: str, flight_gates
 ):
     # One-way, because its deep search fetches one airport and day after the
     # other and so can stop before its last fetch.
@@ -482,27 +544,26 @@ def test_a_new_search_cancels_the_running_deep_searches_of_the_replaced_run(
         "button", name=re.compile("Alle Tage dieser Stadt")
     )
     expect(choice).to_be_enabled(timeout=2000)
-    delays["CIA"] = [6.0]
+    fetch = flight_gates.block_next("CIA")
     with deep_search_started(page) as started:
         choice.click()
     old = run_url(started.value)
 
-    with page.expect_request(
-        lambda request: (
-            request.method == "POST"
-            and request.url.startswith(f"{old}/cities/")
-            and request.url.endswith("/deep-search/cancel")
-        ),
-        timeout=10_000,
-    ):
+    assert fetch.entered.wait(5), "the old job did not reach its flight fetch"
+    with deep_search_cancelled(page, old) as cancelled:
         submit.click()
+    assert cancelled.value.status == 202
+    fetch.release.set()
 
     actions = wait_for_server(
         page,
         old,
-        lambda actions: all(a["status"] != "running" for a in actions.values()),
+        lambda actions: (
+            bool(actions) and all(a["status"] != "running" for a in actions.values())
+        ),
     )
     assert [a["status"] for a in actions.values()] == ["cancelled"]
+    expect(action).to_be_enabled(timeout=5000)
 
 
 # --- Review fixes of round 2: an answer counts only for the state it was asked
@@ -521,7 +582,7 @@ def start_choice(page: Page, city: str, choice: str):
 
 @ONE_PER_CITY
 def test_a_start_that_answers_after_its_run_was_replaced_cancels_its_job(
-    page: Page, app_url: str, delays
+    page: Page, app_url: str, flight_gates
 ):
     # One-way, because its deep search can stop before its last fetch.
     page.goto(app_url)
@@ -567,9 +628,16 @@ def test_a_start_that_answers_after_its_run_was_replaced_cancels_its_job(
         submit.click()
     expect(action).to_be_visible(timeout=5000)
 
-    delays["CIA"] = [6.0]
-    held[0].continue_()
-    page.unroute(start)
+    fetch = flight_gates.block_next("CIA")
+    with deep_search_cancelled(page, old) as cancelled:
+        request = held.pop(0)
+        started = request.fetch()
+        assert started.status == 202
+        assert fetch.entered.wait(5), "the old job did not reach its flight fetch"
+        request.fulfill(response=started)
+        page.unroute(start)
+    assert cancelled.value.status == 202
+    fetch.release.set()
 
     actions = wait_for_server(
         page,
@@ -584,7 +652,7 @@ def test_a_start_that_answers_after_its_run_was_replaced_cancels_its_job(
 
 @ONE_PER_CITY
 def test_a_poll_sent_before_a_city_started_again_does_not_end_that_city(
-    page: Page, app_url: str, delays
+    page: Page, app_url: str, flight_gates
 ):
     search(page, app_url)
     lisbon = page.locator(".toast").filter(has_text="Lisbon")
@@ -594,8 +662,6 @@ def test_a_poll_sent_before_a_city_started_again_does_not_end_that_city(
 
     held = []
     page.route(RUN_STATE, lambda route: held.append(route))
-    delays["CIA"] = [1.0, 1.0]
-    delays["FCO"] = [1.0, 1.0]
     with deep_search_started(page) as started:
         start_choice(page, "Rome", "Alle Tage dieser Stadt")
     url = run_url(started.value)
@@ -610,16 +676,19 @@ def test_a_poll_sent_before_a_city_started_again_does_not_end_that_city(
     # done from its first deep search.
     stale = held[0].fetch()
 
-    delays["LIS"] = [1.0, 1.0, 1.0, 1.0]
+    fetch = flight_gates.block_next("LIS")
     with deep_search_started(page):
         start_choice(page, "Lisbon", "Alle Tage dieser Stadt")
+    cancel = lisbon.get_by_role("button", name="Abbrechen", exact=True)
+    expect(cancel).to_be_visible()
     held.pop(0).fulfill(response=stale)
     page.unroute(RUN_STATE)
     for route in held:
         route.continue_()
 
     expect(rome).to_contain_text("anzeigen", timeout=2000)
-    expect(lisbon.get_by_role("button", name="Abbrechen", exact=True)).to_be_visible()
+    expect(cancel).to_be_visible()
+    fetch.release.set()
     actions = wait_for_server(
         page, url, lambda actions: actions["city:PT:lisbon"]["status"] == "done"
     )

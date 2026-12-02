@@ -5,6 +5,25 @@ from __future__ import annotations
 import pytest
 
 
+@pytest.fixture(scope="session", autouse=True)
+def prohibit_live_flight_searches():
+    """Require an explicit local fake for calls that would reach Google Flights."""
+    from flight_search import fli_api
+
+    attempted_live_search = False
+
+    def unexpected_search(*args, **kwargs):
+        nonlocal attempted_live_search
+        attempted_live_search = True
+        raise AssertionError("A test reached the live flight provider without a fake")
+
+    # Keep the guard installed until the pytest process exits, including when a
+    # failed fixture leaves a daemon worker alive during session shutdown.
+    fli_api.SearchFlights.search = unexpected_search
+    yield
+    assert not attempted_live_search, "A test attempted a live flight provider call"
+
+
 @pytest.fixture(autouse=True)
 def xdg_config_home(tmp_path_factory, monkeypatch):
     """Point XDG_CONFIG_HOME at an empty directory for every test.
@@ -14,4 +33,5 @@ def xdg_config_home(tmp_path_factory, monkeypatch):
     """
     directory = tmp_path_factory.mktemp("xdg-config")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(directory))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(directory / "cache"))
     return directory
