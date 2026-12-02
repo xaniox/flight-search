@@ -439,8 +439,7 @@ uv run actionlint
 ```
 
 The browser modules in `src/flight_search/web_assets/` need no build. The
-JavaScript tests and the pinned Prettier and ESLint checks require a supported
-Node.js version (`^20.19.0 || ^22.13.0 || >=24`).
+JavaScript tests and the pinned Prettier and ESLint checks require Node.js 26.
 
 ```sh
 npm ci           # once
