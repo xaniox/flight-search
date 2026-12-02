@@ -2,6 +2,9 @@
   "private": true,
   "type": "module",
   "description": "Format, lint, and test the browser modules without a frontend build.",
+  "engines": {
+    "node": "26.x"
+  },
   "scripts": {
     "format": "prettier --write src/flight_search/web_assets tests/js",
     "check": "prettier --check src/flight_search/web_assets tests/js && eslint src/flight_search/web_assets tests/js",
