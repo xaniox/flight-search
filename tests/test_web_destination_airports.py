@@ -98,12 +98,83 @@ def test_oneway_estimate_and_search_fetch_chosen_airports_alone_beside_countries
 
     assert state["status"] == "done", state
     assert Counter(
-        (call.args[2], tuple(sorted(call.args[1]))) for call in fetch.call_args_list
+        (call.args[2], tuple(call.args[0]), tuple(sorted(call.args[1])))
+        for call in fetch.call_args_list
     ) == Counter(
-        (day, codes)
+        (day, ("FRA",), codes)
         for day in days
         for codes in (("BCN",), ("LIS",), ("CIA", "FCO", "PMI"))
     )
+
+
+@pytest.mark.parametrize(
+    ("airport_fields", "expected_groups"),
+    [
+        ({}, {("BCN", "PMI"), ("LIS",)}),
+        ({"airports": []}, {("BCN", "PMI")}),
+    ],
+    ids=["omitted", "empty"],
+)
+def test_oneway_fetches_configured_added_airports_only_when_kept(
+    monkeypatch, airport_fields, expected_groups
+):
+    configured = DestinationChoice(countries=frozenset({"ES"}), added_codes=("LIS",))
+    client = client_for(run_search, configured)
+    fetch = Mock(side_effect=fake_detail_results)
+    monkeypatch.setattr(fli_api, "detail_results", fetch)
+
+    path = start_search(
+        client, type="oneway", regions=[], countries=["ES"], **airport_fields
+    )
+    state = wait_for_final_state(client, path)
+
+    assert state["status"] == "done", state
+    assert {
+        tuple(sorted(call.args[1])) for call in fetch.call_args_list
+    } == expected_groups
+
+
+def test_roundtrip_fetches_chosen_airports_alone_beside_countries(monkeypatch):
+    client = client_for(run_search)
+    outbound = date.fromisoformat(
+        client.get("/api/catalogs").get_json()["defaults"]["start"]
+    )
+    inbound = outbound + timedelta(days=2)
+    fetch = Mock(side_effect=fake_detail_results)
+    monkeypatch.setattr(fli_api, "detail_results", fetch)
+
+    path = start_search(
+        client,
+        type="roundtrip",
+        start=outbound.isoformat(),
+        end=inbound.isoformat(),
+        regions=[],
+        countries=["ES", "IT"],
+        airports=["BCN", "LIS"],
+    )
+    state = wait_for_final_state(client, path)
+
+    assert state["status"] == "done", state
+    legs = [
+        (call.args[2], tuple(sorted(call.args[0])), tuple(sorted(call.args[1])))
+        for call in fetch.call_args_list
+        if call.kwargs.get("return_date") is None
+    ]
+    assert Counter(
+        (day, origins, destinations)
+        for day, origins, destinations in legs
+        if {"BCN", "LIS"}.intersection(origins + destinations)
+    ) == Counter(
+        [
+            (outbound, ("FRA",), ("BCN",)),
+            (outbound, ("FRA",), ("LIS",)),
+            (inbound, ("BCN",), ("FRA",)),
+            (inbound, ("LIS",), ("FRA",)),
+        ]
+    )
+    remaining_batch = ("CIA", "FCO", "PMI")
+    assert (outbound, ("FRA",), remaining_batch) in legs
+    assert (inbound, remaining_batch, ("FRA",)) in legs
 
 
 def test_roundtrip_start_marks_chosen_airports_explicit_and_unites_them_once():

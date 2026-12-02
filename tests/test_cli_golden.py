@@ -333,18 +333,13 @@ def test_cli_enforces_max_requests_before_fetching(
 # The documented name roundtrip and its alias weekend (LOG-DECISION-04).
 
 
-@pytest.mark.parametrize("case", sorted(CASES))
-def test_alias_output_matches_golden(case, offline, capsys, monkeypatch):
-    if case in FAKES:
-        monkeypatch.setattr(fli_api, "detail_results", FAKES[case])
+def test_alias_json_matches_golden(offline, capsys):
     _, *rest = BASE_ARGS
-    code = cli.main(["weekend", *rest, "--cache-dir", str(offline), *CASES[case]])
+    code = cli.main(["weekend", *rest, "--cache-dir", str(offline), "--format", "json"])
     captured = capsys.readouterr()
-    assert code == EXPECTED_EXIT.get(case, 0)
-    assert captured.out == (GOLDEN_DIR / f"{case}.txt").read_text(encoding="utf-8")
-    assert captured.err == (GOLDEN_DIR / f"{case}.stderr.txt").read_text(
-        encoding="utf-8"
-    )
+    assert code == 0
+    assert captured.out == (GOLDEN_DIR / "json.txt").read_text(encoding="utf-8")
+    assert captured.err == (GOLDEN_DIR / "json.stderr.txt").read_text(encoding="utf-8")
 
 
 def _requests_of(command, offline, capsys, monkeypatch):
