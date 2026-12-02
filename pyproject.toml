@@ -26,6 +26,7 @@ packages = ["src/flight_search"]
 dev = [
     "actionlint-py==1.7.12.25",
     "pytest>=8",
+    "pytest-xdist==3.8.0",
     "ruff==0.17.6",
 ]
 e2e = [

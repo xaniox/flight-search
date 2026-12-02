@@ -428,20 +428,24 @@ from the search page.
 
 ## Development
 
+The [architecture decision records index](docs/adr/INDEX.md) lists project
+decisions, including the test strategy.
+
 ```sh
-uv run pytest
+uv run pytest -n 4
 uv run ruff check .
 uv run ruff format --check .
 uv run actionlint
 ```
 
 The browser modules in `src/flight_search/web_assets/` need no build. The
-Prettier and ESLint checks pinned in `package.json` require a supported
+JavaScript tests and the pinned Prettier and ESLint checks require a supported
 Node.js version (`^20.19.0 || ^22.13.0 || >=24`).
 
 ```sh
 npm ci           # once
 npm run check
+npm run test:js
 ```
 
 `npm run format` fixes a failing Prettier check, and
@@ -458,11 +462,29 @@ The tests cover date expansion, time-window rounding and date-aware arrival
 checks, metro grouping, batching, candidate selection and open-jaw
 combination — all offline.
 
-A small Playwright suite drives the local browser page against simulated
-flights. It is not part of `uv run pytest`, and CI runs it in a job of its
-own; run it locally with:
+The Playwright suite drives the local browser page against simulated
+flights. CI runs it separately from the regular Python suite. To run it locally:
 
 ```sh
 uv run --group e2e playwright install --only-shell chromium  # once
-uv run --group e2e pytest -m e2e
+uv run --group e2e pytest -m e2e -n 4
 ```
+
+During development, run the smallest test selection that covers your change:
+
+```sh
+# One-way search rules
+uv run pytest -n 4 tests/test_oneway.py
+# Flask deep-search cancellation
+uv run pytest -n 4 tests/test_web_deep_search.py -k cancel
+# JavaScript store updates
+node --test tests/js/store.test.js
+# One-way price matrix in the browser
+uv run --group e2e pytest -m e2e -n 4 tests/e2e/test_browser_oneway_matrix.py
+```
+
+Pass a file path to select a feature, and add `-k` to select tests whose names
+match a term. Run the full applicable suites before PR review.
+
+With parallel Playwright runs, each worker writes its artifacts under its own
+subdirectory of the Playwright output directory.
