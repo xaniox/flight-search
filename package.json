@@ -8,7 +8,7 @@
   },
   "scripts": {
     "format": "prettier --write src/flight_search/web_assets tests/js",
-    "check": "prettier --check src/flight_search/web_assets tests/js && eslint src/flight_search/web_assets tests/js",
+    "check": "prettier --check src/flight_search/web_assets tests/js && eslint src/flight_search/web_assets tests/js && stylelint \"src/flight_search/web_assets/**/*.css\"",
     "test:js": "node --test tests/js"
   },
   "devDependencies": {

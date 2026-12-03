@@ -439,7 +439,8 @@ uv run actionlint
 ```
 
 The browser modules in `src/flight_search/web_assets/` need no build. The
-JavaScript tests and the pinned Prettier and ESLint checks require Node.js 26.
+JavaScript tests and the pinned Prettier, ESLint and Stylelint checks require
+Node.js 26.
 
 ```sh
 npm ci           # once
@@ -448,7 +449,10 @@ npm run test:js
 ```
 
 `npm run format` fixes a failing Prettier check, and
-`uv run ruff format .` fixes a failing Ruff format check. CI runs the same
+`uv run ruff format .` fixes a failing Ruff format check.
+`npx stylelint --fix "src/flight_search/web_assets/**/*.css"` fixes Stylelint's
+formatting findings; specificity-order and duplicate-selector findings need the
+rule moved or merged by hand. CI runs the same
 checks with Python 3.12, the oldest supported version, on every push to
 `main` and every pull request. GitHub hides the
 formatting commits in its blame view by itself; locally, skip them with:
