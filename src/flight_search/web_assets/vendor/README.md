@@ -1,7 +1,7 @@
 # Vendored browser libraries
 
 The browser app needs no build, so its libraries are served as unchanged files from this
-directory. Prettier and ESLint skip it.
+directory. Prettier, ESLint and Stylelint skip it.
 
 ## Vue
 

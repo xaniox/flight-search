@@ -1,0 +1,7 @@
+{
+  "extends": ["stylelint-config-standard"],
+  "ignoreFiles": ["src/flight_search/web_assets/vendor/**"],
+  "rules": {
+    "property-no-vendor-prefix": [true, { "ignoreProperties": ["/user-select$/"] }]
+  }
+}
