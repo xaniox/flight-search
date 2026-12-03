@@ -19,6 +19,7 @@ import {
   updateEstimate,
   useStore,
 } from '../store.js';
+import { countryName } from '../format.js';
 import PickerField from './picker-field.js';
 import RequestEstimate from './request-estimate.js';
 import TimeField from './time-field.js';
@@ -31,7 +32,6 @@ const regions = new Map([
   ['europe', 'Europa und angrenzende Länder'],
   ['weekend', 'Wochenendumkreis'],
 ]);
-const countryNames = new Intl.DisplayNames(['de'], { type: 'region' });
 
 // The picker groups of the catalogs, and the form defaults of the server
 // config in the shape of the form.
@@ -65,8 +65,8 @@ function fromCatalogs(data) {
       'Länder',
       data.countries.map((code) => [
         `country:${code}`,
-        countryNames.of(code),
-        countryNames.of(code),
+        countryName(code),
+        countryName(code),
         code,
       ]),
     ],

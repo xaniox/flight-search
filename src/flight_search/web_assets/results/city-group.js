@@ -1,7 +1,7 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
 import { currentRun, openDeepSearch, useStore } from '../store.js';
 import { currencyOf, lowestPrice } from '../view-model.js';
-import { countryName, money, priceRange } from './format.js';
+import { countryName, money, priceRange } from '../format.js';
 
 // A city's result rows, the fold or button that shows more of them and the
 // deep search of the city (design note §6.3). The `row` slot renders one row.

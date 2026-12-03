@@ -1,6 +1,6 @@
 import { computed, onMounted, ref } from '../vendor/vue.esm-browser.prod.js';
 import { closeDeepSearch, startCityDeepSearch, useStore } from '../store.js';
-import { dateLabel } from './format.js';
+import { dateLabel } from '../format.js';
 
 // The dialog of a city's deep search with the ways the server estimated
 // (design note §6.3). It is mounted for one opening of `store.dialog`.

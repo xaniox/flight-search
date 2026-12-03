@@ -1,6 +1,6 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
 import FlightCard from './flight-card.js';
-import { countLabel, dateLabel, money } from './format.js';
+import { countLabel, dateRange, money } from '../format.js';
 
 export default {
   name: 'PairCard',
@@ -10,7 +10,7 @@ export default {
     const card = computed(() => {
       const { pair } = props.row;
       return {
-        dates: `${dateLabel(pair.depart_date)} – ${dateLabel(pair.return_date)}`,
+        dates: dateRange(pair.depart_date, pair.return_date),
         facts: `${pair.nights} Nächte · ${countLabel(props.row.keys.stops, 'Stopp', 'Stopps')}`,
         total: money(pair.total, pair.currency),
         links: [

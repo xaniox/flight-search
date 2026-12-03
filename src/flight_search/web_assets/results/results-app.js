@@ -13,7 +13,7 @@ import {
 import CityGroup from './city-group.js';
 import DeepSearchDialog from './deep-search-dialog.js';
 import DeepSearchToasts from './deep-search-toasts.js';
-import { countLabel } from './format.js';
+import { countLabel } from '../format.js';
 import OnewayCard from './oneway-card.js';
 import OutboundFirst from './outbound-first.js';
 import PairCard from './pair-card.js';

@@ -1,5 +1,5 @@
 import FlightCard from './flight-card.js';
-import { countLabel, dateLabel, money } from './format.js';
+import { countLabel, dateLabel, money } from '../format.js';
 
 export default {
   name: 'OnewayCard',

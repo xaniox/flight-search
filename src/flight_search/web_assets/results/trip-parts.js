@@ -1,4 +1,4 @@
-import { duration, localTime, money, stayLabel } from './format.js';
+import { duration, localTime, money, stayLabel } from '../format.js';
 
 export const TripMetrics = {
   name: 'TripMetrics',
