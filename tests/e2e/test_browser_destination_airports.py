@@ -26,7 +26,7 @@ def choose_short_range(page: Page) -> str:
 
 def choose_airport(picker, code: str) -> None:
     picker.get_by_role("searchbox").fill(code)
-    airport = picker.get_by_role("group", name="Flughäfen", exact=True).get_by_role(
+    airport = picker.get_by_role("group", name="Airports", exact=True).get_by_role(
         "checkbox", name=re.compile(rf"\b{code}\b")
     )
     expect(airport).to_be_visible(timeout=1700)
@@ -35,14 +35,14 @@ def choose_airport(picker, code: str) -> None:
 
 def chip_remove(picker, code: str):
     return picker.locator("summary").get_by_role(
-        "button", name=re.compile(rf"\b{code}\b.*entfernen")
+        "button", name=re.compile(rf"Remove.*\b{code}\b")
     )
 
 
 def search_with_destinations(
     page: Page, *, mode: str, countries: list[str], airports: list[str]
 ) -> None:
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     with page.expect_response(
         lambda response: (
             response.request.method == "POST" and response.url.endswith("/api/searches")
@@ -75,13 +75,15 @@ def search_with_destinations(
 
 @pytest.mark.parametrize("app_url", [BROAD_TARGETS], indirect=True)
 @pytest.mark.parametrize(
-    ("mode_label", "mode"), [("Hin & zurück", "roundtrip"), ("Einweg", "oneway")]
+    ("mode_label", "mode"), [("Round trip", "roundtrip"), ("One-way", "oneway")]
 )
 def test_picker_adds_individual_airports_alongside_countries_in_both_modes(
     page: Page, app_url: str, mode_label: str, mode: str
 ):
     page.goto(app_url)
-    expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled(timeout=2000)
+    expect(page.get_by_role("button", name="Search flights")).to_be_enabled(
+        timeout=2000
+    )
     page.get_by_text(mode_label, exact=True).click(timeout=2000)
     choose_short_range(page)
 
@@ -104,13 +106,15 @@ def test_empty_oneway_form_takes_over_individual_airports_from_roundtrip(
     page: Page, app_url: str
 ):
     page.goto(app_url)
-    expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled(timeout=2000)
+    expect(page.get_by_role("button", name="Search flights")).to_be_enabled(
+        timeout=2000
+    )
     picker = page.locator("#destination-picker")
     picker.locator("summary").click()
     choose_airport(picker, "LIS")
     picker.locator("summary").click()
 
-    page.get_by_text("Einweg", exact=True).click(timeout=2000)
+    page.get_by_text("One-way", exact=True).click(timeout=2000)
     expect(chip_remove(picker, "LIS")).to_be_visible(timeout=1700)
     choose_short_range(page)
     search_with_destinations(
@@ -123,21 +127,25 @@ def test_configured_added_airport_is_shown_saved_submitted_and_removable(
     page: Page, app_url: str
 ):
     page.goto(app_url)
-    expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled(timeout=2000)
+    expect(page.get_by_role("button", name="Search flights")).to_be_enabled(
+        timeout=2000
+    )
     picker = page.locator("#destination-picker")
     expect(chip_remove(picker, "LIS")).to_be_visible(timeout=1700)
 
-    page.get_by_text("Einweg", exact=True).click(timeout=2000)
+    page.get_by_text("One-way", exact=True).click(timeout=2000)
     expect(chip_remove(picker, "LIS")).to_be_visible(timeout=1700)
     end = choose_short_range(page)
     picker.locator("summary").click()
-    picker.get_by_role("searchbox").fill("Italien")
-    picker.get_by_role("checkbox", name=re.compile(r"Italien")).check(timeout=1500)
+    picker.get_by_role("searchbox").fill("Italy")
+    picker.get_by_role("checkbox", name=re.compile(r"Italy")).check(timeout=1500)
     picker.locator("summary").click()
 
     page.reload()
-    expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled(timeout=2000)
-    page.get_by_text("Einweg", exact=True).click(timeout=2000)
+    expect(page.get_by_role("button", name="Search flights")).to_be_enabled(
+        timeout=2000
+    )
+    page.get_by_text("One-way", exact=True).click(timeout=2000)
     expect(chip_remove(picker, "LIS")).to_be_visible(timeout=1700)
     expect(page.locator("#search [name=end]")).to_have_value(end)
     search_with_destinations(
@@ -154,6 +162,8 @@ def test_configured_added_airport_is_shown_saved_submitted_and_removable(
     expect(lisbon).to_have_count(0)
 
     page.reload()
-    expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled(timeout=2000)
-    page.get_by_text("Einweg", exact=True).click(timeout=2000)
+    expect(page.get_by_role("button", name="Search flights")).to_be_enabled(
+        timeout=2000
+    )
+    page.get_by_text("One-way", exact=True).click(timeout=2000)
     expect(chip_remove(picker, "LIS")).to_have_count(0)

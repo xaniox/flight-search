@@ -73,10 +73,10 @@ redirection.
 uv run flight-search web
 ```
 
-Open `http://127.0.0.1:8765` and choose **Einweg** (one-way) or
-**Hin & zurück** (round-trip). Use `--port` to pick another local port.
+Open `http://127.0.0.1:8765` and choose **One-way** or **Round trip**.
+Use `--port` to pick another local port.
 The browser uses the existing search defaults, configuration and disk cache.
-In **Ziele**, the group **Flughäfen** adds single destination airports to the
+In **Destinations**, the group **Airports** adds single destination airports to the
 chosen regions and countries in both modes. Each chosen airport is fetched
 alone per day (one-way) or per day and direction (round trip), and a
 configured `add_dest` shows there as removable airports.
@@ -84,36 +84,36 @@ Each mode keeps its own form, including unsent edits, across reloads and
 server restarts at the same address and port. Starting a search in the other
 mode while one is running prompts you to cancel the running search. In-flight
 requests can finish, but the cancelled search publishes no results.
-After you edit a form with results, **Formular geändert – neu suchen** tells
+After you edit a form with results, **Form changed – search again** tells
 you to run the search again for the new inputs.
 
 Round-trip results are grouped by city. Each city shows
 `per_city` pairs (default 3, also settable in the configuration file) and
 folds away the rest; `--top` applies only to the command line. Next to the
-search button the form predicts the requests of the search ("≈ n Anfragen")
+search button the form predicts the requests of the search ("≈ n requests")
 and turns that note into a warning colour once it exceeds `max_requests` from
 the configuration file.
 
-**Gezielt nachsuchen …** on a city searches that one city deeper. A dialog
+**Deep search …** on a city searches that one city deeper. A dialog
 offers the ways with their estimated extra requests (`≈ n`): for a round trip
-**Nächste n Paare bestätigen** (the next `per_city` phase-1 candidates) and
-**Alle Tage dieser Stadt**, for one-way **Alle Tage dieser Stadt** (each
+**Confirm next n pairs** (the next `per_city` phase-1 candidates) and
+**All days of this city**, for one-way **All days of this city** (each
 airport of the city alone on every day not yet fetched alone). In the
-round-trip matrix, a `≈` cell of **Hinflug × Rückflug** and the **prüfen**
-button of a `≈` return alternative in **Ziele × Hinflug** check that one date
+round-trip matrix, a `≈` cell of **Outbound × return** and the **check**
+button of a `≈` return alternative in **Destinations × outbound** check that one date
 pair. The deep search runs in the background, several cities at once. A
 notice at the edge of the screen shows the city, the mode, the progress and
-**Abbrechen**; a cancel keeps what was fetched. When it ends, the notice names
-the new results and **anzeigen** leads to the city. A new search in the same
+**Cancel**; a cancel keeps what was fetched. When it ends, the notice names
+the new results and **show** leads to the city. A new search in the same
 mode cancels the deep searches still running for the results it replaces.
 Neither a browser search nor a deep search has a request budget;
 `--max-requests` limits only the command line.
 
-Above the round-trip list, a **Preismatrix** has two views for one departure
-airport at a time. **Ziele × Hinflug** shows, per destination city and
+Above the round-trip list, a **Price matrix** has two views for one departure
+airport at a time. **Destinations × outbound** shows, per destination city and
 outbound day, the best price with its return day; a checked price comes before
 an estimate, and clicking a cell with more priced return days lists them.
-**Hinflug × Rückflug** shows one city (**Zielstadt**): a column per return
+**Outbound × return** shows one city (**Destination city**): a column per return
 day and a row per outbound day that has at least one return day the trip
 length allows. A price marked `≈` is an estimate from the phase-1 bulk
 search: the cheapest outbound plus the cheapest return of those days, with no
@@ -122,15 +122,15 @@ unmarked price is a pair checked with Google Flights. If phase 2 confirms no
 pair but phase 1 found prices, the browser still shows the matrix with these
 estimates and says so in the status line.
 
-One-way results are also grouped by destination city. **n weitere anzeigen**
+One-way results are also grouped by destination city. **Show n more**
 reveals more flights from that city locally, without another request.
 
-Above the one-way list, a **Preismatrix** shows the cheapest flight per
+Above the one-way list, a **Price matrix** shows the cheapest flight per
 destination city and departure day for one departure airport at a time
-(**Abflughafen**, the first airport of the search by default). It pages
+(**Departure airport**, the first airport of the search by default). It pages
 through 14 days at a time, lists the 15 cheapest cities until you choose
-**Alle n Ziele anzeigen**, and hides cities without a flight unless you tick
-**Ziele ohne Treffer anzeigen**. A cell shows the price, `—` for no flight,
+**Show all n destinations**, and hides cities without a flight unless you tick
+**Show destinations without flights**. A cell shows the price, `—` for no flight,
 `×` for a day outside the search and `!` for a failed request. Clicking a city
 jumps to its flights in the list; the matrix never filters the list.
 

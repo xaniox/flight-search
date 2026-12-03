@@ -18,9 +18,9 @@ const ReturnCard = {
   },
   setup(props) {
     const links = computed(() => [
-      [props.outbound.booking_url, 'Hinflug'],
-      [props.entry.option.booking_url, 'Rückflug'],
-      [props.bookingUrl, 'Hin & zurück'],
+      [props.outbound.booking_url, 'Outbound'],
+      [props.entry.option.booking_url, 'Return'],
+      [props.bookingUrl, 'Round trip'],
     ]);
     return { countLabel, dateLabel, links };
   },
@@ -34,7 +34,7 @@ const ReturnCard = {
     >
       <template #heading>
         <strong>{{ dateLabel(entry.date) }}</strong>
-        <small>{{ countLabel(entry.keys.stops, 'Stopp', 'Stopps') }}</small>
+        <small>{{ countLabel(entry.keys.stops, 'stop', 'stops') }}</small>
         <price-box
           :surcharge="surcharge"
           :total="entry.price"
@@ -45,7 +45,7 @@ const ReturnCard = {
   `,
 };
 
-// The tab `Hinflug zuerst`: outbound flights by city, and the return flights
+// The tab `Outbound first`: outbound flights by city, and the return flights
 // of the chosen one.
 export default {
   name: 'OutboundFirst',
@@ -77,10 +77,10 @@ export default {
       const { outbound } = selected.value;
       const count = countLabel(
         returns.value.entries.length,
-        'Rückflug',
-        'Rückflüge',
+        'return flight',
+        'return flights',
       );
-      return `${route(outbound)} · ${money(outbound.price, outbound.currency)} Hinflug · ${count} · Preise als Summe zweier Einzeltickets`;
+      return `${route(outbound)} · ${money(outbound.price, outbound.currency)} outbound · ${count} · Prices are the sum of two one-way tickets`;
     });
     const bookingUrl = (entry) => {
       const query = new URLSearchParams({
@@ -89,10 +89,8 @@ export default {
       });
       return `${currentRun(store).url}/booking?${query}`;
     };
-    const optionTitle = (row) =>
-      `${dateLabel(row.date)} · ${clocks(row.outbound)}`;
     const outboundPrice = ({ outbound }) =>
-      `${money(outbound.price, outbound.currency)} Hinflug`;
+      `${money(outbound.price, outbound.currency)} outbound`;
     const select = (row) => {
       store.view.selectedOutbound = row.id;
     };
@@ -104,17 +102,18 @@ export default {
       context,
       bookingUrl,
       select,
-      optionTitle,
+      clocks,
+      dateLabel,
       outboundPrice,
       route,
     };
   },
   template: /* HTML */ `
     <section class="list-panel" aria-labelledby="outbound-heading">
-      <h3 id="outbound-heading">Hinflüge</h3>
+      <h3 id="outbound-heading">Outbound flights</h3>
       <div id="outbounds" class="options">
         <p v-if="!rows.length && !pendingGroups.length" class="muted">
-          Keine passenden Hinflüge gefunden.
+          No matching outbound flights found.
         </p>
         <city-group
           v-for="group in groups"
@@ -134,12 +133,15 @@ export default {
               @click="select(row)"
             >
               <span class="top">
-                <strong>{{ optionTitle(row) }}</strong>
+                <strong
+                  >{{ dateLabel(row.date) }} ·
+                  <span class="clock">{{ clocks(row.outbound) }}</span></strong
+                >
                 <price-box
                   :surcharge="row.price - cheapest.get(row.cityKey)"
                   :total="row.price"
                   :currency="currency"
-                  prefix="ab "
+                  prefix="from "
                 />
               </span>
               <span class="route">{{ route(row.outbound) }}</span>
@@ -159,7 +161,7 @@ export default {
       </div>
     </section>
     <section class="list-panel" aria-labelledby="return-heading">
-      <h3 id="return-heading">Passende Rückflüge</h3>
+      <h3 id="return-heading">Matching return flights</h3>
       <p
         class="muted selected-context"
         id="selected-context"

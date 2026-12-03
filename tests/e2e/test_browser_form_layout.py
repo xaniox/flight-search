@@ -8,7 +8,7 @@ from playwright.sync_api import Locator, Page, expect
 def desktop_form(page: Page, app_url: str) -> Page:
     page.set_viewport_size({"width": 1000, "height": 750})
     page.goto(app_url)
-    expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled()
+    expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
     return page
 
 
@@ -21,10 +21,10 @@ def bounds(control: Locator):
 def test_dates_and_pickers_start_on_the_same_line(desktop_form: Page):
     page = desktop_form
     controls = {
-        "Abflughäfen": page.locator("#home-picker summary"),
-        "Von": page.get_by_label("Von", exact=True),
-        "Bis": page.get_by_label("Bis", exact=True),
-        "Ziele": page.locator("#destination-picker summary"),
+        "Home airports": page.locator("#home-picker summary"),
+        "Start": page.get_by_label("Start", exact=True),
+        "End": page.get_by_label("End", exact=True),
+        "Destinations": page.locator("#destination-picker summary"),
         "Airlines": page.locator("#airline-picker summary"),
     }
     boxes = {label: bounds(control) for label, control in controls.items()}
@@ -33,7 +33,7 @@ def test_dates_and_pickers_start_on_the_same_line(desktop_form: Page):
 
     single_line_heights = {
         label: boxes[label]["height"]
-        for label in ("Abflughäfen", "Von", "Bis", "Airlines")
+        for label in ("Home airports", "Start", "End", "Airlines")
     }
     assert max(single_line_heights.values()) - min(single_line_heights.values()) <= 1, (
         single_line_heights
@@ -42,7 +42,7 @@ def test_dates_and_pickers_start_on_the_same_line(desktop_form: Page):
 
 def test_wrapped_destination_chip_leaves_space_to_its_right(desktop_form: Page):
     summary = desktop_form.locator("#destination-picker summary")
-    chip = summary.get_by_text("Europa und angrenzende Länder", exact=True)
+    chip = summary.get_by_text("Europe and neighbouring countries", exact=True)
     assert chip.evaluate(
         """chip => {
             const text = document.createRange();
@@ -58,9 +58,9 @@ def test_wrapped_destination_chip_leaves_space_to_its_right(desktop_form: Page):
 @pytest.mark.parametrize(
     ("picker", "search_name", "query", "option_name"),
     [
-        ("home", "Flughäfen suchen", "FRA", "FRA"),
-        ("destination", "Zielregionen und Länder suchen", "Italien", "Italien"),
-        ("airline", "Airlines suchen", "LH", "LH · Lufthansa"),
+        ("home", "Search airports", "FRA", "FRA"),
+        ("destination", "Search destination regions and countries", "Italy", "Italy"),
+        ("airline", "Search airlines", "LH", "LH · Lufthansa"),
     ],
 )
 def test_open_picker_search_box_and_choice_are_reachable(
@@ -91,7 +91,7 @@ def test_dismissing_picker_releases_pointer_and_keeps_selection(
     page = desktop_form
     picker = page.locator("#destination-picker")
     summary = picker.locator("summary")
-    chip = summary.get_by_text("Europa und angrenzende Länder", exact=True)
+    chip = summary.get_by_text("Europe and neighbouring countries", exact=True)
     search = picker.locator("input[type=search]")
     summary.click()
     expect(search).to_be_focused()
@@ -101,10 +101,12 @@ def test_dismissing_picker_releases_pointer_and_keeps_selection(
     if dismiss == "selected chip":
         chip.click(timeout=2000)
     elif dismiss == "outside":
-        page.get_by_role("heading", name="Flugsuche", exact=True).click(timeout=2000)
+        page.get_by_role("heading", name="Flight search", exact=True).click(
+            timeout=2000
+        )
     elif dismiss == "another picker":
         page.locator("#airline-picker summary").click(timeout=2000)
-        expect(page.get_by_role("searchbox", name="Airlines suchen")).to_be_visible()
+        expect(page.get_by_role("searchbox", name="Search airlines")).to_be_visible()
     else:
         search.press("Escape")
 
@@ -120,7 +122,7 @@ def test_double_click_on_open_airline_chip_leaves_picker_closed(desktop_form: Pa
     page = desktop_form
     picker = page.locator("#airline-picker")
     summary = picker.locator("summary")
-    search = page.get_by_role("searchbox", name="Airlines suchen")
+    search = page.get_by_role("searchbox", name="Search airlines")
     summary.click()
     search.fill("OA")
     page.get_by_role("checkbox", name="OA · Olympic Air").check()

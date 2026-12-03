@@ -4,12 +4,12 @@ The test mounts ``/assets/results/sort-bar.js`` alone with
 ``createApp(SortBar).mount(div)``. The component reads and changes
 ``store.view.sort`` of the shared store in ``/assets/store.js``.
 
-The bar is a group named ``Ergebnisliste sortieren`` with one button per
-criterion, ``Preis``, ``Reisezeit`` and ``Stopps`` (LOG-REQUIREMENT-12,
+The bar is a group named ``Sort results`` with one button per
+criterion, ``Price``, ``Travel time`` and ``Stops`` (LOG-REQUIREMENT-12,
 LOG-REQUIREMENT-15). The active one is ``aria-pressed="true"``. Each button
 shows an arrow, ``↑`` for ascending and ``↓`` for descending, hidden from
-assistive technology, and says the direction in words, `` aufsteigend`` or
-`` absteigend``, as part of its accessible name. A button that is not active
+assistive technology, and says the direction in words, `` ascending`` or
+`` descending``, as part of its accessible name. A button that is not active
 shows ascending, the direction it starts with.
 """
 
@@ -33,9 +33,7 @@ def bar(page: Page, app_url: str):
             createApp(SortBar).provide(storeKey, createStore()).mount(host);
         }"""
     )
-    return page.locator("#sort-bar-fixture").get_by_role(
-        "group", name="Ergebnisliste sortieren"
-    )
+    return page.locator("#sort-bar-fixture").get_by_role("group", name="Sort results")
 
 
 def sort_state(page: Page) -> dict:
@@ -59,49 +57,49 @@ def arrow(bar, label: str):
 
 def test_the_bar_has_one_button_per_criterion_price_ascending_first(bar):
     expect(bar.get_by_role("button")).to_have_count(3)
-    for label in ("Preis", "Reisezeit", "Stopps"):
-        expect(button(bar, label)).to_have_accessible_name(f"{label} aufsteigend")
+    for label in ("Price", "Travel time", "Stops"):
+        expect(button(bar, label)).to_have_accessible_name(f"{label} ascending")
         expect(arrow(bar, label)).to_have_text("↑")
-    expect(button(bar, "Preis")).to_have_attribute("aria-pressed", "true")
-    expect(button(bar, "Reisezeit")).to_have_attribute("aria-pressed", "false")
-    expect(button(bar, "Stopps")).to_have_attribute("aria-pressed", "false")
+    expect(button(bar, "Price")).to_have_attribute("aria-pressed", "true")
+    expect(button(bar, "Travel time")).to_have_attribute("aria-pressed", "false")
+    expect(button(bar, "Stops")).to_have_attribute("aria-pressed", "false")
 
 
 def test_clicking_the_active_button_turns_arrow_and_direction_around(page: Page, bar):
-    button(bar, "Preis").click()
+    button(bar, "Price").click()
 
-    expect(arrow(bar, "Preis")).to_have_text("↓")
-    expect(button(bar, "Preis")).to_have_accessible_name("Preis absteigend")
-    expect(button(bar, "Preis")).to_have_attribute("aria-pressed", "true")
+    expect(arrow(bar, "Price")).to_have_text("↓")
+    expect(button(bar, "Price")).to_have_accessible_name("Price descending")
+    expect(button(bar, "Price")).to_have_attribute("aria-pressed", "true")
     assert sort_state(page) == {"key": "price", "ascending": False}
 
-    button(bar, "Preis").click()
+    button(bar, "Price").click()
 
-    expect(arrow(bar, "Preis")).to_have_text("↑")
+    expect(arrow(bar, "Price")).to_have_text("↑")
     assert sort_state(page) == {"key": "price", "ascending": True}
 
 
 def test_clicking_another_button_makes_it_active_ascending(page: Page, bar):
-    button(bar, "Preis").click()
-    button(bar, "Stopps").click()
+    button(bar, "Price").click()
+    button(bar, "Stops").click()
 
-    expect(button(bar, "Stopps")).to_have_attribute("aria-pressed", "true")
-    expect(button(bar, "Preis")).to_have_attribute("aria-pressed", "false")
-    expect(arrow(bar, "Stopps")).to_have_text("↑")
+    expect(button(bar, "Stops")).to_have_attribute("aria-pressed", "true")
+    expect(button(bar, "Price")).to_have_attribute("aria-pressed", "false")
+    expect(arrow(bar, "Stops")).to_have_text("↑")
     assert sort_state(page) == {"key": "stops", "ascending": True}
 
-    button(bar, "Stopps").click()
+    button(bar, "Stops").click()
 
-    expect(button(bar, "Stopps")).to_have_accessible_name("Stopps absteigend")
+    expect(button(bar, "Stops")).to_have_accessible_name("Stops descending")
     assert sort_state(page) == {"key": "stops", "ascending": False}
 
 
 def test_the_direction_turns_around_by_keyboard(page: Page, bar):
     """Plan acceptance 6: the sort direction can be switched by keyboard."""
-    button(bar, "Reisezeit").focus()
+    button(bar, "Travel time").focus()
     page.keyboard.press("Enter")
-    expect(button(bar, "Reisezeit")).to_have_attribute("aria-pressed", "true")
+    expect(button(bar, "Travel time")).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("Space")
 
-    expect(arrow(bar, "Reisezeit")).to_have_text("↓")
+    expect(arrow(bar, "Travel time")).to_have_text("↓")
     assert sort_state(page) == {"key": "travel", "ascending": False}

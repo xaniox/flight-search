@@ -1,6 +1,6 @@
 """Folds of the result area keep their state per city (LOG-DECISION-65).
 
-When a city's deep search confirms more pairs, its ``n weitere`` fold opens; a
+When a city's deep search confirms more pairs, its ``n more`` fold opens; a
 fold the user opened in another city stays open instead of closing with a full
 re-render.
 """

@@ -15,16 +15,16 @@ import {
 import { dayLabel, money } from '../format.js';
 
 const labels = {
-  found: 'Geprüft',
-  estimate: 'Geschätzt',
-  empty: 'Kein Treffer',
-  excluded: 'Ausgeschlossen',
-  failed: 'Abfrage fehlgeschlagen',
+  found: 'Checked',
+  estimate: 'Estimated',
+  empty: 'No flight',
+  excluded: 'Excluded',
+  failed: 'Request failed',
 };
 const symbols = { empty: '—', excluded: '×', failed: '!' };
 const variants = [
-  { id: 'overview', label: 'Ziele × Hinflug' },
-  { id: 'pairs', label: 'Hinflug × Rückflug' },
+  { id: 'overview', label: 'Destinations × outbound' },
+  { id: 'pairs', label: 'Outbound × return' },
 ];
 
 export default {
@@ -107,8 +107,8 @@ export default {
       visibleRows,
       toggleLabel: computed(() =>
         state.value.showAll
-          ? `${previewSize} Ziele anzeigen`
-          : `Alle ${rows.value.length} Ziele anzeigen`,
+          ? `Show ${previewSize} destinations`
+          : `Show all ${rows.value.length} destinations`,
       ),
       selectOrigin: (code) => {
         state.value.origin = code;
@@ -127,10 +127,10 @@ export default {
   },
   template: /* HTML */ `
     <section class="price-matrix" aria-labelledby="matrix-title">
-      <h3 id="matrix-title">Preismatrix</h3>
+      <h3 id="matrix-title">Price matrix</h3>
       <div class="matrix-controls">
         <label>
-          Abflughafen
+          Departure airport
           <select :value="origin" @change="selectOrigin($event.target.value)">
             <option v-for="code in data.origins" :key="code" :value="code">
               {{ code }}
@@ -141,7 +141,7 @@ export default {
           v-if="roundtrip"
           class="tabs"
           role="group"
-          aria-label="Matrixansicht"
+          aria-label="Matrix view"
         >
           <button
             v-for="variant in variants"
@@ -155,7 +155,7 @@ export default {
           </button>
         </div>
         <label v-if="datePairs">
-          Zielstadt
+          Destination city
           <select :value="city" @change="state.city = $event.target.value">
             <option
               v-for="item in data.cities"
@@ -167,8 +167,8 @@ export default {
           </select>
         </label>
         <label v-if="!datePairs" class="check"
-          ><input v-model="state.showEmpty" type="checkbox" /> Ziele ohne
-          Treffer anzeigen</label
+          ><input v-model="state.showEmpty" type="checkbox" /> Show destinations
+          without flights</label
         >
         <div class="matrix-pages">
           <button
@@ -177,7 +177,7 @@ export default {
             :disabled="state.page === 0"
             @click="page(-1)"
           >
-            Zurück
+            Back
           </button>
           <button
             class="outline"
@@ -185,7 +185,7 @@ export default {
             :disabled="offset + pageSize >= axis.length"
             @click="page(1)"
           >
-            Weiter
+            Next
           </button>
         </div>
       </div>
@@ -199,7 +199,7 @@ export default {
           <thead>
             <tr>
               <th scope="col">
-                {{ datePairs ? 'Hinflug / Rückflug' : 'Ziel' }}
+                {{ datePairs ? 'Outbound / return' : 'Destination' }}
               </th>
               <th v-for="day in dates" :key="day" scope="col">
                 <time :datetime="day">{{ dayLabel(day) }}</time>
@@ -243,16 +243,16 @@ export default {
                   aria-controls="matrix-alternatives"
                 >
                   {{ cellLabel(cell) }}
-                  <small>Rück {{ returnLabel(cell) }}</small>
+                  <small>Return {{ returnLabel(cell) }}</small>
                 </button>
                 <template v-else>
                   {{ cellLabel(cell) }}
-                  <small v-if="cell[2]">Rück {{ returnLabel(cell) }}</small>
+                  <small v-if="cell[2]">Return {{ returnLabel(cell) }}</small>
                 </template>
               </td>
             </tr>
             <tr v-if="!visibleRows.length">
-              <td :colspan="dates.length + 1">Keine Treffer</td>
+              <td :colspan="dates.length + 1">No results</td>
             </tr>
           </tbody>
         </table>
@@ -263,7 +263,7 @@ export default {
         class="matrix-alternatives"
       >
         <strong
-          >Weitere Rückflugtage · {{ cityName(expanded.key) }} · Hinflug {{
+          >More return days · {{ cityName(expanded.key) }} · Outbound {{
           dayLabel(expanded.day) }}</strong
         >
         <ul>
@@ -280,7 +280,7 @@ export default {
               aria-haspopup="dialog"
               @click="checkPair(expanded.key, expanded.day, day)"
             >
-              prüfen
+              check
             </button>
           </li>
         </ul>

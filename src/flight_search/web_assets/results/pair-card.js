@@ -11,12 +11,12 @@ export default {
       const { pair } = props.row;
       return {
         dates: dateRange(pair.depart_date, pair.return_date),
-        facts: `${pair.nights} Nächte · ${countLabel(props.row.keys.stops, 'Stopp', 'Stopps')}`,
+        facts: `${countLabel(pair.nights, 'night', 'nights')} · ${countLabel(props.row.keys.stops, 'stop', 'stops')}`,
         total: money(pair.total, pair.currency),
         links: [
-          [pair.outbound_url, 'Hinflug'],
-          [pair.return_url, 'Rückflug'],
-          [pair.booking_url, 'Hin & zurück'],
+          [pair.outbound_url, 'Outbound'],
+          [pair.return_url, 'Return'],
+          [pair.booking_url, 'Round trip'],
         ],
       };
     });

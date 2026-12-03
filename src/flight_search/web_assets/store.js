@@ -8,6 +8,7 @@ import {
   startDeepSearch,
   startSearch,
 } from './api.js';
+import { weekdays } from './format.js';
 import { hasResults } from './view-model.js';
 import { inject, reactive } from './vendor/vue.esm-browser.prod.js';
 
@@ -18,20 +19,14 @@ export const formKeys = {
   oneway: 'flight-search:oneway-search-input',
 };
 // The weekdays as [code, label] and the time fields, in the order of the form.
-export const dayOptions = [
-  ['mon', 'Mo'],
-  ['tue', 'Di'],
-  ['wed', 'Mi'],
-  ['thu', 'Do'],
-  ['fri', 'Fr'],
-  ['sat', 'Sa'],
-  ['sun', 'So'],
-];
+export const dayOptions = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(
+  (code, index) => [code, weekdays[(index + 1) % 7]],
+);
 export const timeFields = [
-  { name: 'depart_after', label: 'Hinflug ab' },
-  { name: 'depart_before', label: 'Hinflug bis' },
-  { name: 'return_depart_after', label: 'Rückflug ab' },
-  { name: 'return_arrive_before', label: 'Rückkehr bis' },
+  { name: 'depart_after', label: 'Outbound after' },
+  { name: 'depart_before', label: 'Outbound before' },
+  { name: 'return_depart_after', label: 'Return after' },
+  { name: 'return_arrive_before', label: 'Arrive home before' },
 ];
 export const dayValues = dayOptions.map(([code]) => code);
 const timeNames = timeFields.map(({ name }) => name);
@@ -218,7 +213,7 @@ function defaultView() {
     sort: { key: 'price', ascending: true },
     tab: 'pairs',
     selectedOutbound: null,
-    // Open `n weitere` folds per panel, by city key.
+    // Open `n more` folds per panel, by city key.
     folds: { pairs: {}, outbound: {} },
     revealed: {},
     matrix: {
@@ -233,7 +228,7 @@ function defaultView() {
 }
 
 const hiddenStatus = { shown: false, progress: null };
-const estimatesOnly = 'Nur Schätzungen aus Phase 1, siehe Preismatrix.';
+const estimatesOnly = 'Only phase-1 estimates, see the price matrix.';
 
 export function createStore() {
   return reactive({
@@ -346,23 +341,23 @@ function showEndStatus(store, mode) {
   const { data, warnings } = store.runs[mode];
   if (!hasResults(mode, data)) {
     if (mode === 'oneway') {
-      setStatus(store, mode, 'Keine Einwegflüge gefunden', warnings);
+      setStatus(store, mode, 'No one-way flights found', warnings);
     } else {
       setStatus(
         store,
         mode,
-        'Keine bestätigten Paare gefunden',
-        warnings || 'Passe die Suchfilter oder den Zeitraum an.',
+        'No confirmed pairs found',
+        warnings || 'Adjust the search filters or the date range.',
       );
     }
   } else if (mode === 'roundtrip' && !data.pairs.length) {
     setStatus(
       store,
       mode,
-      'Keine bestätigten Paare gefunden',
+      'No confirmed pairs found',
       [estimatesOnly, warnings].filter(Boolean).join(' '),
     );
-  } else if (warnings) setStatus(store, mode, 'Suche abgeschlossen', warnings);
+  } else if (warnings) setStatus(store, mode, 'Search finished', warnings);
   else store.statuses[mode] = { ...hiddenStatus };
 }
 
@@ -382,9 +377,9 @@ export async function submitSearch(store, fields, confirmCancellation) {
       if (url) await cancelSearch(url);
       previous.controller.abort();
       if (activeSearches.get(store) === previous)
-        setStatus(store, previous.mode, 'Suche abgebrochen');
+        setStatus(store, previous.mode, 'Search cancelled');
     } catch (error) {
-      setStatus(store, mode, 'Suche fehlgeschlagen', error.message, null, true);
+      setStatus(store, mode, 'Search failed', error.message, null, true);
       return;
     } finally {
       store.switchingSearch = false;
@@ -397,7 +392,7 @@ export async function submitSearch(store, fields, confirmCancellation) {
   const job = { mode, controller, started };
   activeSearches.set(store, job);
   store.active = { mode };
-  setStatus(store, mode, 'Suche wird vorbereitet', '', {});
+  setStatus(store, mode, 'Preparing', '', {});
   try {
     const url = await started;
     const state = await pollSearch(
@@ -416,7 +411,7 @@ export async function submitSearch(store, fields, confirmCancellation) {
     );
     if (controller.signal.aborted || activeSearches.get(store) !== job) return;
     if (state.status === 'cancelled') {
-      setStatus(store, mode, 'Suche abgebrochen');
+      setStatus(store, mode, 'Search cancelled');
       return;
     }
     const { result } = state;
@@ -425,7 +420,7 @@ export async function submitSearch(store, fields, confirmCancellation) {
     showEndStatus(store, mode);
   } catch (error) {
     if (!controller.signal.aborted)
-      setStatus(store, mode, 'Suche fehlgeschlagen', error.message, null, true);
+      setStatus(store, mode, 'Search failed', error.message, null, true);
   } finally {
     if (activeSearches.get(store) === job) {
       activeSearches.delete(store);

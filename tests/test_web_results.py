@@ -449,7 +449,7 @@ def test_pairs_carry_keys_summed_over_both_directions_and_the_core_rank():
 
 
 def test_outbound_keys_take_the_best_compatible_return_per_key():
-    """LOG-DECISION-19: stops of a ``Hinflug zuerst`` row are the outbound's
+    """LOG-DECISION-19: stops of an ``Outbound first`` row are the outbound's
     plus the fewest of its compatible returns, like the travel time, which
     takes the shortest compatible return, and the price, the cheapest one.
     A return that leaves before the outbound lands does not count."""

@@ -11,11 +11,11 @@ export default {
   template: /* HTML */ `
     <flight-card
       :outbound="row.option"
-      :links="[[row.option.booking_url, 'Hinflug']]"
+      :links="[[row.option.booking_url, 'Outbound']]"
     >
       <template #heading>
         <strong>{{ dateLabel(row.date) }}</strong>
-        <small>{{ countLabel(row.keys.stops, 'Stopp', 'Stopps') }}</small>
+        <small>{{ countLabel(row.keys.stops, 'stop', 'stops') }}</small>
         <strong class="price">
           {{ money(row.keys.price, row.option.currency) }}
         </strong>

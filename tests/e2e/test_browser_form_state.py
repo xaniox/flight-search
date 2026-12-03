@@ -187,13 +187,13 @@ def test_search_fields_send_the_destination_only_once_it_changed(form_state):
 
 def test_an_edit_saves_what_the_form_would_submit(page: Page, app_url: str):
     page.goto(app_url)
-    expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled()
-    page.locator("summary", has_text="Weitere Suchfilter").click()
+    expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
+    page.locator("summary", has_text="More search filters").click()
     page.locator("[name=depart_days][value=mon]").check()
     page.locator("#airline-picker summary").click()
-    page.get_by_role("searchbox", name="Airlines suchen").fill("LH")
+    page.get_by_role("searchbox", name="Search airlines").fill("LH")
     page.locator("[name=airline_codes][value=LH]").check()
-    page.get_by_label("Max. Nächte").fill("5")
+    page.get_by_label("Max. nights").fill("5")
 
     saved, submitted = page.locator("#search").evaluate(
         "(form, key) => [JSON.parse(localStorage.getItem(key)),"

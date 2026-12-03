@@ -1,16 +1,7 @@
-const phases = {
-  'Discovering flights': 'Flüge werden gesucht',
-  'Pricing destinations': 'Ziele werden geprüft',
-  'Confirming options': 'Flugoptionen werden bestätigt',
-  'Confirming candidates': 'Flugoptionen werden bestätigt',
-  Preparing: 'Suche wird vorbereitet',
-  'One-way search': 'Flüge werden gesucht',
-};
-
 export async function json(
   url,
   options,
-  fallback = 'Die lokale Suche konnte nicht geladen werden.',
+  fallback = 'The local search could not be loaded.',
 ) {
   let response;
   try {
@@ -49,7 +40,7 @@ export function estimateSearch(fields, signal) {
     '/api/estimate',
     fields,
     signal,
-    'Die Anzahl der Anfragen konnte nicht geschätzt werden.',
+    'The number of requests could not be estimated.',
   );
 }
 
@@ -90,13 +81,13 @@ export async function pollWhile(
 }
 
 // Polls the search until it stops running and reports each running state
-// with its phase in German.
+// with the phase the server names.
 export async function pollSearch(url, onProgress, signal) {
   const state = await pollWhile(
     url,
     (current) => {
       if (current.status !== 'running') return false;
-      onProgress({ ...current, phase: phases[current.phase] || current.phase });
+      onProgress(current);
       return true;
     },
     { signal },
@@ -109,7 +100,7 @@ export function cancelSearch(url) {
   return json(
     `${url}/cancel`,
     { method: 'POST' },
-    'Die laufende Suche konnte nicht abgebrochen werden.',
+    'The running search could not be cancelled.',
   );
 }
 
@@ -126,7 +117,7 @@ export function deepSearchChoices(url, cityKey, pair = null) {
   return json(
     `${deepSearchUrl(url, cityKey)}${query}`,
     {},
-    'Die Nachsuche konnte nicht geschätzt werden.',
+    'The deep search could not be estimated.',
   );
 }
 
@@ -135,7 +126,7 @@ export function startDeepSearch(url, cityKey, fields) {
     deepSearchUrl(url, cityKey),
     fields,
     undefined,
-    'Die Nachsuche konnte nicht gestartet werden.',
+    'The deep search could not be started.',
   );
 }
 
@@ -143,6 +134,6 @@ export function cancelDeepSearch(url, cityKey) {
   return json(
     `${deepSearchUrl(url, cityKey)}/cancel`,
     { method: 'POST' },
-    'Die Nachsuche konnte nicht abgebrochen werden.',
+    'The deep search could not be cancelled.',
   );
 }
