@@ -12,14 +12,8 @@ import {
   showsDatePairs,
   visibleMatrixRows,
 } from '../view-model.js';
-import { money } from './format.js';
+import { dayLabel, money } from '../format.js';
 
-const dateLabel = new Intl.DateTimeFormat('de', {
-  weekday: 'short',
-  day: '2-digit',
-  month: '2-digit',
-  timeZone: 'UTC',
-});
 const labels = {
   found: 'Geprüft',
   estimate: 'Geschätzt',
@@ -122,10 +116,9 @@ export default {
       },
       cityLink: (key) =>
         `#${roundtrip.value ? store.view.tab : 'oneway'}-${encodeURIComponent(key)}`,
-      dayLabel: (day) => dateLabel.format(new Date(day)),
+      dayLabel,
       cityName: (key) => cityName(props.data, key),
-      returnLabel: (cell) =>
-        dateLabel.format(new Date(props.data.axis.ret[cell[2].return])),
+      returnLabel: (cell) => dayLabel(props.data.axis.ret[cell[2].return]),
       cellLabel: ([status, price]) =>
         typeof price === 'number'
           ? `${status === 'estimate' ? '≈ ' : ''}${money(price, props.data.currency)}`

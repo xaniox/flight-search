@@ -1,9 +1,20 @@
-const countryNames = new Intl.DisplayNames(['de'], { type: 'region' });
+// Every date, time, price, duration and country name of the interface is
+// formatted here, so its language and formats live in one place.
+const locale = 'de';
+
+const countryNames = new Intl.DisplayNames([locale], { type: 'region' });
+// The weekday of an ISO day, read in UTC so it never shifts by a day.
+const weekdayFormat = new Intl.DateTimeFormat(locale, {
+  weekday: 'short',
+  day: '2-digit',
+  month: '2-digit',
+  timeZone: 'UTC',
+});
 
 export const countryName = (code) => countryNames.of(code);
 
 export function money(value, currency) {
-  return new Intl.NumberFormat('de', { style: 'currency', currency }).format(
+  return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(
     value,
   );
 }
@@ -33,6 +44,12 @@ export function dateLabel(day) {
   const [year, month, date] = day.split('-');
   return `${date}.${month}.${year}`;
 }
+
+// A day with its weekday, for the heads of the price matrix.
+export const dayLabel = (day) => weekdayFormat.format(new Date(day));
+
+export const dateRange = (first, last) =>
+  `${dateLabel(first)} – ${dateLabel(last)}`;
 
 export const route = (option) =>
   `${option.legs[0].origin} → ${option.legs.at(-1).destination}`;
