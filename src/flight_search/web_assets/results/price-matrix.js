@@ -173,15 +173,21 @@ export default {
             </option>
           </select>
         </label>
-        <label v-if="!datePairs"
+        <label v-if="!datePairs" class="check"
           ><input v-model="state.showEmpty" type="checkbox" /> Ziele ohne
           Treffer anzeigen</label
         >
         <div class="matrix-pages">
-          <button type="button" :disabled="state.page === 0" @click="page(-1)">
+          <button
+            class="outline"
+            type="button"
+            :disabled="state.page === 0"
+            @click="page(-1)"
+          >
             Zurück
           </button>
           <button
+            class="outline"
             type="button"
             :disabled="offset + pageSize >= axis.length"
             @click="page(1)"
@@ -287,6 +293,7 @@ export default {
         </ul>
       </div>
       <button
+        class="outline matrix-toggle"
         v-if="!datePairs && rows.length > previewSize"
         type="button"
         @click="state.showAll = !state.showAll"
