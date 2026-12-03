@@ -54,116 +54,6 @@
   --backdrop: #172d3980;
 }
 
-.price-matrix {
-  display: grid;
-  gap: 0.75rem;
-  margin-block: 1rem;
-  min-width: 0;
-}
-
-.price-matrix h3 {
-  margin: 0;
-}
-
-.matrix-controls,
-.matrix-pages {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.matrix-controls {
-  align-items: end;
-  gap: 0.75rem 1rem;
-}
-
-.matrix-scroll {
-  overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-}
-
-.price-matrix table {
-  width: max-content;
-  min-width: 100%;
-  border-spacing: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.price-matrix th,
-.price-matrix td {
-  padding: 0.45rem 0.65rem;
-  border-inline-end: 1px solid var(--line);
-  border-block-end: 1px solid var(--line);
-  background: var(--surface);
-}
-
-.price-matrix th:not(:first-child),
-.price-matrix td {
-  width: 6.5rem;
-  min-width: 6.5rem;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.price-matrix th:first-child {
-  position: sticky;
-  inset-inline-start: 0;
-  text-align: start;
-  background: var(--raised);
-}
-
-.price-matrix tr > :last-child {
-  border-inline-end: 0;
-}
-
-.price-matrix tbody tr:last-child > * {
-  border-block-end: 0;
-}
-
-.matrix-found {
-  color: var(--green);
-}
-
-.matrix-estimate {
-  color: var(--muted);
-}
-
-.price-matrix td small {
-  display: block;
-}
-
-.matrix-cell-button {
-  padding: 0;
-  border: 0;
-  color: inherit;
-  background: transparent;
-  font: inherit;
-}
-
-.matrix-cell-button:hover,
-.matrix-cell-button[aria-expanded='true'] {
-  text-decoration: underline;
-}
-
-.matrix-alternatives ul {
-  margin-block: 0.25rem 0;
-}
-
-.matrix-empty,
-.matrix-excluded {
-  color: var(--muted);
-}
-
-.matrix-failed {
-  color: var(--amber);
-}
-
-.matrix-toggle {
-  justify-self: start;
-}
-
 * {
   box-sizing: border-box;
 }
@@ -297,14 +187,9 @@ header .shell {
   box-shadow: 0 0 9px var(--brand-glow);
 }
 
-.demo,
 .muted,
 small {
   color: var(--muted);
-}
-
-.demo {
-  font-size: 0.82rem;
 }
 
 main.shell {
@@ -348,14 +233,14 @@ form {
   margin-bottom: 30px;
 }
 
-#search > .fields {
-  align-items: start;
-}
-
 .fields {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
+}
+
+#search > .fields {
+  align-items: start;
 }
 
 .advanced-fields {
@@ -474,9 +359,7 @@ label:has(> select)::after {
   cursor: default;
 }
 
-.outline:not(:disabled):hover,
-.tab:hover,
-.option:hover {
+.outline:not(:disabled):hover {
   background: var(--hover);
 }
 
@@ -503,6 +386,10 @@ label:has(> select)::after {
   font-size: 0.88rem;
   background: transparent;
   border-color: transparent;
+}
+
+.tab:hover {
+  background: var(--hover);
 }
 
 .tab[aria-selected='true'],
@@ -546,19 +433,14 @@ label:has(> select)::after {
   justify-content: flex-start;
 }
 
-.trip-heading strong:first-child {
-  color: var(--blue);
-  font-size: 1.12rem;
-}
-
-.trip-heading .price {
-  margin-left: auto;
-}
-
 .price {
   color: var(--green);
   font-size: 1.18rem;
   font-weight: 750;
+}
+
+.trip-heading .price {
+  margin-left: auto;
 }
 
 .trip-segments {
@@ -591,10 +473,6 @@ label:has(> select)::after {
   margin-top: 8px;
 }
 
-.trip-footer .metrics {
-  margin: 0;
-}
-
 .booking-links {
   gap: 6px;
 }
@@ -614,6 +492,7 @@ label:has(> select)::after {
 .segments li {
   padding: 5px 0;
   font-size: 0.88rem;
+  overflow-wrap: anywhere;
 }
 
 .connection {
@@ -784,6 +663,9 @@ dialog p {
   padding: 2px 5px;
   max-width: 100%;
   overflow-wrap: anywhere;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .picker-popover {
@@ -903,12 +785,6 @@ dialog p {
   color: var(--bg);
 }
 
-.selected-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
 .chip-remove {
   flex: none;
   width: 18px;
@@ -938,61 +814,6 @@ dialog p {
   font-size: 0.8rem;
 }
 
-label.check {
-  display: flex;
-  align-items: center;
-  align-self: end;
-  min-height: 42px;
-  gap: 8px;
-}
-
-label.check input {
-  appearance: none;
-  flex: none;
-  display: inline-grid;
-  place-content: center;
-  width: 18px;
-  height: 18px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-label.check input::before {
-  content: '';
-  width: 10px;
-  height: 10px;
-  background: var(--primary-text);
-  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0, 43% 62%);
-  transform: scale(0);
-}
-
-label.check input:hover {
-  border-color: var(--selected-border);
-}
-
-label.check input:checked {
-  background: var(--blue);
-  border-color: var(--blue);
-}
-
-label.check input:checked::before {
-  transform: scale(1);
-}
-
-@media (forced-colors: active) {
-  label.check input::before {
-    forced-color-adjust: none;
-    background: CanvasText;
-  }
-}
-
-.segments li {
-  overflow-wrap: anywhere;
-}
-
 .split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.27fr);
@@ -1018,6 +839,10 @@ label.check input:checked::before {
   padding: 10px;
 }
 
+.option:hover {
+  background: var(--hover);
+}
+
 .option[aria-pressed='true'] {
   background: var(--selected);
   border-color: var(--blue);
@@ -1039,6 +864,7 @@ label.check input:checked::before {
   display: flex;
   justify-content: space-between;
   gap: 8px;
+  align-items: flex-start;
 }
 
 .list-panel .trip {
@@ -1063,6 +889,10 @@ label.check input:checked::before {
   font-size: 0.84rem;
   margin: 7px 0 3px;
   color: var(--muted);
+}
+
+.trip-footer .metrics {
+  margin: 0;
 }
 
 .metrics strong {
@@ -1125,6 +955,59 @@ label.check input:checked::before {
   border-style: dashed;
 }
 
+label.check {
+  display: flex;
+  align-items: center;
+  align-self: end;
+  min-height: 42px;
+  gap: 8px;
+}
+
+/* The check box never sits in a time field; no order satisfies both input rules. */
+/* stylelint-disable-next-line no-descending-specificity */
+label.check input {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+label.check input::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  background: var(--primary-text);
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0, 43% 62%);
+  transform: scale(0);
+}
+
+label.check input:hover {
+  border-color: var(--selected-border);
+}
+
+label.check input:checked {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+
+label.check input:checked::before {
+  transform: scale(1);
+}
+
+@media (forced-colors: active) {
+  label.check input::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
 .time-field.empty input::-webkit-datetime-edit {
   color: transparent;
 }
@@ -1148,13 +1031,6 @@ label.check input:checked::before {
   min-width: 0;
 }
 
-#pairs > .city-group {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 12px;
-}
-
 .city-head {
   display: flex;
   align-items: baseline;
@@ -1164,6 +1040,11 @@ label.check input:checked::before {
 }
 
 .city-head strong {
+  color: var(--blue);
+  font-size: 1.12rem;
+}
+
+.trip-heading strong:first-child {
   color: var(--blue);
   font-size: 1.12rem;
 }
@@ -1222,6 +1103,13 @@ label.check input:checked::before {
   border-top: 1px solid var(--line);
   padding-top: 10px;
   margin-top: 4px;
+}
+
+#pairs > .city-group {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
 }
 
 .more-btn {
@@ -1332,6 +1220,112 @@ label.check input:checked::before {
   color: var(--text);
 }
 
-.option .top {
-  align-items: flex-start;
+.price-matrix {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 1rem;
+  min-width: 0;
+}
+
+.price-matrix h3 {
+  margin: 0;
+}
+
+.matrix-controls,
+.matrix-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.matrix-controls {
+  align-items: end;
+  gap: 0.75rem 1rem;
+}
+
+.matrix-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.price-matrix table {
+  width: max-content;
+  min-width: 100%;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.price-matrix th,
+.price-matrix td {
+  padding: 0.45rem 0.65rem;
+  border-inline-end: 1px solid var(--line);
+  border-block-end: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.price-matrix th:not(:first-child),
+.price-matrix td {
+  width: 6.5rem;
+  min-width: 6.5rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.price-matrix th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  text-align: start;
+  background: var(--raised);
+}
+
+.price-matrix tr > :last-child {
+  border-inline-end: 0;
+}
+
+.price-matrix tbody tr:last-child > * {
+  border-block-end: 0;
+}
+
+.matrix-found {
+  color: var(--green);
+}
+
+.matrix-estimate {
+  color: var(--muted);
+}
+
+.price-matrix td small {
+  display: block;
+}
+
+.matrix-cell-button {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+
+.matrix-cell-button:hover,
+.matrix-cell-button[aria-expanded='true'] {
+  text-decoration: underline;
+}
+
+.matrix-alternatives ul {
+  margin-block: 0.25rem 0;
+}
+
+.matrix-empty,
+.matrix-excluded {
+  color: var(--muted);
+}
+
+.matrix-failed {
+  color: var(--amber);
+}
+
+.matrix-toggle {
+  justify-self: start;
 }
