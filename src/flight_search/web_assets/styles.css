@@ -160,13 +160,8 @@
   color: var(--amber);
 }
 
-.price-matrix > button {
+.matrix-toggle {
   justify-self: start;
-}
-
-.matrix-pages button:disabled {
-  opacity: 0.65;
-  cursor: default;
 }
 
 * {
@@ -455,9 +450,7 @@ label:has(> select)::after {
 
 .primary,
 .outline,
-.tab,
-.matrix-pages button,
-.price-matrix > button {
+.tab {
   border: 1px solid var(--line);
   border-radius: 7px;
   padding: 8px 13px;
@@ -476,11 +469,14 @@ label:has(> select)::after {
   cursor: wait;
 }
 
-.outline:hover,
+.outline:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.outline:not(:disabled):hover,
 .tab:hover,
-.option:hover,
-.matrix-pages button:enabled:hover,
-.price-matrix > button:hover {
+.option:hover {
   background: var(--hover);
 }
 
@@ -942,8 +938,7 @@ dialog p {
   font-size: 0.8rem;
 }
 
-label.check,
-.matrix-controls label:has(> input[type='checkbox']) {
+label.check {
   display: flex;
   align-items: center;
   align-self: end;
@@ -951,8 +946,7 @@ label.check,
   gap: 8px;
 }
 
-label.check input,
-.matrix-controls input[type='checkbox'] {
+label.check input {
   appearance: none;
   flex: none;
   display: inline-grid;
@@ -966,8 +960,7 @@ label.check input,
   cursor: pointer;
 }
 
-label.check input::before,
-.matrix-controls input[type='checkbox']::before {
+label.check input::before {
   content: '';
   width: 10px;
   height: 10px;
@@ -976,25 +969,21 @@ label.check input::before,
   transform: scale(0);
 }
 
-label.check input:hover,
-.matrix-controls input[type='checkbox']:hover {
+label.check input:hover {
   border-color: var(--selected-border);
 }
 
-label.check input:checked,
-.matrix-controls input[type='checkbox']:checked {
+label.check input:checked {
   background: var(--blue);
   border-color: var(--blue);
 }
 
-label.check input:checked::before,
-.matrix-controls input[type='checkbox']:checked::before {
+label.check input:checked::before {
   transform: scale(1);
 }
 
 @media (forced-colors: active) {
-  label.check input::before,
-  .matrix-controls input[type='checkbox']::before {
+  label.check input::before {
     forced-color-adjust: none;
     background: CanvasText;
   }
