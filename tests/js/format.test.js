@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as format from '../../src/flight_search/web_assets/format.js';
+import { dayOptions } from '../../src/flight_search/web_assets/store.js';
+
+// The English interface formats dates, times, prices and durations as en-GB
+// with month names (LOG-DECISION-24).
+
+test('a day with its weekday reads like Wed 24 Mar', () => {
+  assert.equal(format.dayLabel('2027-03-24'), 'Wed 24 Mar');
+  assert.equal(format.dayLabel('2027-03-01'), 'Mon 1 Mar');
+  assert.equal(format.dayLabel('2027-04-04'), 'Sun 4 Apr');
+});
+
+test('a full date reads like 24 Mar 2027', () => {
+  assert.equal(format.dateLabel('2027-03-24'), '24 Mar 2027');
+  assert.equal(format.dateLabel('2027-03-05'), '5 Mar 2027');
+  assert.equal(format.dateLabel('2026-12-31'), '31 Dec 2026');
+});
+
+test('a span inside one month names month and year once', () => {
+  assert.equal(format.dateRange('2027-03-24', '2027-03-28'), '24–28 Mar 2027');
+});
+
+test('a span across two months names both months and the year once', () => {
+  assert.equal(
+    format.dateRange('2027-03-28', '2027-04-02'),
+    '28 Mar – 2 Apr 2027',
+  );
+});
+
+test('a span across the turn of the year names both years', () => {
+  assert.equal(
+    format.dateRange('2026-12-30', '2027-01-03'),
+    '30 Dec 2026 – 3 Jan 2027',
+  );
+});
+
+test('a span of one day is that date', () => {
+  assert.equal(format.dateRange('2027-03-24', '2027-03-24'), '24 Mar 2027');
+});
+
+test('a local time is shown on the 24-hour clock', () => {
+  assert.equal(format.localTime('2027-03-24T07:05:00'), '07:05');
+  assert.equal(format.localTime('2027-03-24T18:40:00'), '18:40');
+});
+
+test('an arrival on a later day than the departure carries +1', () => {
+  assert.equal(
+    format.arrivalTime('2027-03-24T09:15:00', '2027-03-24T11:40:00'),
+    '11:40',
+  );
+  assert.equal(
+    format.arrivalTime('2027-03-24T22:10:00', '2027-03-25T01:25:00'),
+    '01:25 +1',
+  );
+  assert.equal(
+    format.arrivalTime('2027-03-24T22:10:00', '2027-03-26T06:00:00'),
+    '06:00 +2',
+  );
+});
+
+test('the clock span of a flight marks an arrival on the next day', () => {
+  const overnight = {
+    departure: '2027-03-31T22:10:00',
+    arrival: '2027-04-01T01:25:00',
+  };
+  const sameDay = {
+    departure: '2027-03-24T07:10:00',
+    arrival: '2027-03-24T10:25:00',
+  };
+
+  assert.equal(format.clocks(overnight), '22:10 – 01:25 +1');
+  assert.equal(format.clocks(sameDay), '07:10 – 10:25');
+});
+
+test('the weekdays read Mon to Sun in the form and in the matrix', () => {
+  assert.deepEqual(
+    dayOptions.map(([, label]) => label),
+    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+  );
+  const week = [22, 23, 24, 25, 26, 27, 28].map((day) =>
+    format.dayLabel(`2027-03-${day}`),
+  );
+  assert.deepEqual(week, [
+    'Mon 22 Mar',
+    'Tue 23 Mar',
+    'Wed 24 Mar',
+    'Thu 25 Mar',
+    'Fri 26 Mar',
+    'Sat 27 Mar',
+    'Sun 28 Mar',
+  ]);
+});
+
+test('a whole price has no cents', () => {
+  assert.equal(format.money(293, 'EUR'), '€293');
+  assert.equal(format.money(0, 'EUR'), '€0');
+  assert.equal(format.money(1293, 'EUR'), '€1,293');
+});
+
+test('a price with cents shows two decimals', () => {
+  assert.equal(format.money(293.5, 'EUR'), '€293.50');
+  assert.equal(format.money(12.05, 'EUR'), '€12.05');
+});
+
+test('a price range joins two prices with a spaced en dash', () => {
+  assert.equal(format.priceRange(120, 180, 'EUR'), '€120 – €180');
+  assert.equal(format.priceRange(120, 120, 'EUR'), '€120');
+});
+
+test('a duration reads like 4h 15m', () => {
+  assert.equal(format.duration(255), '4h 15m');
+  assert.equal(format.duration(65), '1h 5m');
+});
+
+test('a duration leaves out a part that is zero', () => {
+  assert.equal(format.duration(240), '4h');
+  assert.equal(format.duration(45), '45m');
+});
+
+test('a stay at the destination counts days, hours and minutes', () => {
+  assert.equal(
+    format.stayLabel(2 * 1440 + 4 * 60 + 30),
+    '2d 4h 30m at destination',
+  );
+  assert.equal(format.stayLabel(4 * 60 + 30), '4h 30m at destination');
+  assert.equal(format.stayLabel(3 * 1440), '3d at destination');
+});
+
+test('an unknown stay says so', () => {
+  assert.equal(format.stayLabel(null), 'Length of stay unknown');
+  assert.equal(format.stayLabel(-5), 'Length of stay unknown');
+});
+
+test('countries are named in English', () => {
+  assert.equal(format.countryName('GR'), 'Greece');
+  assert.equal(format.countryName('IT'), 'Italy');
+  assert.equal(format.countryName('DE'), 'Germany');
+});

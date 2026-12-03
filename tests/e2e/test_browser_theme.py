@@ -5,7 +5,7 @@ def test_theme_defaults_to_dark_and_can_be_changed_with_the_keyboard(page, app_u
     page.emulate_media(color_scheme="light")
     page.goto(app_url)
     root = page.locator("html")
-    switch = page.get_by_role("switch", name="Heller Modus")
+    switch = page.get_by_role("switch", name="Light mode")
 
     expect(root).to_have_css("color-scheme", "dark")
     expect(switch).to_have_attribute("aria-checked", "false")
@@ -36,7 +36,7 @@ def test_theme_switch_changes_the_colour_tokens(page, app_url):
     root = page.locator("html")
 
     expect(root).to_have_css("background-color", "rgb(12, 16, 22)")
-    page.get_by_role("switch", name="Heller Modus").click()
+    page.get_by_role("switch", name="Light mode").click()
     expect(root).to_have_css("background-color", "rgb(240, 245, 247)")
 
 
@@ -45,7 +45,7 @@ def test_invalid_saved_theme_falls_back_to_dark(page, app_url):
     page.goto(app_url)
 
     expect(page.locator("html")).to_have_css("color-scheme", "dark")
-    expect(page.get_by_role("switch", name="Heller Modus")).to_have_attribute(
+    expect(page.get_by_role("switch", name="Light mode")).to_have_attribute(
         "aria-checked", "false"
     )
 
@@ -60,7 +60,7 @@ def test_theme_switch_works_when_storage_is_blocked(page, app_url):
     )
     page.goto(app_url)
     root = page.locator("html")
-    switch = page.get_by_role("switch", name="Heller Modus")
+    switch = page.get_by_role("switch", name="Light mode")
 
     expect(root).to_have_css("color-scheme", "dark")
     switch.click()

@@ -23,9 +23,9 @@ def test_oneway_matrix_pages_and_changes_origin_without_filtering_the_list(
 
     monkeypatch.setattr(fli_api, "detail_results", fetch)
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
-    page.get_by_text("Einweg", exact=True).click()
+    page.get_by_text("One-way", exact=True).click()
     submit.click()
 
     results = page.locator("#results")
@@ -33,21 +33,21 @@ def test_oneway_matrix_pages_and_changes_origin_without_filtering_the_list(
     expect(cards.first).to_be_visible(timeout=5_000)
     list_before = cards.all_inner_texts()
 
-    matrix = page.get_by_role("table", name="Preismatrix")
+    matrix = page.get_by_role("table", name="Price matrix")
     expect(matrix).to_be_visible(timeout=3_000)
     headers = matrix.get_by_role("columnheader")
     expect(headers).to_have_count(15)
     first_date_page = headers.all_inner_texts()[1:]
-    page.get_by_role("button", name=re.compile(r"Weiter")).click()
+    page.get_by_role("button", name=re.compile(r"Next")).click()
     expect(headers).to_have_count(4)
     assert not set(first_date_page) & set(headers.all_inner_texts()[1:])
 
-    page.get_by_label("Abflughafen").select_option("FRA")
+    page.get_by_label("Departure airport").select_option("FRA")
     rome = matrix.get_by_role("row").filter(has_text="Rome")
     expect(rome).to_be_visible()
-    page.get_by_label("Abflughafen").select_option("BCN")
+    page.get_by_label("Departure airport").select_option("BCN")
     expect(rome).to_have_count(0)
-    page.get_by_role("checkbox", name="Ziele ohne Treffer anzeigen").check()
+    page.get_by_role("checkbox", name="Show destinations without flights").check()
     expect(rome).to_be_visible()
     assert cards.all_inner_texts() == list_before
 
@@ -78,23 +78,25 @@ def test_oneway_matrix_shows_the_top_15_destinations_until_all_are_requested(
         re.compile(r".*/api/searches/[^/]+$"), lambda route: add_destinations(route, 16)
     )
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
-    page.get_by_text("Einweg", exact=True).click()
+    page.get_by_text("One-way", exact=True).click()
     submit.click()
 
-    matrix = page.get_by_role("table", name="Preismatrix")
+    matrix = page.get_by_role("table", name="Price matrix")
     expect(matrix).to_be_visible(timeout=5_000)
     city_rows = matrix.locator("tbody tr")
     expect(city_rows).to_have_count(15)
     expect(matrix.get_by_text("Extra 15")).to_have_count(0)
-    show_all = page.get_by_role("button", name=re.compile(r"^Alle \d+ Ziele anzeigen$"))
+    show_all = page.get_by_role(
+        "button", name=re.compile(r"^Show all \d+ destinations$")
+    )
     total = int(re.search(r"\d+", show_all.inner_text()).group())
     assert total > 16
     show_all.click()
     expect(city_rows).to_have_count(total)
     expect(city_rows.last).to_contain_text("Extra 15")
-    page.get_by_role("button", name="15 Ziele anzeigen", exact=True).click()
+    page.get_by_role("button", name="Show 15 destinations", exact=True).click()
     expect(city_rows).to_have_count(15)
 
 
@@ -189,7 +191,7 @@ def assert_checkbox_looks_like_the_app(page: Page, checkbox) -> None:
 
 def assert_matrix_controls_look_like_the_app(page: Page) -> None:
     """Checkbox, select and buttons of the matrix carry the app's styling."""
-    checkbox = page.get_by_role("checkbox", name="Ziele ohne Treffer anzeigen")
+    checkbox = page.get_by_role("checkbox", name="Show destinations without flights")
     box = checkbox.bounding_box()
     assert box["width"] <= 24 and box["height"] <= 24, box
     label = page.locator(".matrix-controls label").filter(has=checkbox)
@@ -209,7 +211,7 @@ def assert_matrix_controls_look_like_the_app(page: Page) -> None:
     assert_checkbox_looks_like_the_app(page, checkbox)
     checkbox.uncheck()
 
-    origin = page.get_by_label("Abflughafen")
+    origin = page.get_by_label("Departure airport")
     assert_select_looks_like_a_field(page, origin)
     origin.focus()
     page.keyboard.press("Tab")
@@ -217,9 +219,11 @@ def assert_matrix_controls_look_like_the_app(page: Page) -> None:
     expect(checkbox).to_have_css("outline-style", "solid")
     expect(checkbox).to_have_css("outline-color", token(page, "--blue"))
 
-    back = page.get_by_role("button", name="Zurück", exact=True)
-    more = page.get_by_role("button", name="Weiter", exact=True)
-    show_all = page.get_by_role("button", name=re.compile(r"^Alle \d+ Ziele anzeigen$"))
+    back = page.get_by_role("button", name="Back", exact=True)
+    more = page.get_by_role("button", name="Next", exact=True)
+    show_all = page.get_by_role(
+        "button", name=re.compile(r"^Show all \d+ destinations$")
+    )
     for button in (back, more, show_all):
         expect(button).to_have_css("border-radius", "7px")
         expect(button).to_have_css("background-color", token(page, "--raised"))
@@ -236,18 +240,18 @@ def test_oneway_matrix_controls_look_like_the_app_in_both_themes(
         re.compile(r".*/api/searches/[^/]+$"), lambda route: add_destinations(route, 16)
     )
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
-    page.get_by_text("Einweg", exact=True).click()
+    page.get_by_text("One-way", exact=True).click()
     submit.click()
-    expect(page.get_by_role("table", name="Preismatrix")).to_be_visible(timeout=5_000)
+    expect(page.get_by_role("table", name="Price matrix")).to_be_visible(timeout=5_000)
 
-    page.get_by_text("Weitere Suchfilter", exact=True).click()
-    codeshares = page.get_by_role("checkbox", name="Codeshares erlauben")
+    page.get_by_text("More search filters", exact=True).click()
+    codeshares = page.get_by_role("checkbox", name="Allow codeshares")
 
     assert_matrix_controls_look_like_the_app(page)
     assert_checkbox_looks_like_the_app(page, codeshares)
-    page.get_by_role("switch", name="Heller Modus").click()
+    page.get_by_role("switch", name="Light mode").click()
     expect(page.locator("html")).to_have_css("color-scheme", "light")
     assert_matrix_controls_look_like_the_app(page)
     assert_checkbox_looks_like_the_app(page, codeshares)
@@ -268,13 +272,13 @@ def test_checkboxes_show_their_state_in_forced_colors(page: Page, app_url: str):
         re.compile(r".*/api/searches/[^/]+$"), lambda route: add_destinations(route, 16)
     )
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
-    page.get_by_text("Einweg", exact=True).click()
+    page.get_by_text("One-way", exact=True).click()
     submit.click()
-    expect(page.get_by_role("table", name="Preismatrix")).to_be_visible(timeout=5_000)
-    page.get_by_text("Weitere Suchfilter", exact=True).click()
+    expect(page.get_by_role("table", name="Price matrix")).to_be_visible(timeout=5_000)
+    page.get_by_text("More search filters", exact=True).click()
 
-    for name in ("Ziele ohne Treffer anzeigen", "Codeshares erlauben"):
+    for name in ("Show destinations without flights", "Allow codeshares"):
         checkbox = page.get_by_role("checkbox", name=name)
         assert tick_stands_out(checkbox), (name, checkbox_look(checkbox))

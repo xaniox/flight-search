@@ -13,7 +13,7 @@ export function setupPicker(id, name, groups, defaults, placeholder) {
   const options = picker.querySelector('.picker-options');
   const filter = document.createElement('div');
   filter.className = 'picker-filter';
-  const clearSearch = clearButton('Suchtext leeren', 'picker-search-clear');
+  const clearSearch = clearButton('Clear search text', 'picker-search-clear');
   clearSearch.hidden = !input.value;
   input.before(filter);
   filter.append(input, clearSearch);
@@ -27,7 +27,7 @@ export function setupPicker(id, name, groups, defaults, placeholder) {
   );
   const normalized = (value) =>
     value
-      .toLocaleLowerCase('de')
+      .toLocaleLowerCase('en')
       .normalize('NFD')
       .replace(/\p{Diacritic}/gu, '');
   for (const [heading, items] of groups) {
@@ -58,7 +58,7 @@ export function setupPicker(id, name, groups, defaults, placeholder) {
     const more = document.createElement('button');
     more.className = 'picker-more outline';
     more.type = 'button';
-    more.textContent = 'Mehr anzeigen';
+    more.textContent = 'Show more';
     // `rows` is the order of the rows in the DOM.
     const optionGroup = {
       group,
@@ -79,7 +79,7 @@ export function setupPicker(id, name, groups, defaults, placeholder) {
   }
   const empty = document.createElement('p');
   empty.className = 'picker-empty';
-  empty.textContent = 'Keine Vorschläge';
+  empty.textContent = 'No suggestions';
   empty.hidden = true;
   options.append(empty);
   function updateSummary() {
@@ -90,7 +90,7 @@ export function setupPicker(id, name, groups, defaults, placeholder) {
       chip.className = 'selected-chip';
       const label = choices.get(value) ?? value;
       chip.textContent = label;
-      const remove = clearButton(`${label} entfernen`, 'chip-remove');
+      const remove = clearButton(`Remove ${label}`, 'chip-remove');
       remove.addEventListener('click', (event) => {
         event.preventDefault();
         const restoreFocus = document.activeElement === remove;

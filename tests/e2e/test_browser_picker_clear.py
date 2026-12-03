@@ -4,21 +4,21 @@ import pytest
 from playwright.sync_api import Page, expect
 
 PICKERS = (
-    ("home-picker", "Flughäfen suchen", "home", "FRA", "FRA entfernen", False),
+    ("home-picker", "Search airports", "home", "FRA", "Remove FRA", False),
     (
         "destination-picker",
-        "Zielregionen und Länder suchen",
+        "Search destination regions and countries",
         "destination",
         "region:europe",
-        "Europa und angrenzende Länder entfernen",
+        "Remove Europe and neighbouring countries",
         True,
     ),
     (
         "airline-picker",
-        "Airlines suchen",
+        "Search airlines",
         "airline_codes",
         "LH",
-        "LH entfernen",
+        "Remove LH",
         True,
     ),
 )
@@ -27,9 +27,13 @@ PICKERS = (
 @pytest.mark.parametrize(
     ("picker_id", "search_name", "option_value"),
     [
-        ("home-picker", "Flughäfen suchen", "LIS"),
-        ("destination-picker", "Zielregionen und Länder suchen", "country:IT"),
-        ("airline-picker", "Airlines suchen", "A3"),
+        ("home-picker", "Search airports", "LIS"),
+        (
+            "destination-picker",
+            "Search destination regions and countries",
+            "country:IT",
+        ),
+        ("airline-picker", "Search airlines", "A3"),
     ],
 )
 def test_search_clear_x_restores_options_without_closing_or_changing_selection(
@@ -65,9 +69,9 @@ def test_search_clear_x_restores_options_without_closing_or_changing_selection(
 @pytest.mark.parametrize(
     ("picker_id", "search_name"),
     [
-        ("home-picker", "Flughäfen suchen"),
-        ("destination-picker", "Zielregionen und Länder suchen"),
-        ("airline-picker", "Airlines suchen"),
+        ("home-picker", "Search airports"),
+        ("destination-picker", "Search destination regions and countries"),
+        ("airline-picker", "Search airlines"),
     ],
 )
 def test_search_clear_control_is_named_and_keyboard_activatable(
@@ -78,7 +82,7 @@ def test_search_clear_control_is_named_and_keyboard_activatable(
     picker.locator("summary").click()
     search = page.get_by_role("searchbox", name=search_name)
     search.fill("no matching choice")
-    clear = picker.get_by_role("button", name="Suchtext leeren", exact=True)
+    clear = picker.get_by_role("button", name="Clear search text", exact=True)
     expect(clear).to_be_visible()
 
     if page.context.browser.browser_type.name == "webkit":
@@ -142,11 +146,11 @@ def test_selected_chip_remove_updates_checkbox_request_and_reload(
 
     page.route(
         "**/api/searches",
-        lambda route: route.fulfill(status=400, json={"error": "Testantwort"}),
+        lambda route: route.fulfill(status=400, json={"error": "Test answer"}),
     )
-    expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled()
+    expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
     with page.expect_request("**/api/searches") as request:
-        page.get_by_role("button", name="Flüge suchen").click()
+        page.get_by_role("button", name="Search flights").click()
     submitted = request.value.post_data_json
     submitted_values = (
         submitted[field_name]
@@ -159,7 +163,7 @@ def test_selected_chip_remove_updates_checkbox_request_and_reload(
     assert value not in submitted_values
 
     page.reload()
-    expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled()
+    expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
     expect(page.locator(f"#{picker_id} summary")).not_to_contain_text(value)
     expect(
         page.locator(f'#{picker_id} [name="{field_name}"][value="{value}"]')

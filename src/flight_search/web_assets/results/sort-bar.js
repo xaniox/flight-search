@@ -1,9 +1,9 @@
 import { toggleSort, useStore } from '../store.js';
 
 const criteria = [
-  { key: 'price', label: 'Preis' },
-  { key: 'travel', label: 'Reisezeit' },
-  { key: 'stops', label: 'Stopps' },
+  { key: 'price', label: 'Price' },
+  { key: 'travel', label: 'Travel time' },
+  { key: 'stops', label: 'Stops' },
 ];
 
 // One button per sort criterion; a button that is not active shows the
@@ -22,11 +22,7 @@ export default {
     };
   },
   template: /* HTML */ `
-    <div
-      class="tabs sort-options"
-      role="group"
-      aria-label="Ergebnisliste sortieren"
-    >
+    <div class="tabs sort-options" role="group" aria-label="Sort results">
       <button
         v-for="criterion in criteria"
         :key="criterion.key"
@@ -39,7 +35,7 @@ export default {
         <span aria-hidden="true"
           >{{ ascending(criterion.key) ? '↑' : '↓' }}</span
         ><span class="sr-only"
-          >{{ ascending(criterion.key) ? ' aufsteigend' : ' absteigend' }}</span
+          >{{ ascending(criterion.key) ? ' ascending' : ' descending' }}</span
         >
       </button>
     </div>

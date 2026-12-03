@@ -21,12 +21,12 @@ import PriceMatrix from './price-matrix.js';
 import SortBar from './sort-bar.js';
 
 const tabs = [
-  { key: 'pairs', id: 'pairs-tab', panel: 'pairs', label: 'Fertige Paare' },
+  { key: 'pairs', id: 'pairs-tab', panel: 'pairs', label: 'Complete pairs' },
   {
     key: 'outbound',
     id: 'outbound-tab',
     panel: 'picker',
-    label: 'Hinflug zuerst',
+    label: 'Outbound first',
   },
 ];
 
@@ -78,11 +78,11 @@ export default {
 
     const context = computed(() => {
       const [rows, single, plural] = oneway.value
-        ? [flights.value, 'Einwegflug', 'Einwegflüge']
+        ? [flights.value, 'one-way flight', 'one-way flights']
         : store.view.tab === 'pairs'
-          ? [pairs.value, 'Flugpaar', 'Flugpaare']
-          : [outbounds.value, 'Hinflug', 'Hinflüge'];
-      return `${countLabel(rows.length, single, plural)} in ${countLabel(citiesOf(rows), 'Stadt', 'Städten')}`;
+          ? [pairs.value, 'flight pair', 'flight pairs']
+          : [outbounds.value, 'outbound flight', 'outbound flights'];
+      return `${countLabel(rows.length, single, plural)} in ${countLabel(citiesOf(rows), 'city', 'cities')}`;
     });
 
     const buttons = {};
@@ -137,10 +137,10 @@ export default {
       <template v-if="run">
         <div class="results-header">
           <div>
-            <h2 id="results-title">Suchergebnisse</h2>
+            <h2 id="results-title">Search results</h2>
             <p class="context muted" id="context">{{ context }}</p>
             <p v-if="formChanged" class="context muted">
-              Formular geändert – neu suchen
+              Form changed – search again
             </p>
           </div>
           <div class="results-controls">
@@ -149,7 +149,7 @@ export default {
               v-if="!oneway"
               class="tabs"
               role="tablist"
-              aria-label="Ergebnisansicht"
+              aria-label="Result view"
             >
               <button
                 v-for="tab in tabs"
@@ -219,7 +219,7 @@ export default {
               panel="pairs"
             />
             <p v-if="!pairGroups.length && !pairPending.length" class="muted">
-              Keine fertigen Paare in der Suchrangfolge.
+              No complete pairs in the search ranking.
             </p>
           </div>
           <div

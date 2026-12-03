@@ -15,17 +15,15 @@ def test_deep_search_dialog_shows_both_roundtrip_choices_and_can_cancel(
 ):
     search(page, app_url)
     lisbon = city_group(page, "#pairs", "Lisbon")
-    action = lisbon.get_by_role("button", name=re.compile("Gezielt nachsuchen"))
+    action = lisbon.get_by_role("button", name=re.compile("Deep search"))
     expect(action).to_be_visible(timeout=2000)
     action.click()
     dialog = page.get_by_role("dialog")
     expect(dialog).to_be_visible(timeout=2000)
-    confirm = dialog.get_by_role(
-        "button", name=re.compile(r"Nächste.*Paare bestätigen")
-    )
+    confirm = dialog.get_by_role("button", name=re.compile(r"Confirm next.*pairs"))
     expect(confirm).to_be_visible(timeout=2000)
     expect(
-        dialog.get_by_role("button", name=re.compile("Alle Tage dieser Stadt"))
+        dialog.get_by_role("button", name=re.compile("All days of this city"))
     ).to_be_visible(timeout=2000)
     expect(dialog).to_contain_text(re.compile(r"≈\s*\d+"), timeout=2000)
 
@@ -34,7 +32,7 @@ def test_deep_search_dialog_shows_both_roundtrip_choices_and_can_cancel(
         confirm.click()
     assert fetch.entered.wait(5), "the job did not reach its flight fetch"
     expect(dialog).to_be_hidden(timeout=2000)
-    cancel = page.get_by_role("button", name="Abbrechen", exact=True)
+    cancel = page.get_by_role("button", name="Cancel", exact=True)
     expect(cancel).to_be_visible(timeout=2000)
     with deep_search_cancelled(page, run_url(started.value)) as cancelled:
         cancel.click()
@@ -42,7 +40,7 @@ def test_deep_search_dialog_shows_both_roundtrip_choices_and_can_cancel(
     fetch.release.set()
     expect(cancel).to_be_hidden(timeout=5000)
     expect(page.locator(".toast").filter(has_text="Lisbon")).to_contain_text(
-        "abgebrochen"
+        "cancelled"
     )
     expect(lisbon.locator(".trip").first).to_be_visible(timeout=2000)
 
@@ -59,12 +57,12 @@ def test_running_deep_search_shows_city_and_progress_in_a_toast(
     search(page, app_url)
     fetch = flight_gates.block_next("LIS")
     city_group(page, "#pairs", "Lisbon").get_by_role(
-        "button", name=re.compile("Gezielt nachsuchen")
+        "button", name=re.compile("Deep search")
     ).click()
     dialog = page.get_by_role("dialog")
-    dialog.get_by_role("button", name=re.compile("Alle Tage dieser Stadt")).click()
+    dialog.get_by_role("button", name=re.compile("All days of this city")).click()
 
-    cancel = page.get_by_role("button", name="Abbrechen", exact=True)
+    cancel = page.get_by_role("button", name="Cancel", exact=True)
     expect(cancel).to_be_visible(timeout=2000)
     toast = job_toast(page, cancel, "Lisbon")
     expect(toast.locator(".city-group")).to_have_count(0)
@@ -80,16 +78,16 @@ def test_finished_deep_search_names_new_results_and_leads_to_the_city(
     page.set_viewport_size({"width": 1280, "height": 600})
     search(page, app_url)
     lisbon = city_group(page, "#pairs", "Lisbon")
-    lisbon.get_by_role("button", name=re.compile("Gezielt nachsuchen")).click()
+    lisbon.get_by_role("button", name=re.compile("Deep search")).click()
     page.get_by_role("dialog").get_by_role(
-        "button", name=re.compile("Alle Tage dieser Stadt")
+        "button", name=re.compile("All days of this city")
     ).click()
 
-    show = page.get_by_text("anzeigen", exact=True)
+    show = page.get_by_text("show", exact=True)
     expect(show).to_be_visible(timeout=15_000)
     notice = job_toast(page, show, "Lisbon")
     expect(notice.locator(".city-group")).to_have_count(0)
-    expect(notice).to_contain_text(re.compile(r"\d+\s+neue"))
+    expect(notice).to_contain_text(re.compile(r"\d+\s+new"))
     page.evaluate("window.scrollTo(0, 0)")
     show.click()
     expect(lisbon).to_be_in_viewport(timeout=2000)
@@ -100,17 +98,17 @@ def test_an_estimated_date_pair_can_be_checked_from_the_matrix(
     page: Page, app_url: str
 ):
     search(page, app_url)
-    matrix = page.get_by_role("table", name="Preismatrix")
+    matrix = page.get_by_role("table", name="Price matrix")
     expect(matrix).to_be_visible(timeout=2500)
-    page.get_by_text("Hinflug × Rückflug", exact=True).click(timeout=2500)
-    page.get_by_label("Zielstadt").select_option(label="Lisbon", timeout=2500)
+    page.get_by_text("Outbound × return", exact=True).click(timeout=2500)
+    page.get_by_label("Destination city").select_option(label="Lisbon", timeout=2500)
     estimates = matrix.get_by_role("cell").filter(has_text="≈")
     expect(estimates.first).to_be_visible(timeout=2500)
     before = estimates.count()
 
     estimates.first.click()
     dialog = page.get_by_role("dialog")
-    check = dialog.get_by_role("button", name=re.compile("Dieses Datumspaar prüfen"))
+    check = dialog.get_by_role("button", name=re.compile("Check this date pair"))
     expect(check).to_be_visible(timeout=2000)
     expect(dialog).to_contain_text(re.compile(r"≈\s*2\b"))
     check.click()
@@ -121,15 +119,15 @@ def test_an_estimated_date_pair_can_be_checked_from_the_matrix(
 @ONE_PER_CITY
 def test_oneway_deep_search_offers_one_way_with_its_estimate(page: Page, app_url: str):
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
     first_day = date.fromisoformat(page.locator("#search [name=start]").input_value())
-    page.get_by_text("Einweg", exact=True).click(timeout=2500)
+    page.get_by_text("One-way", exact=True).click(timeout=2500)
     page.locator("#search [name=end]").fill((first_day + timedelta(days=1)).isoformat())
     submit.click()
     rome = city_group(page, "#results", "Rome")
     expect(rome).to_be_visible(timeout=15_000)
-    action = rome.get_by_role("button", name=re.compile("Gezielt nachsuchen"))
+    action = rome.get_by_role("button", name=re.compile("Deep search"))
     expect(action).to_be_visible(timeout=15_000)
 
     action.click()
@@ -138,13 +136,13 @@ def test_oneway_deep_search_offers_one_way_with_its_estimate(page: Page, app_url
     expect(dialog).to_be_visible(timeout=2000)
     # Two airports of Rome, each on two admissible days.
     choice = dialog.get_by_role(
-        "button", name=re.compile(r"Alle Tage dieser Stadt\s*\(≈\s*4\)")
+        "button", name=re.compile(r"All days of this city\s*\(≈\s*4\)")
     )
     expect(choice).to_have_count(1, timeout=2000)
-    expect(
-        dialog.get_by_role("button", name=re.compile("Paare bestätigen"))
-    ).to_have_count(0)
-    expect(dialog.get_by_role("button", name=re.compile("Datumspaar"))).to_have_count(0)
+    expect(dialog.get_by_role("button", name=re.compile("Confirm next"))).to_have_count(
+        0
+    )
+    expect(dialog.get_by_role("button", name=re.compile("date pair"))).to_have_count(0)
 
 
 @pytest.mark.parametrize(
@@ -156,7 +154,7 @@ def test_an_estimated_return_alternative_can_be_checked_from_the_overview(
     page: Page, app_url: str
 ):
     search(page, app_url)
-    matrix = page.get_by_role("table", name="Preismatrix")
+    matrix = page.get_by_role("table", name="Price matrix")
     expect(matrix).to_be_visible(timeout=2500)
     lisbon = matrix.get_by_role("row").filter(has_text="Lisbon")
     estimated = lisbon.get_by_role("button").filter(has_text="≈")
@@ -166,13 +164,13 @@ def test_an_estimated_return_alternative_can_be_checked_from_the_overview(
     estimated.first.click()
     alternative = page.locator(".matrix-alternatives li").filter(has_text="≈").first
     expect(alternative).to_be_visible(timeout=2000)
-    check = alternative.get_by_role("button", name="prüfen", exact=True)
+    check = alternative.get_by_role("button", name="check", exact=True)
     expect(check).to_be_visible(timeout=2000)
     check.click()
 
     dialog = page.get_by_role("dialog")
     start = dialog.get_by_role(
-        "button", name=re.compile(r"Dieses Datumspaar prüfen\s*\(≈\s*2\)")
+        "button", name=re.compile(r"Check this date pair\s*\(≈\s*2\)")
     )
     expect(start).to_be_visible(timeout=2000)
     start.click()
@@ -189,10 +187,10 @@ RUN_STATE = re.compile(r"/api/searches/[0-9a-f]+$")
 
 def start_all_days(page: Page, city: str = "Lisbon"):
     city_group(page, "#pairs", city).get_by_role(
-        "button", name=re.compile("Gezielt nachsuchen")
+        "button", name=re.compile("Deep search")
     ).click()
     dialog = page.get_by_role("dialog")
-    choice = dialog.get_by_role("button", name=re.compile("Alle Tage dieser Stadt"))
+    choice = dialog.get_by_role("button", name=re.compile("All days of this city"))
     expect(choice).to_be_enabled(timeout=2000)
     choice.click()
 
@@ -233,12 +231,12 @@ def test_one_failed_poll_does_not_end_the_watch_of_a_running_deep_search(
         start_all_days(page)
     fetch.release.set()
 
-    show = page.get_by_text("anzeigen", exact=True)
+    show = page.get_by_text("show", exact=True)
     expect(show).to_be_visible(timeout=15_000)
     assert failed
     notice = job_toast(page, show, "Lisbon")
-    expect(notice).to_contain_text(re.compile(r"\d+\s+neue"))
-    expect(page.locator(".toasts")).not_to_contain_text("fehlgeschlagen")
+    expect(notice).to_contain_text(re.compile(r"\d+\s+new"))
+    expect(page.locator(".toasts")).not_to_contain_text("failed")
 
 
 @ONE_PER_CITY
@@ -277,7 +275,7 @@ def test_polls_that_keep_failing_end_in_an_error_toast(
             "data-poll-delays", str(failed_count)
         )
         assert len(failed) == failed_count
-        expect(toasts).not_to_contain_text("Nachsuche fehlgeschlagen")
+        expect(toasts).not_to_contain_text("Deep search failed")
         page.clock.run_for(349)
         assert len(failed) == failed_count
         with page.expect_event(
@@ -286,7 +284,7 @@ def test_polls_that_keep_failing_end_in_an_error_toast(
             page.clock.run_for(1)
 
     assert len(failed) == 3
-    expect(toasts).to_contain_text("Nachsuche fehlgeschlagen")
+    expect(toasts).to_contain_text("Deep search failed")
     assert fetch.entered.wait(5), "the job did not reach its flight fetch"
     fetch.release.set()
 
@@ -320,7 +318,7 @@ def test_running_toast_counts_against_the_total_the_server_answered(
         ) as started:
             start_all_days(page)
         total = started.value.json()["total"]
-        cancel = page.get_by_role("button", name="Abbrechen", exact=True)
+        cancel = page.get_by_role("button", name="Cancel", exact=True)
         expect(cancel).to_be_visible(timeout=2000)
         toast = job_toast(page, cancel, "Lisbon")
         expect(toast).to_contain_text(
@@ -329,7 +327,7 @@ def test_running_toast_counts_against_the_total_the_server_answered(
     finally:
         fetch.release.set()
         held.release()
-    expect(page.get_by_text("anzeigen", exact=True)).to_be_visible(timeout=15_000)
+    expect(page.get_by_text("show", exact=True)).to_be_visible(timeout=15_000)
 
 
 @ONE_PER_CITY
@@ -338,14 +336,14 @@ def test_a_choice_estimated_at_zero_requests_is_shown_greyed_out(
 ):
     search(page, app_url)
     start_all_days(page)
-    expect(page.get_by_text("anzeigen", exact=True)).to_be_visible(timeout=15_000)
+    expect(page.get_by_text("show", exact=True)).to_be_visible(timeout=15_000)
 
     city_group(page, "#pairs", "Lisbon").get_by_role(
-        "button", name=re.compile("Gezielt nachsuchen")
+        "button", name=re.compile("Deep search")
     ).click()
     dialog = page.get_by_role("dialog")
     nothing_left = dialog.get_by_role(
-        "button", name=re.compile(r"Alle Tage dieser Stadt\s*\(≈\s*0\)")
+        "button", name=re.compile(r"All days of this city\s*\(≈\s*0\)")
     )
     expect(nothing_left).to_be_visible(timeout=2000)
     expect(nothing_left).to_be_disabled()
@@ -366,7 +364,7 @@ def test_a_409_on_cancel_shows_no_raw_error_in_the_toast(
     held = HeldPolls(page)
     try:
         start_all_days(page)
-        cancel = page.get_by_role("button", name="Abbrechen", exact=True)
+        cancel = page.get_by_role("button", name="Cancel", exact=True)
         expect(cancel).to_be_visible(timeout=2000)
         toast = job_toast(page, cancel, "Lisbon")
         with page.expect_response(re.compile(r"/deep-search/cancel$")):
@@ -377,7 +375,7 @@ def test_a_409_on_cancel_shows_no_raw_error_in_the_toast(
     finally:
         fetch.release.set()
         held.release()
-    expect(page.get_by_text("anzeigen", exact=True)).to_be_visible(timeout=15_000)
+    expect(page.get_by_text("show", exact=True)).to_be_visible(timeout=15_000)
 
 
 # --- Review fixes of PR E, round 1: the watch of a deep search ends only when
@@ -435,27 +433,25 @@ def test_a_failed_new_search_keeps_watching_the_running_deep_search(
     search(page, app_url)
     fetch = flight_gates.block_next("LIS")
     start_all_days(page)
-    expect(page.get_by_role("button", name="Abbrechen", exact=True)).to_be_visible(
+    expect(page.get_by_role("button", name="Cancel", exact=True)).to_be_visible(
         timeout=2000
     )
     page.route(
         re.compile(r"/api/searches$"),
         lambda route: (
-            route.fulfill(status=500, json={"error": "kaputt"})
+            route.fulfill(status=500, json={"error": "broken"})
             if route.request.method == "POST"
             else route.continue_()
         ),
     )
 
-    page.get_by_role("button", name="Flüge suchen").click()
+    page.get_by_role("button", name="Search flights").click()
 
-    expect(page.get_by_text("Suche fehlgeschlagen", exact=True)).to_be_visible(
-        timeout=2000
-    )
+    expect(page.get_by_text("Search failed", exact=True)).to_be_visible(timeout=2000)
     fetch.release.set()
-    show = page.get_by_text("anzeigen", exact=True)
+    show = page.get_by_text("show", exact=True)
     expect(show).to_be_visible(timeout=15_000)
-    expect(job_toast(page, show, "Lisbon")).to_contain_text(re.compile(r"\d+\s+neue"))
+    expect(job_toast(page, show, "Lisbon")).to_contain_text(re.compile(r"\d+\s+new"))
 
 
 @ONE_PER_CITY
@@ -483,7 +479,7 @@ def test_a_city_started_while_an_older_poll_is_on_its_way_keeps_its_toast(
         start_all_days(page, "Rome")
     assert fetch.entered.wait(5), "Rome did not reach its flight fetch"
     rome = page.locator(".toast").filter(has_text="Rome")
-    cancel = rome.get_by_role("button", name="Abbrechen")
+    cancel = rome.get_by_role("button", name="Cancel")
     expect(cancel).to_be_visible()
     held.pop(0).fulfill(response=stale)
     page.unroute(RUN_STATE)
@@ -491,10 +487,10 @@ def test_a_city_started_while_an_older_poll_is_on_its_way_keeps_its_toast(
         route.continue_()
 
     lisbon = page.locator(".toast").filter(has_text="Lisbon")
-    expect(lisbon).to_contain_text("anzeigen")
+    expect(lisbon).to_contain_text("show")
     expect(cancel).to_be_visible()
     fetch.release.set()
-    expect(rome).to_contain_text(re.compile(r"\d+\s+neue"), timeout=15_000)
+    expect(rome).to_contain_text(re.compile(r"\d+\s+new"), timeout=15_000)
 
 
 @ONE_PER_CITY
@@ -506,17 +502,17 @@ def test_a_deep_search_of_the_hidden_mode_keeps_its_toast_and_leads_back(
     fetch = flight_gates.block_next("LIS")
     start_all_days(page)
 
-    page.get_by_text("Einweg", exact=True).click()
+    page.get_by_text("One-way", exact=True).click()
 
-    cancel = page.get_by_role("button", name="Abbrechen", exact=True)
+    cancel = page.get_by_role("button", name="Cancel", exact=True)
     expect(cancel).to_be_visible(timeout=2000)
-    expect(job_toast(page, cancel, "Lisbon")).to_contain_text("Hin & zurück")
+    expect(job_toast(page, cancel, "Lisbon")).to_contain_text("Round trip")
     fetch.release.set()
-    show = page.get_by_text("anzeigen", exact=True)
+    show = page.get_by_text("show", exact=True)
     expect(show).to_be_visible(timeout=15_000)
-    expect(job_toast(page, show, "Lisbon")).to_contain_text(re.compile(r"neue Paare"))
+    expect(job_toast(page, show, "Lisbon")).to_contain_text(re.compile(r"new pairs"))
     show.click()
-    expect(page.get_by_role("button", name="Hin & zurück")).to_have_attribute(
+    expect(page.get_by_role("button", name="Round trip")).to_have_attribute(
         "aria-pressed", "true"
     )
     expect(city_group(page, "#pairs", "Lisbon")).to_be_in_viewport(timeout=2000)
@@ -529,19 +525,19 @@ def test_a_new_search_cancels_the_running_deep_searches_of_the_replaced_run(
     # One-way, because its deep search fetches one airport and day after the
     # other and so can stop before its last fetch.
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
     first_day = date.fromisoformat(page.locator("#search [name=start]").input_value())
-    page.get_by_text("Einweg", exact=True).click(timeout=2500)
+    page.get_by_text("One-way", exact=True).click(timeout=2500)
     page.locator("#search [name=end]").fill((first_day + timedelta(days=1)).isoformat())
     submit.click()
     action = city_group(page, "#results", "Rome").get_by_role(
-        "button", name=re.compile("Gezielt nachsuchen")
+        "button", name=re.compile("Deep search")
     )
     expect(action).to_be_visible(timeout=15_000)
     action.click()
     choice = page.get_by_role("dialog").get_by_role(
-        "button", name=re.compile("Alle Tage dieser Stadt")
+        "button", name=re.compile("All days of this city")
     )
     expect(choice).to_be_enabled(timeout=2000)
     fetch = flight_gates.block_next("CIA")
@@ -573,7 +569,7 @@ def test_a_new_search_cancels_the_running_deep_searches_of_the_replaced_run(
 
 def start_choice(page: Page, city: str, choice: str):
     city_group(page, "#pairs", city).get_by_role(
-        "button", name=re.compile("Gezielt nachsuchen")
+        "button", name=re.compile("Deep search")
     ).click()
     button = page.get_by_role("dialog").get_by_role("button", name=re.compile(choice))
     expect(button).to_be_enabled(timeout=2000)
@@ -586,19 +582,19 @@ def test_a_start_that_answers_after_its_run_was_replaced_cancels_its_job(
 ):
     # One-way, because its deep search can stop before its last fetch.
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
     first_day = date.fromisoformat(page.locator("#search [name=start]").input_value())
-    page.get_by_text("Einweg", exact=True).click(timeout=2500)
+    page.get_by_text("One-way", exact=True).click(timeout=2500)
     page.locator("#search [name=end]").fill((first_day + timedelta(days=1)).isoformat())
     submit.click()
     action = city_group(page, "#results", "Rome").get_by_role(
-        "button", name=re.compile("Gezielt nachsuchen")
+        "button", name=re.compile("Deep search")
     )
     expect(action).to_be_visible(timeout=15_000)
     action.click()
     dialog = page.get_by_role("dialog")
-    choice = dialog.get_by_role("button", name=re.compile("Alle Tage dieser Stadt"))
+    choice = dialog.get_by_role("button", name=re.compile("All days of this city"))
     expect(choice).to_be_enabled(timeout=2000)
     held = []
     start = re.compile(r"/deep-search$")
@@ -614,7 +610,7 @@ def test_a_start_that_answers_after_its_run_was_replaced_cancels_its_job(
         page.wait_for_timeout(50)
     assert held, "the dialog sent no start"
     old = run_url(held[0].request)
-    dialog.get_by_role("button", name="Schließen").click()
+    dialog.get_by_role("button", name="Close").click()
     expect(dialog).to_be_hidden(timeout=2000)
 
     with page.expect_response(
@@ -657,13 +653,13 @@ def test_a_poll_sent_before_a_city_started_again_does_not_end_that_city(
     search(page, app_url)
     lisbon = page.locator(".toast").filter(has_text="Lisbon")
     rome = page.locator(".toast").filter(has_text="Rome")
-    start_choice(page, "Lisbon", r"Nächste.*Paare bestätigen")
-    expect(lisbon).to_contain_text("anzeigen", timeout=15_000)
+    start_choice(page, "Lisbon", r"Confirm next.*pairs")
+    expect(lisbon).to_contain_text("show", timeout=15_000)
 
     held = []
     page.route(RUN_STATE, lambda route: held.append(route))
     with deep_search_started(page) as started:
-        start_choice(page, "Rome", "Alle Tage dieser Stadt")
+        start_choice(page, "Rome", "All days of this city")
     url = run_url(started.value)
     deadline = time.monotonic() + 5
     while not held and time.monotonic() < deadline:
@@ -678,21 +674,21 @@ def test_a_poll_sent_before_a_city_started_again_does_not_end_that_city(
 
     fetch = flight_gates.block_next("LIS")
     with deep_search_started(page):
-        start_choice(page, "Lisbon", "Alle Tage dieser Stadt")
-    cancel = lisbon.get_by_role("button", name="Abbrechen", exact=True)
+        start_choice(page, "Lisbon", "All days of this city")
+    cancel = lisbon.get_by_role("button", name="Cancel", exact=True)
     expect(cancel).to_be_visible()
     held.pop(0).fulfill(response=stale)
     page.unroute(RUN_STATE)
     for route in held:
         route.continue_()
 
-    expect(rome).to_contain_text("anzeigen", timeout=2000)
+    expect(rome).to_contain_text("show", timeout=2000)
     expect(cancel).to_be_visible()
     fetch.release.set()
     actions = wait_for_server(
         page, url, lambda actions: actions["city:PT:lisbon"]["status"] == "done"
     )
     expect(lisbon).to_contain_text(
-        f"{actions['city:PT:lisbon']['new']} neue Paare", timeout=5000
+        f"{actions['city:PT:lisbon']['new']} new pairs", timeout=5000
     )
-    expect(lisbon.get_by_role("button", name="Abbrechen", exact=True)).to_be_hidden()
+    expect(lisbon.get_by_role("button", name="Cancel", exact=True)).to_be_hidden()

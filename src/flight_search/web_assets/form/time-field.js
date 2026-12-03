@@ -1,6 +1,6 @@
 import { nextTick, ref, watch } from '../vendor/vue.esm-browser.prod.js';
 
-// A time input that shows `beliebig` while it is empty and has a button to
+// A time input that shows `any` while it is empty and has a button to
 // clear it.
 export default {
   name: 'TimeField',
@@ -55,11 +55,11 @@ export default {
         @change="sync"
         @focus="sync"
         @blur="sync"
-      /><span class="any" aria-hidden="true">beliebig</span
+      /><span class="any" aria-hidden="true">any</span
       ><button
         class="clear"
         type="button"
-        :aria-label="label + ' leeren'"
+        :aria-label="'Clear ' + label.toLowerCase()"
         @click="clear"
       >
         ×

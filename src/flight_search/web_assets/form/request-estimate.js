@@ -1,11 +1,12 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
 import { useStore } from '../store.js';
+import { countLabel } from '../format.js';
 
 export default {
   name: 'RequestEstimate',
   setup() {
     const store = useStore();
-    return { estimate: computed(() => store.estimate) };
+    return { countLabel, estimate: computed(() => store.estimate) };
   },
   template: /* HTML */ `
     <span
@@ -13,7 +14,8 @@ export default {
       class="request-estimate"
       :class="{ warning: estimate.over_limit }"
     >
-      {{ estimate.error || '≈ ' + estimate.requests + ' Anfragen' }}
+      {{ estimate.error || '≈ ' + countLabel(estimate.requests, 'request',
+      'requests') }}
     </span>
   `,
 };

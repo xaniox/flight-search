@@ -29,10 +29,10 @@ def test_a_shell_mounted_with_groups_sets_up_its_picker(page: Page, app_url: str
                     label: 'Fixture',
                     pickerId: 'fixture-picker',
                     labelId: 'fixture-label',
-                    searchLabel: 'Suchen',
-                    searchPlaceholder: 'Suchen',
-                    placeholder: 'Nichts gewählt',
-                    groups: [['Gruppe', [['A', 'Alpha', 'Alpha'], ['B', 'Beta', 'Beta']]]],
+                    searchLabel: 'Search',
+                    searchPlaceholder: 'Search',
+                    placeholder: 'Nothing chosen',
+                    groups: [['Group', [['A', 'Alpha', 'Alpha'], ['B', 'Beta', 'Beta']]]],
                     modelValue: ['B'],
                     'onUpdate:modelValue': (value) => reported.push(value),
                 }),
@@ -51,7 +51,7 @@ def test_a_shell_mounted_with_groups_sets_up_its_picker(page: Page, app_url: str
 
 def mount_picker(page: Page, groups: list) -> None:
     """Mounts a picker shell with the given groups, searchable as
-    ``Fixture suchen``."""
+    ``Search fixture``."""
     page.evaluate(
         """async (groups) => {
             const { createApp, h } = await import('/assets/vendor/vue.esm-browser.prod.js');
@@ -65,9 +65,9 @@ def mount_picker(page: Page, groups: list) -> None:
                     label: 'Fixture',
                     pickerId: 'fixture-picker',
                     labelId: 'fixture-label',
-                    searchLabel: 'Fixture suchen',
-                    searchPlaceholder: 'Suchen',
-                    placeholder: 'Nichts gewählt',
+                    searchLabel: 'Search fixture',
+                    searchPlaceholder: 'Search',
+                    placeholder: 'Nothing chosen',
                     groups,
                 }),
             }).mount(host);
@@ -84,7 +84,7 @@ def test_search_lists_an_exact_code_before_substring_matches(page: Page, app_url
         page,
         [
             [
-                "Flughäfen",
+                "Airports",
                 [
                     ["MYP", "MYP · Mayopa Test Airport · Mayopa", "MYP"],
                     ["EYP", "EYP · El Alcaravan - Yopal Airport · Yopal", "EYP"],
@@ -95,7 +95,7 @@ def test_search_lists_an_exact_code_before_substring_matches(page: Page, app_url
     )
     picker = page.locator("#fixture-picker")
     picker.locator("summary").click()
-    search = page.get_by_role("searchbox", name="Fixture suchen")
+    search = page.get_by_role("searchbox", name="Search fixture")
 
     search.fill("lca")
     rows = picker.locator(".picker-options label:visible")
@@ -122,7 +122,7 @@ def test_search_normalises_the_rows_once_and_moves_them_only_on_a_new_order(
         page,
         [
             [
-                "Flughäfen",
+                "Airports",
                 [[code, f"{code} · Airport {code}", code] for code in "ABCDEF"],
             ]
         ],
@@ -143,7 +143,7 @@ def test_search_normalises_the_rows_once_and_moves_them_only_on_a_new_order(
             };
         }"""
     )
-    search = page.get_by_role("searchbox", name="Fixture suchen")
+    search = page.get_by_role("searchbox", name="Search fixture")
 
     search.fill("airport")
 

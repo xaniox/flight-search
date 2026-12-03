@@ -1,22 +1,36 @@
 // Every date, time, price, duration and country name of the interface is
-// formatted here, so its language and formats live in one place.
-const locale = 'de';
+// formatted here, as en-GB with month names (LOG-DECISION-24).
+const locale = 'en-GB';
 
 const countryNames = new Intl.DisplayNames([locale], { type: 'region' });
-// The weekday of an ISO day, read in UTC so it never shifts by a day.
-const weekdayFormat = new Intl.DateTimeFormat(locale, {
-  weekday: 'short',
-  day: '2-digit',
-  month: '2-digit',
-  timeZone: 'UTC',
-});
+// Fixed names, because Intl writes September as `Sept` in en-GB. The weekdays
+// come in the order of `Date#getUTCDay`, from Sunday; the form uses them too.
+export const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 export const countryName = (code) => countryNames.of(code);
 
+// A whole amount has no cents, any other shows two decimals: €293, €293.50.
 export function money(value, currency) {
-  return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(
-    value,
-  );
+  const cents = Math.round(value * 100) % 100 !== 0;
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: cents ? 2 : 0,
+  }).format(value);
 }
 
 export function priceRange(low, high, currency) {
@@ -25,37 +39,85 @@ export function priceRange(low, high, currency) {
     : `${money(low, currency)} – ${money(high, currency)}`;
 }
 
-export function duration(minutes) {
-  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
+const hoursAndMinutes = [
+  ['h', 60],
+  ['m', 1],
+];
+
+// Minutes in the given units, like `2d 4h 30m`, without the parts that are
+// zero.
+function span(minutes, units) {
+  const parts = [];
+  let rest = minutes;
+  for (const [unit, size] of units) {
+    const count = Math.floor(rest / size);
+    rest -= count * size;
+    if (count) parts.push(`${count}${unit}`);
+  }
+  return parts.join(' ') || '0m';
 }
 
+// `4h 15m`, `4h`, `45m`
+export const duration = (minutes) => span(minutes, hoursAndMinutes);
+
 export function stayLabel(stay) {
-  if (!Number.isInteger(stay) || stay < 0) return 'Aufenthaltszeit unbekannt';
-  const days = Math.floor(stay / 1440);
-  const hours = Math.floor((stay % 1440) / 60);
-  return `${days ? days + ' d ' : ''}${hours} h ${stay % 60} min am Ziel`;
+  if (!Number.isInteger(stay) || stay < 0) return 'Length of stay unknown';
+  return `${span(stay, [['d', 1440], ...hoursAndMinutes])} at destination`;
 }
 
 export function localTime(timestamp) {
   return timestamp.slice(11, 16);
 }
 
-export function dateLabel(day) {
-  const [year, month, date] = day.split('-');
-  return `${date}.${month}.${year}`;
+// The calendar day of an ISO day or local timestamp, as a UTC date.
+const utcDay = (timestamp) => new Date(`${timestamp.slice(0, 10)}T00:00Z`);
+
+// The local arrival time, with `+1` for each calendar day after the local
+// departure: `01:25 +1`.
+export function arrivalTime(departure, arrival) {
+  const days = Math.round((utcDay(arrival) - utcDay(departure)) / 86_400_000);
+  return days > 0 ? `${localTime(arrival)} +${days}` : localTime(arrival);
 }
 
-// A day with its weekday, for the heads of the price matrix.
-export const dayLabel = (day) => weekdayFormat.format(new Date(day));
+function dayParts(day) {
+  const date = utcDay(day);
+  return {
+    weekday: weekdays[date.getUTCDay()],
+    date: date.getUTCDate(),
+    month: months[date.getUTCMonth()],
+    year: date.getUTCFullYear(),
+  };
+}
 
-export const dateRange = (first, last) =>
-  `${dateLabel(first)} – ${dateLabel(last)}`;
+// `24 Mar 2027`
+export function dateLabel(day) {
+  const { date, month, year } = dayParts(day);
+  return `${date} ${month} ${year}`;
+}
+
+// A day with its weekday, for the price matrix: `Wed 24 Mar`.
+export function dayLabel(day) {
+  const { weekday, date, month } = dayParts(day);
+  return `${weekday} ${date} ${month}`;
+}
+
+// Two days with month and year once where they agree: `24–28 Mar 2027`,
+// `28 Mar – 2 Apr 2027`, `30 Dec 2026 – 3 Jan 2027`.
+export function dateRange(first, last) {
+  const from = dayParts(first);
+  const to = dayParts(last);
+  if (first === last) return dateLabel(last);
+  if (from.year !== to.year) return `${dateLabel(first)} – ${dateLabel(last)}`;
+  if (from.month !== to.month)
+    return `${from.date} ${from.month} – ${dateLabel(last)}`;
+  return `${from.date}–${dateLabel(last)}`;
+}
 
 export const route = (option) =>
   `${option.legs[0].origin} → ${option.legs.at(-1).destination}`;
 
 export const clocks = (option) =>
-  `${localTime(option.departure)} – ${localTime(option.arrival)}`;
+  `${localTime(option.departure)} – ${arrivalTime(option.departure, option.arrival)}`;
 
 export function countLabel(size, single, plural) {
   return `${size} ${size === 1 ? single : plural}`;

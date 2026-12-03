@@ -2,12 +2,12 @@
 
 from playwright.sync_api import Page, expect
 
-FALLBACK = "Die lokale Suche konnte nicht geladen werden."
+FALLBACK = "The local search could not be loaded."
 
 
-def test_html_error_page_from_search_shows_german_fallback(page: Page, app_url: str):
+def test_html_error_page_from_search_shows_english_fallback(page: Page, app_url: str):
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
     page.route(
         "**/api/searches",
@@ -22,23 +22,23 @@ def test_html_error_page_from_search_shows_german_fallback(page: Page, app_url: 
     submit.click()
 
     status = page.get_by_role("status")
-    expect(status.locator("#status-title")).to_have_text("Suche fehlgeschlagen")
+    expect(status.locator("#status-title")).to_have_text("Search failed")
     expect(status).to_contain_text(FALLBACK)
     expect(status).not_to_contain_text("Unexpected")
 
 
 def _submit_with_answer(page: Page, app_url: str, **answer):
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
     page.route("**/api/searches", lambda route: route.fulfill(**answer))
     submit.click()
     status = page.get_by_role("status")
-    expect(status.locator("#status-title")).to_have_text("Suche fehlgeschlagen")
+    expect(status.locator("#status-title")).to_have_text("Search failed")
     return status
 
 
-def test_null_json_error_body_shows_german_fallback(page: Page, app_url: str):
+def test_null_json_error_body_shows_english_fallback(page: Page, app_url: str):
     status = _submit_with_answer(
         page, app_url, status=500, content_type="application/json", body="null"
     )
@@ -47,7 +47,9 @@ def test_null_json_error_body_shows_german_fallback(page: Page, app_url: str):
     expect(status).not_to_contain_text("null")
 
 
-def test_invalid_json_in_success_answer_shows_german_fallback(page: Page, app_url: str):
+def test_invalid_json_in_success_answer_shows_english_fallback(
+    page: Page, app_url: str
+):
     status = _submit_with_answer(
         page, app_url, status=200, content_type="text/html", body="<html></html>"
     )
@@ -56,17 +58,17 @@ def test_invalid_json_in_success_answer_shows_german_fallback(page: Page, app_ur
     expect(status).not_to_contain_text("Unexpected")
 
 
-def test_network_error_shows_german_fallback(page: Page, app_url: str):
+def test_network_error_shows_english_fallback(page: Page, app_url: str):
     """LOG-DECISION-106: a fetch that fails, for example because the local
-    server is gone, shows the German message instead of "Failed to fetch"."""
+    server is gone, shows the English message instead of "Failed to fetch"."""
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
     page.route("**/api/searches", lambda route: route.abort("connectionrefused"))
 
     submit.click()
 
     status = page.get_by_role("status")
-    expect(status.locator("#status-title")).to_have_text("Suche fehlgeschlagen")
+    expect(status.locator("#status-title")).to_have_text("Search failed")
     expect(status).to_contain_text(FALLBACK)
     expect(status).not_to_contain_text("Failed to fetch")

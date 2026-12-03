@@ -25,12 +25,12 @@ import RequestEstimate from './request-estimate.js';
 import TimeField from './time-field.js';
 
 const weekdays = [
-  { name: 'depart_days', legend: 'Hinflugtage', id: 'departure-days' },
-  { name: 'return_days', legend: 'Rückflugtage', id: 'return-days' },
+  { name: 'depart_days', legend: 'Departure days', id: 'departure-days' },
+  { name: 'return_days', legend: 'Return days', id: 'return-days' },
 ];
 const regions = new Map([
-  ['europe', 'Europa und angrenzende Länder'],
-  ['weekend', 'Wochenendumkreis'],
+  ['europe', 'Europe and neighbouring countries'],
+  ['weekend', 'Weekend radius'],
 ]);
 
 // The picker groups of the catalogs, and the form defaults of the server
@@ -54,7 +54,7 @@ function fromCatalogs(data) {
   ]);
   const destination = [
     [
-      'Regionen',
+      'Regions',
       data.regions.map((code) => [
         `region:${code}`,
         labelForRegion(code),
@@ -62,7 +62,7 @@ function fromCatalogs(data) {
       ]),
     ],
     [
-      'Länder',
+      'Countries',
       data.countries.map((code) => [
         `country:${code}`,
         countryName(code),
@@ -70,7 +70,7 @@ function fromCatalogs(data) {
         code,
       ]),
     ],
-    ['Flughäfen', destinationAirports],
+    ['Airports', destinationAirports],
   ];
   const airlines = data.airlines.map(({ code, name }) => [
     code,
@@ -90,7 +90,7 @@ function fromCatalogs(data) {
     if (!airlineCodes.has(code)) airlines.unshift([code, code, code]);
   }
   const groups = {
-    home: [['Flughäfen', airports]],
+    home: [['Airports', airports]],
     destination,
     airline_codes: [['Airlines', airlines]],
   };
@@ -183,7 +183,7 @@ export default {
       setStatus(
         store,
         store.mode,
-        'Kataloge konnten nicht geladen werden',
+        'Catalogues could not be loaded',
         error.message,
         null,
         true,
@@ -215,12 +215,12 @@ export default {
       selectMode,
       submit: () =>
         submitSearch(store, fields.value, () =>
-          window.confirm('Laufende Suche abbrechen?'),
+          window.confirm('Cancel the running search?'),
         ),
     };
   },
   template: /* HTML */ `
-    <div class="tabs mode-tabs" role="group" aria-label="Suchmodus">
+    <div class="tabs mode-tabs" role="group" aria-label="Search mode">
       <button
         class="tab"
         type="button"
@@ -228,7 +228,7 @@ export default {
         :disabled="!ready"
         @click="selectMode('oneway')"
       >
-        Einweg
+        One-way
       </button>
       <button
         class="tab"
@@ -237,7 +237,7 @@ export default {
         :disabled="!ready"
         @click="selectMode('roundtrip')"
       >
-        Hin &amp; zurück
+        Round trip
       </button>
     </div>
     <form
@@ -245,7 +245,7 @@ export default {
       id="search"
       :key="roundtrip"
       ref="formElement"
-      aria-label="Flugsuche"
+      aria-label="Flight search"
       @input="onEdit"
       @change="onEdit"
       @submit.prevent="submit"
@@ -254,16 +254,16 @@ export default {
         <picker-field
           v-model="form.home"
           name="home"
-          label="Abflughäfen"
+          label="Home airports"
           picker-id="home-picker"
           label-id="home-label"
-          search-label="Flughäfen suchen"
-          search-placeholder="Name oder IATA-Code"
-          placeholder="Abflughäfen wählen"
+          search-label="Search airports"
+          search-placeholder="Name or IATA code"
+          placeholder="Choose home airports"
           :groups="groups.home"
         />
         <label
-          >Von<input
+          >Start<input
             v-model="form.start"
             name="start"
             type="date"
@@ -271,7 +271,7 @@ export default {
             required
         /></label>
         <label
-          >Bis<input
+          >End<input
             v-model="form.end"
             name="end"
             type="date"
@@ -282,12 +282,12 @@ export default {
           v-model="form.destination"
           class="destination-field"
           name="destination"
-          label="Ziele"
+          label="Destinations"
           picker-id="destination-picker"
           label-id="destination-label"
-          search-label="Zielregionen und Länder suchen"
-          search-placeholder="Region oder Land"
-          placeholder="Region oder Land wählen"
+          search-label="Search destination regions and countries"
+          search-placeholder="Region or country"
+          placeholder="Choose region or country"
           :groups="groups.destination"
           @edit="form.destinationChanged = true"
         />
@@ -298,15 +298,15 @@ export default {
           label="Airlines"
           picker-id="airline-picker"
           label-id="airline-label"
-          search-label="Airlines suchen"
-          search-placeholder="Name oder Airline-Code"
-          placeholder="Alle Airlines"
+          search-label="Search airlines"
+          search-placeholder="Name or airline code"
+          placeholder="All airlines"
           :groups="groups.airline_codes"
         />
       </div>
       <div class="form-footer">
         <details>
-          <summary>Weitere Suchfilter</summary>
+          <summary>More search filters</summary>
           <div class="fields advanced-fields">
             <fieldset
               v-for="weekday in weekdays"
@@ -327,7 +327,7 @@ export default {
               </div>
             </fieldset>
             <label v-if="roundtrip"
-              >Mind. Nächte<input
+              >Min. nights<input
                 :value="form.min_nights"
                 @input="form.min_nights = $event.target.value"
                 name="min_nights"
@@ -336,7 +336,7 @@ export default {
                 required
             /></label>
             <label v-if="roundtrip"
-              >Max. Nächte<input
+              >Max. nights<input
                 :value="form.max_nights"
                 @input="form.max_nights = $event.target.value"
                 name="max_nights"
@@ -356,14 +356,14 @@ export default {
                 v-model="form.allow_codeshare"
                 name="allow_codeshare"
                 type="checkbox"
-              />Codeshares erlauben</label
+              />Allow codeshares</label
             >
           </div>
         </details>
         <div class="form-actions">
           <request-estimate />
           <button class="primary" type="submit" :disabled="!ready || busy">
-            Flüge suchen
+            Search flights
           </button>
         </div>
       </div>
@@ -379,7 +379,7 @@ export default {
       <p id="status-note" class="muted">{{ status.note }}</p>
       <progress
         id="progress"
-        aria-label="Suchfortschritt"
+        aria-label="Search progress"
         :hidden="status.progress === null"
         :max="status.progress?.total > 0 ? status.progress.total : null"
         :value="status.progress?.total > 0 ? status.progress.done : null"

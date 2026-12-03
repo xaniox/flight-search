@@ -16,8 +16,8 @@ export default {
     <article class="trip">
       <div class="trip-heading"><slot name="heading" /></div>
       <div class="trip-segments" :class="{ 'two-directions': inbound }">
-        <trip-segments label="Hinflug" :option="outbound" />
-        <trip-segments v-if="inbound" label="Rückflug" :option="inbound" />
+        <trip-segments label="Outbound" :option="outbound" />
+        <trip-segments v-if="inbound" label="Return" :option="inbound" />
       </div>
       <div class="trip-footer">
         <trip-metrics v-if="inbound" :stay="stay" :travel="travel" />

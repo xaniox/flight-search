@@ -38,12 +38,12 @@ export default {
 
     const price = computed(() =>
       props.rows.length
-        ? `ab ${money(lowestPrice(props.rows), currency.value)}`
-        : `geschätzt ab ${money(pending.value.low, currency.value)}`,
+        ? `from ${money(lowestPrice(props.rows), currency.value)}`
+        : `estimated from ${money(pending.value.low, currency.value)}`,
     );
     const summary = computed(() => {
       const prices = rest.value.map((row) => row.price);
-      return `${rest.value.length} weitere · ${priceRange(Math.min(...prices), Math.max(...prices), currency.value)}`;
+      return `${rest.value.length} more · ${priceRange(Math.min(...prices), Math.max(...prices), currency.value)}`;
     });
 
     return {
@@ -53,7 +53,9 @@ export default {
       searching,
       limit,
       oneway,
-      revealCount: computed(() => Math.min(perCity.value, rest.value.length)),
+      revealLabel: computed(
+        () => `Show ${Math.min(perCity.value, rest.value.length)} more`,
+      ),
       price,
       summary,
       deepSearch: () => openDeepSearch(store, props.cityKey, props.city),
@@ -74,7 +76,7 @@ export default {
           :disabled="searching"
           @click="deepSearch"
         >
-          Gezielt nachsuchen …
+          Deep search …
         </button>
       </div>
       <div v-if="rows.length" class="group-list">
@@ -88,7 +90,7 @@ export default {
         type="button"
         @click="reveal"
       >
-        {{ revealCount }} weitere anzeigen
+        {{ revealLabel }}
       </button>
       <details
         v-else-if="rest.length"
