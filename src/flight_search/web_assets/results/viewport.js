@@ -1,7 +1,8 @@
 import { nextTick, ref } from '../vendor/vue.esm-browser.prod.js';
 
 // The one-column rule of .split in styles.css: below it the return flights
-// stand right after the chosen outbound flight.
+// stand right after the chosen outbound flight, and a complete-pair card
+// lists its combinations instead of a matrix (LOG-DECISION-92).
 const NARROW = '(width <= 820px)';
 
 let narrow = null;

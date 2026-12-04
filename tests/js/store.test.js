@@ -120,6 +120,23 @@ test('the round-trip link of a combination names the run and both flight ids', (
   );
 });
 
+// Design note P4 §5.2, LOG-DECISION-93: the chosen combination and the open
+// list of each date pair live in the view, fresh for each run.
+test('a new run starts without chosen or opened combinations', () => {
+  const store = createStore();
+  showRun(store, RUN, result(1, 'Rome'));
+
+  assert.deepEqual(store.view.combinations, {});
+
+  store.view.combinations['ROM|2027-03-26|2027-03-28'] = {
+    open: true,
+    chosen: 'cia-out:fco-ret',
+  };
+  showRun(store, NEWER_RUN, result(1, 'Rome'));
+
+  assert.deepEqual(store.view.combinations, {});
+});
+
 test('toggling the active sort key reverses it and a different key starts ascending', () => {
   const store = createStore();
   const seen = ['price', 'price', 'stops', 'stops', 'travel', 'price'].map(

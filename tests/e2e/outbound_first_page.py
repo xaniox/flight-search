@@ -31,10 +31,11 @@ PRICE = r"€([\d,]+(?:\.\d{2})?)"
 STATES: weakref.WeakKeyDictionary[Page, list[Response]] = weakref.WeakKeyDictionary()
 
 
-def watch_states(page: Page) -> None:
-    """Keeps the answers to the page's polls of ``/api/searches/<id>``."""
+def watch_states(page: Page) -> list[Response]:
+    """The answers to the page's polls of ``/api/searches/<id>``, kept from
+    the first call on."""
     if page in STATES:
-        return
+        return STATES[page]
     responses: list[Response] = []
     page.on(
         "response",
@@ -46,6 +47,7 @@ def watch_states(page: Page) -> None:
         ),
     )
     STATES[page] = responses
+    return responses
 
 
 def search(page: Page, app_url: str) -> None:
@@ -135,7 +137,9 @@ def run_data(page: Page) -> dict:
     chosen = link(combination(page), "round")
     return {
         "url": url,
+        "pairs": result["pairs"],
         "options": choices["options"],
+        "groups": choices["outbound_groups"],
         "returns": choices["returns_by_outbound"],
         "selected": chosen_pair(page)[0] if chosen.count() else None,
     }

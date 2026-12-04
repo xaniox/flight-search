@@ -935,12 +935,6 @@ input[aria-invalid='true'] {
   background: var(--hover);
 }
 
-.option[aria-pressed='true'] {
-  background: var(--selected);
-  border-color: var(--blue);
-  box-shadow: inset 3px 0 0 var(--blue);
-}
-
 .option .route {
   font-size: 0.9rem;
 }
@@ -986,6 +980,19 @@ input[aria-invalid='true'] {
 
 .stop {
   border: 1px dashed var(--line);
+}
+
+/* The place of a connection, `SKG ⇢ ATH`, never breaks inside; its mark
+   `1h 20m` may wrap after it, so a narrow combination cell keeps the place
+   beside the time. A route line wraps the connection as a whole; only a
+   line narrower than it breaks it after the place. */
+.stop-place {
+  white-space: nowrap;
+}
+
+.route .stop-mark {
+  display: inline-block;
+  max-width: 100%;
 }
 
 .stop.warn {
@@ -1203,20 +1210,25 @@ label.check input::before,
 
 label.check input:hover,
 .option-row:hover .check-box,
-.option:hover .check-box {
+.option:hover .check-box,
+.combo-row:hover .check-box {
   border-color: var(--selected-border);
 }
 
 label.check input:checked,
 .option-row[aria-selected='true'] .check-box,
-.option[aria-pressed='true'] .check-box {
+.option[aria-pressed='true'] .check-box,
+.combo-cell[aria-pressed='true'] .check-box,
+.combo-row[aria-pressed='true'] .check-box {
   background: var(--blue);
   border-color: var(--blue);
 }
 
 label.check input:checked::before,
 .option-row[aria-selected='true'] .check-box::before,
-.option[aria-pressed='true'] .check-box::before {
+.option[aria-pressed='true'] .check-box::before,
+.combo-cell[aria-pressed='true'] .check-box::before,
+.combo-row[aria-pressed='true'] .check-box::before {
   transform: scale(1);
 }
 
@@ -1446,13 +1458,23 @@ label.check input:checked::before,
   font-variant-numeric: tabular-nums;
 }
 
+/* Both marks below a price take the same height, so a price box does not
+   change its height between `cheapest` and `+€4` (LOG-REQUIREMENT-39): one
+   line height for both, whatever their font size, and the border of
+   `cheapest` as padding of the surcharge. */
+.delta,
+.best {
+  margin-top: 2px;
+  line-height: 0.864rem;
+}
+
 .delta {
+  padding-block: 1px;
   font-size: 0.78rem;
   color: var(--muted);
 }
 
 .best {
-  margin-top: 2px;
   padding: 0 6px;
   border: 1px solid var(--green);
   border-radius: 999px;
@@ -1518,9 +1540,12 @@ label.check input:checked::before,
   background: var(--surface);
 }
 
+/* The head of a row stays on top of the cells that scroll below it, also of
+   positioned ones like the cells of the combination matrix. */
 .matrix-table th:first-child {
   position: sticky;
   inset-inline-start: 0;
+  z-index: 1;
   text-align: start;
   background: var(--raised);
 }
@@ -1581,4 +1606,198 @@ label.check input:checked::before,
 
 .matrix-toggle {
   justify-self: start;
+}
+
+/* The card of a date pair and its combinations (design note P4 §5.3). */
+.trip-heading .pricebox .total {
+  font-size: 1.18rem;
+  color: var(--green);
+}
+
+.combinations {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.combinations > summary {
+  color: var(--blue);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.combinations[open] > summary {
+  margin-bottom: 6px;
+}
+
+/* Like .col-note; a class of its own, as the note of the return flights is
+   found by .col-note. */
+.combo-note {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.combo-matrix {
+  font-size: 0.86rem;
+}
+
+.combo-matrix th[scope] {
+  vertical-align: top;
+  text-align: start;
+  font-weight: 600;
+  background: var(--raised);
+}
+
+.combo-matrix th .airports,
+.combo-matrix th .when {
+  display: block;
+  white-space: nowrap;
+}
+
+.combo-matrix th .brief,
+.combo-matrix th small {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.combo-matrix th small,
+.combo-matrix th.corner,
+.combo-matrix th .airports {
+  color: var(--muted);
+}
+
+.combo-matrix th.corner {
+  vertical-align: bottom;
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+
+.combo-matrix th .airports {
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.combo-matrix td {
+  position: relative;
+  min-width: 7.5rem;
+  padding: 0;
+  vertical-align: middle;
+}
+
+.combo-matrix td.matrix-empty {
+  padding: 8px 12px;
+  text-align: center;
+}
+
+/* The whole cell is the button (review F-88501c95): its overlay covers the
+   cell, carries the frame of the chosen cell above everything and lets the
+   cell itself show the pointer. */
+.combo-matrix td:has(> .combo-cell:hover) {
+  background: var(--hover);
+}
+
+.combo-matrix td:has(> .combo-cell[aria-pressed='true']) {
+  background: var(--selected);
+}
+
+.combo-matrix td:has(> .combo-cell[aria-pressed='true']:hover) {
+  background: var(--selected-hover);
+}
+
+.combo-cell,
+.combo-row {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  width: 100%;
+  cursor: pointer;
+}
+
+.combo-cell {
+  grid-template-columns: 18px auto;
+  gap: 0 8px;
+  align-items: center;
+  justify-content: end;
+  padding: 8px 12px;
+}
+
+.combo-row {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: start;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.combo-cell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.combo-cell[aria-pressed='true']::after {
+  box-shadow: inset 0 0 0 2px var(--selected-border);
+}
+
+.combo-row:hover {
+  background: var(--hover);
+}
+
+.combo-cell:focus-visible,
+.combo-row:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.combo-cell:not([aria-pressed='true']) .check-box {
+  visibility: hidden;
+}
+
+.combo-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The chosen flight card and the chosen combination row look alike; after
+   their hover rules, so the choice keeps its look under the pointer. */
+.option[aria-pressed='true'],
+.combo-row[aria-pressed='true'] {
+  background: var(--selected);
+  border-color: var(--blue);
+  box-shadow: inset 3px 0 0 var(--blue);
+}
+
+/* The labels of the legs form one column; a time never wraps, a mark may
+   move to the next line. */
+.combo-row .legs {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: 0.86rem;
+}
+
+.combo-row .leg {
+  display: contents;
+}
+
+.combo-row .leg b {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.combo-row .clock {
+  white-space: nowrap;
+}
+
+.combo-row .pricebox .total {
+  font-size: 0.98rem;
 }

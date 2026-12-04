@@ -137,10 +137,8 @@ def test_a_chosen_return_forms_the_combination_named_by_both_ids(
         link(panel, "return").get_attribute("href")
         == (data["options"][return_id]["booking_url"])
     )
-    heading = panel.locator(".trip-heading").inner_text()
-    assert [money(price) for price in re.findall(PRICE, heading)] == [
-        entry["keys"]["price"]
-    ]
+    # The panel shows its price in the same box as the chosen return card.
+    assert price_parts(panel.locator(".trip-heading")) == price_parts(second)
     href = link(panel, "round").get_attribute("href")
     assert href.startswith(f"{data['url']}/booking?")
     response = page.request.get(urljoin(page.url, href), max_redirects=0)

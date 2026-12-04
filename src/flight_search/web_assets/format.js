@@ -33,6 +33,13 @@ export function money(value, currency) {
   }).format(value);
 }
 
+// Whether a price with this surcharge over the cheapest counts as the
+// cheapest: less than half a cent above it, so float noise of a sum still
+// counts as cheapest.
+export function atCheapest(surcharge) {
+  return Math.round(surcharge * 100) <= 0;
+}
+
 export function priceRange(low, high, currency) {
   return low === high
     ? money(low, currency)

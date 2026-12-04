@@ -4,10 +4,10 @@ import {
   citiesOf,
   cityGroups,
   currencyOf,
+  datePairRows,
   hasResults,
   onewayRows,
   outboundRows,
-  pairRows,
   pendingGroups,
 } from '../view-model.js';
 import CityGroup from './city-group.js';
@@ -65,7 +65,13 @@ export default {
     const flightGroups = computed(() =>
       cityGroups(flights.value, store.view.sort),
     );
-    const pairs = computed(() => pairRows(data.value.pairs));
+    const pairs = computed(() =>
+      datePairRows(
+        data.value.pairs,
+        data.value.outbound_choices,
+        store.view.sort,
+      ),
+    );
     const outbounds = computed(() => outboundRows(data.value.outbound_choices));
     const pairGroups = computed(() => cityGroups(pairs.value, store.view.sort));
     const outboundGroups = computed(() =>
@@ -207,7 +213,9 @@ export default {
               :rows="group.rows"
               panel="pairs"
             >
-              <template #row="{ row }"><pair-card :row="row" /></template>
+              <template #row="{ row }"
+                ><pair-card :row="row" :currency="currency"
+              /></template>
             </city-group>
             <city-group
               v-for="group in pairPending"
