@@ -1,6 +1,6 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
 import { currentRun, openDeepSearch, useStore } from '../store.js';
-import { currencyOf, lowestPrice } from '../view-model.js';
+import { currencyOf, lowestPrice, shownPerCity } from '../view-model.js';
 import { countryName, money, priceRange } from '../format.js';
 
 // A city's result rows, the fold or button that shows more of them and the
@@ -20,7 +20,7 @@ export default {
     const run = computed(() => currentRun(store));
     const data = computed(() => run.value.data);
     const currency = computed(() => currencyOf(data.value));
-    const perCity = computed(() => Math.max(1, data.value.per_city || 3));
+    const perCity = computed(() => shownPerCity(data.value));
     const pending = computed(() => data.value.pending?.[props.cityKey]);
     const oneway = computed(() => props.panel === 'oneway');
     const limit = computed(

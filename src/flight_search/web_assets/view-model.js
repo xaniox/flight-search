@@ -129,6 +129,9 @@ export function cheapestByCity(rows) {
   return cheapest;
 }
 
+// How many rows of a city show before the rest folds away.
+export const shownPerCity = (data) => Math.max(1, data.per_city || 3);
+
 export function citiesOf(rows) {
   return new Set(rows.map((row) => row.cityKey)).size;
 }
