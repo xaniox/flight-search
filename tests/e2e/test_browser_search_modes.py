@@ -3,8 +3,8 @@
 from datetime import date, timedelta
 
 import pytest
+from picker_controls import chips
 from playwright.sync_api import Page, expect
-from test_browser_input import form_values
 from test_browser_search import search
 
 
@@ -83,7 +83,7 @@ def test_reload_copies_origins_and_period_from_the_only_saved_oneway_form(
     )
     expect(page.locator("#search [name=start]")).to_have_value(start)
     expect(page.locator("#search [name=end]")).to_have_value(end)
-    assert form_values(page, "home") == ["BCN"]
+    expect(chips(page, "Home airports")).to_have_text(["BCN"])
 
 
 @pytest.mark.parametrize("accept", [True, False], ids=["accept", "dismiss"])

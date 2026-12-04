@@ -3,6 +3,7 @@
 import re
 
 import pytest
+from picker_controls import unchoose
 from playwright.sync_api import Page, expect
 
 ESTIMATE_URL = "**/api/estimate"
@@ -95,8 +96,7 @@ def test_invalid_form_replaces_the_estimate_with_search_validation(
     estimate = page.locator(".request-estimate")
     expect(estimate).to_have_text(re.compile(r"^≈ \d+ requests$"))
 
-    page.locator("#home-picker summary").click()
-    page.locator("[name=home][value=FRA]").uncheck()
+    unchoose(page, "Home airports", "FRA")
     message = "at least one home airport is required."
     expect(estimate).to_have_text(message)
     submit = page.get_by_role("button", name="Search flights")

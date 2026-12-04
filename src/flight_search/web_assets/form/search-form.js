@@ -20,7 +20,7 @@ import {
   useStore,
 } from '../store.js';
 import { countryName } from '../format.js';
-import PickerField from './picker-field.js';
+import PickerField from '../picker/picker-field.js';
 import RequestEstimate from './request-estimate.js';
 import TimeField from './time-field.js';
 
@@ -33,71 +33,78 @@ const regions = new Map([
   ['weekend', 'Weekend radius'],
 ]);
 
-// The picker groups of the catalogs, and the form defaults of the server
+// The picker options of the catalogs, and the form defaults of the server
 // config in the shape of the form.
 function fromCatalogs(data) {
   const { defaults } = data;
   const preset = defaults.configured_destination;
   const labelForRegion = (code) =>
     code === preset?.id ? preset.label : regions.get(code) || code;
-  const airports = data.airports.map(({ code, name, city }) => [
-    code,
-    `${code} · ${name}${city && city !== name ? ' · ' + city : ''}`,
-    code,
-  ]);
-  // Individual destination airports join regions and countries
-  // (LOG-DECISION-37); a configured add_dest is preselected (LOG-DECISION-90).
-  const destinationAirports = airports.map(([code, caption, chip]) => [
-    `airport:${code}`,
-    caption,
-    chip,
-  ]);
-  const destination = [
-    [
-      'Regions',
-      data.regions.map((code) => [
-        `region:${code}`,
-        labelForRegion(code),
-        labelForRegion(code),
-      ]),
-    ],
-    [
-      'Countries',
-      data.countries.map((code) => [
-        `country:${code}`,
-        countryName(code),
-        countryName(code),
-        code,
-      ]),
-    ],
-    ['Airports', destinationAirports],
-  ];
-  const airlines = data.airlines.map(({ code, name }) => [
-    code,
-    `${code} · ${name}`,
-    code,
-  ]);
-  const airportCodes = new Set(data.airports.map((airport) => airport.code));
-  const airlineCodes = new Set(data.airlines.map((airline) => airline.code));
+  const airport = ({ code, name, city, country }) => ({
+    value: code,
+    label: `${code} · ${name}`,
+    chip: code,
+    detail:
+      [city, country && countryName(country)].filter(Boolean).join(', ') ||
+      undefined,
+  });
+  const airports = data.airports.map(airport);
+  // Individual destination airports join regions and countries in both
+  // modes; a configured add_dest is preselected.
+  const destinationAirports = airports.map((option) => ({
+    ...option,
+    value: `airport:${option.value}`,
+  }));
+  const airlines = data.airlines.map(({ code, name }) => ({
+    value: code,
+    label: `${code} · ${name}`,
+    chip: code,
+  }));
+  const unknown = (value, code) => ({ value, label: code });
+  const airportCodes = new Set(data.airports.map(({ code }) => code));
+  const airlineCodes = new Set(data.airlines.map(({ code }) => code));
   for (const code of defaults.home) {
-    if (!airportCodes.has(code)) airports.unshift([code, code, code]);
+    if (!airportCodes.has(code)) airports.unshift(unknown(code, code));
   }
   for (const code of defaults.airports) {
     if (!airportCodes.has(code))
-      destinationAirports.unshift([`airport:${code}`, code, code]);
+      destinationAirports.unshift(unknown(`airport:${code}`, code));
   }
   for (const code of defaults.airline_codes) {
-    if (!airlineCodes.has(code)) airlines.unshift([code, code, code]);
+    if (!airlineCodes.has(code)) airlines.unshift(unknown(code, code));
   }
+  // Each group names the kind of its options in the singular, shown beside
+  // a match while typing (LOG-DECISION-38, G12).
   const groups = {
-    home: [['Airports', airports]],
-    destination,
-    airline_codes: [['Airlines', airlines]],
+    home: [{ heading: 'Airports', kind: 'Airport', options: airports }],
+    destination: [
+      {
+        heading: 'Regions',
+        kind: 'Region',
+        options: data.regions.map((code) => ({
+          value: `region:${code}`,
+          label: labelForRegion(code),
+        })),
+      },
+      {
+        heading: 'Countries',
+        kind: 'Country',
+        options: data.countries.map((code) => ({
+          value: `country:${code}`,
+          label: countryName(code),
+          code,
+        })),
+      },
+      { heading: 'Airports', kind: 'Airport', options: destinationAirports },
+    ],
+    airline_codes: [
+      { heading: 'Airlines', kind: 'Airline', options: airlines },
+    ],
   };
   const choices = Object.fromEntries(
     Object.entries(groups).map(([name, list]) => [
       name,
-      list.flatMap(([, items]) => items.map(([value]) => value)),
+      list.flatMap(({ options }) => options.map(({ value }) => value)),
     ]),
   );
   const formDefaults = {
@@ -168,6 +175,14 @@ export default {
       edits.value += 1;
     }
 
+    // A choice in a picker saves the form; the pickers are no form controls.
+    function onPick(name) {
+      if (!ready.value) return;
+      if (name === 'destination') form.value.destinationChanged = true;
+      saveForm(store);
+      edits.value += 1;
+    }
+
     function setDay(name, day, checked) {
       const chosen = form.value[name];
       form.value[name] = dayValues.filter((value) =>
@@ -211,6 +226,7 @@ export default {
         ),
       ),
       onEdit,
+      onPick,
       setDay,
       selectMode,
       submit: () =>
@@ -253,14 +269,10 @@ export default {
       <div class="fields">
         <picker-field
           v-model="form.home"
-          name="home"
           label="Home airports"
-          picker-id="home-picker"
-          label-id="home-label"
-          search-label="Search airports"
-          search-placeholder="Name or IATA code"
           placeholder="Choose home airports"
-          :groups="groups.home"
+          :options="groups.home"
+          @update:model-value="onPick('home')"
         />
         <label
           >Start<input
@@ -281,27 +293,18 @@ export default {
         <picker-field
           v-model="form.destination"
           class="destination-field"
-          name="destination"
           label="Destinations"
-          picker-id="destination-picker"
-          label-id="destination-label"
-          search-label="Search destination regions and countries"
-          search-placeholder="Region or country"
           placeholder="Choose region or country"
-          :groups="groups.destination"
-          @edit="form.destinationChanged = true"
+          :options="groups.destination"
+          @update:model-value="onPick('destination')"
         />
         <picker-field
           v-model="form.airline_codes"
           class="airline-field"
-          name="airline_codes"
           label="Airlines"
-          picker-id="airline-picker"
-          label-id="airline-label"
-          search-label="Search airlines"
-          search-placeholder="Name or airline code"
           placeholder="All airlines"
-          :groups="groups.airline_codes"
+          :options="groups.airline_codes"
+          @update:model-value="onPick('airline_codes')"
         />
       </div>
       <div class="form-footer">

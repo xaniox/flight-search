@@ -622,42 +622,64 @@ dialog p {
   margin-bottom: 5px;
 }
 
-.field-picker {
+.picker-field {
   position: relative;
   min-width: 0;
 }
 
-.field-picker[open] {
-  z-index: 3;
-}
-
-.field-picker summary {
+.combo-field {
   position: relative;
-  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 6px 27px 6px 9px;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 6px;
-  min-height: 42px;
-  padding: 7px 27px 7px 9px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
   font-size: 0.85rem;
-  -webkit-user-select: none;
-  user-select: none;
+  cursor: text;
 }
 
-.field-picker summary::-webkit-details-marker {
-  display: none;
-}
-
-.field-picker summary::after {
+.combo-field::after {
   content: '⌄';
   position: absolute;
   right: 9px;
   top: 50%;
   transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.combo-field.has-text::after {
+  visibility: hidden;
+}
+
+.combo-field:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue);
+}
+
+.combo-field input {
+  flex: 1 1 2ch;
+  width: auto;
+  min-width: 2ch;
+  min-height: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  outline: none;
+}
+
+/* Typed text gets room, on a line of its own if needed; a long chip leaves
+   the search its 2ch (see .selected-chip). */
+.has-text > input {
+  min-width: 8ch;
+}
+
+.combo-field input::placeholder {
   color: var(--muted);
 }
 
@@ -666,92 +688,21 @@ dialog p {
   background: var(--selected);
   color: var(--blue);
   padding: 2px 5px;
-  max-width: 100%;
+  max-width: calc(100% - 2ch - 6px);
+
+  /* A long name wraps at its syllables (lang="en"); a word the browser does
+     not hyphenate breaks anywhere. */
+  hyphens: auto;
   overflow-wrap: anywhere;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  cursor: default;
 }
 
-.picker-popover {
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  padding: 9px;
-  margin-top: 5px;
-  position: absolute;
-  top: 100%;
-  left: 0;
-  width: max(100%, min(300px, 74vw));
-  box-shadow: 0 12px 30px var(--popover-shadow);
-}
-
-.picker-options {
-  overflow: auto;
-  max-height: 230px;
-  margin-top: 6px;
-}
-
-.picker-options fieldset {
-  border: 0;
-  min-width: 0;
-  padding: 6px 0;
-  margin: 0;
-}
-
-.picker-options fieldset + fieldset {
-  border-top: 1px solid var(--line);
-  margin-top: 6px;
-}
-
-.picker-options legend {
-  font-size: 0.78rem;
-  color: var(--muted);
-  padding: 0 4px;
-}
-
-.picker-options label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px;
-  cursor: pointer;
-  color: var(--text);
-}
-
-.picker-options label:hover {
-  background: var(--hover);
-}
-
-.picker-options input {
-  width: auto;
-  min-height: 0;
-  accent-color: var(--blue);
-}
-
-.picker-empty {
-  padding: 5px;
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-
-@media (width <= 540px) {
-  .destination-field .picker-popover {
-    left: auto;
-    right: 0;
-  }
-}
-
-.picker-filter {
-  position: relative;
-}
-
-.picker-filter input {
-  padding-right: 32px;
-}
-
-.picker-filter input::-webkit-search-cancel-button {
-  display: none;
+.selected-chip.marked {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
 }
 
 .picker-search-clear,
@@ -769,8 +720,8 @@ dialog p {
   right: 3px;
   top: 50%;
   transform: translateY(-50%);
-  width: 28px;
-  height: 32px;
+  width: 24px;
+  height: 28px;
 }
 
 .picker-search-clear::before,
@@ -790,6 +741,10 @@ dialog p {
   color: var(--bg);
 }
 
+.picker-search-clear:hover::before {
+  background: var(--text);
+}
+
 .chip-remove {
   flex: none;
   width: 18px;
@@ -801,22 +756,123 @@ dialog p {
   background: var(--selected-hover);
 }
 
-@media (width >= 821px) {
-  .airline-field .picker-popover {
+.listbox {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 3;
+  margin-top: 5px;
+  width: max(100%, min(340px, 86vw));
+  max-height: 300px;
+  overflow: auto;
+  padding: 6px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: 0 12px 30px var(--popover-shadow);
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+@media (width <= 540px) {
+  .destination-field .listbox {
     left: auto;
     right: 0;
   }
 }
 
-.field-picker:not([open]) .picker-popover {
-  display: none;
+@media (width >= 821px) {
+  .airline-field .listbox {
+    left: auto;
+    right: 0;
+  }
 }
 
-.picker-options .picker-more {
+.group-head {
+  font-size: 0.78rem;
+  color: var(--muted);
+  padding: 6px 6px 2px;
+}
+
+.group-head:not(:first-child) {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  padding-top: 8px;
+}
+
+.option-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.option-row:hover {
+  background: var(--hover);
+}
+
+.option-row.active {
+  background: var(--hover);
+  border-color: var(--blue);
+}
+
+.single .option-row {
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+}
+
+.option-text {
+  min-width: 0;
+}
+
+.option-label,
+.option-detail {
   display: block;
-  margin: 5px 0 0;
-  padding: 4px 7px;
-  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.option-detail {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.option-text mark {
+  background: none;
+  color: inherit;
+  font-weight: 700;
+}
+
+.option-kind {
+  font-size: 0.72rem;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+.option-tick {
+  color: var(--blue);
+  font-weight: 700;
+  visibility: hidden;
+}
+
+.option-row[aria-selected='true'] .option-tick {
+  visibility: visible;
+}
+
+.listbox-empty {
+  padding: 6px;
+  color: var(--muted);
+}
+
+.listbox-more {
+  height: 1px;
 }
 
 .split {
@@ -968,9 +1024,11 @@ label.check {
   gap: 8px;
 }
 
-/* The check box never sits in a time field; no order satisfies both input rules. */
+/* The app check box, drawn also in the option rows of the pickers. It never
+   sits in a time field; no order satisfies both input rules. */
 /* stylelint-disable-next-line no-descending-specificity */
-label.check input {
+label.check input,
+.check-box {
   appearance: none;
   flex: none;
   display: inline-grid;
@@ -984,7 +1042,13 @@ label.check input {
   cursor: pointer;
 }
 
-label.check input::before {
+.check-box {
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+label.check input::before,
+.check-box::before {
   content: '';
   width: 10px;
   height: 10px;
@@ -993,23 +1057,38 @@ label.check input::before {
   transform: scale(0);
 }
 
-label.check input:hover {
+label.check input:hover,
+.option-row:hover .check-box {
   border-color: var(--selected-border);
 }
 
-label.check input:checked {
+label.check input:checked,
+.option-row[aria-selected='true'] .check-box {
   background: var(--blue);
   border-color: var(--blue);
 }
 
-label.check input:checked::before {
+label.check input:checked::before,
+.option-row[aria-selected='true'] .check-box::before {
   transform: scale(1);
 }
 
 @media (forced-colors: active) {
-  label.check input::before {
+  label.check input::before,
+  .check-box::before {
     forced-color-adjust: none;
     background: CanvasText;
+  }
+
+  /* A contrast theme drops the shadow and forces the colours, so focus and
+     the marked row show as an outline. */
+  .combo-field:focus-within {
+    outline: 2px solid Highlight;
+  }
+
+  .option-row.active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 
