@@ -401,6 +401,19 @@ def test_an_invalid_region_ends_with_exit_2_naming_the_region(
     assert name in message
 
 
+def test_a_region_named_configured_is_reserved_like_the_built_in_ones(
+    capsys, xdg_config_home
+):
+    """LOG-DECISION-68: ``configured`` names the configured destination in the
+    browser's form and link, so config.toml cannot name a region so; the error
+    names the file and the region, as for europe and weekend."""
+    path = _write_config(xdg_config_home, '[regions.configured]\ncountries = ["DE"]\n')
+    code, message = _error(capsys, ["airports"])
+    assert code == 2
+    assert "'configured'" in message
+    assert str(path) in message
+
+
 # --- PRTWO-CRITERION-17: unknown keys inside home and region tables ------------
 
 

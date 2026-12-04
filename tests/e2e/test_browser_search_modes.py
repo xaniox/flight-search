@@ -69,11 +69,12 @@ def test_reload_copies_origins_and_period_from_the_only_saved_oneway_form(
     day = date.fromisoformat(catalogs["defaults"]["start"]) + timedelta(days=1)
     start, end = day.isoformat(), (day + timedelta(days=5)).isoformat()
     page.evaluate(
-        """async (entries) => {
+        """async (saved) => {
             const { formKeys } = await import('/assets/store.js');
-            localStorage.setItem(formKeys.oneway, JSON.stringify(entries));
+            localStorage.setItem(formKeys.oneway, saved);
         }""",
-        [["home", "BCN"], ["start", start], ["end", end]],
+        # The saved query of the form (LOG-DECISION-64, -65).
+        f"mode=oneway&from=BCN&start={start}&end={end}",
     )
 
     page.reload()

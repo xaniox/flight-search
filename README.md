@@ -84,6 +84,14 @@ Each mode keeps its own form, including unsent edits, across reloads and
 server restarts at the same address and port. Starting a search in the other
 mode while one is running prompts you to cancel the running search. In-flight
 requests can finish, but the cancelled search publishes no results.
+The address bar mirrors the form as a shareable link, for example
+`?mode=roundtrip&from=MUC&start=2027-02-10&end=2027-03-01&countries=GR&airlines=A3,OA`.
+The link uses the snake_case names of the CLI options (`from`, `region`,
+`countries`, `dest`, `airlines`, …), separates lists with commas and leaves out
+empty fields; the configured destination is `region=configured`, allowed
+codeshares are `allow_codeshare=true`. An opened link fills the form of its
+mode but does not search; the search starts with **Search flights**. A reload
+keeps the mode the address names.
 After you edit a form with results, **Form changed – search again** tells
 you to run the search again for the new inputs.
 
@@ -321,7 +329,8 @@ countries worldwide, like `--countries IL,LB,JO`, and has no radius;
 from Karlsruhe. An unknown key (also inside `home` or a region, and
 `start`/`end`, which are set per search), a value of the wrong type, a `home`
 outside -90..90 / -180..180, a file that cannot be read or is not UTF-8, or a
-region named `europe` or `weekend` stops the run with exit code 2.
+region named `europe`, `weekend` or `configured` (reserved for the configured
+destination of the browser) stops the run with exit code 2.
 
 ## How it works
 
