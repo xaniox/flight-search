@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from fake_flights import fake_detail_results
 from picker_controls import (
     chip_remove,
     chips,
@@ -17,6 +18,8 @@ from picker_controls import (
 )
 from playwright.sync_api import Page, expect
 from test_browser_oneway_matrix import token
+
+from flight_search import fli_api
 
 
 def open_form(page: Page, url: str) -> None:
@@ -616,3 +619,58 @@ def test_typed_text_beside_chips_gets_room_to_be_read(page: Page, app_url: str):
         }"""
     )
     assert room["width"] >= room["eightCh"] or room["fits"], room
+
+
+# Single selection in the price matrix (LOG-DECISION-21).
+
+
+@pytest.mark.parametrize("app_url", [{"home": ("FRA", "BCN")}], indirect=True)
+def test_matrix_departure_airport_is_a_single_picker_for_keyboard_and_pointer(
+    page: Page, app_url: str, monkeypatch
+):
+    def fetch(origins, destinations, *args, **kwargs):
+        return fake_detail_results(
+            tuple(origin for origin in origins if origin == "FRA"),
+            destinations,
+            *args,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(fli_api, "detail_results", fetch)
+    open_form(page, app_url)
+    page.get_by_text("One-way", exact=True).click()
+    page.get_by_role("button", name="Search flights").click()
+    matrix = page.get_by_role("table", name="Price matrix")
+    expect(matrix).to_be_visible(timeout=5_000)
+    rome = matrix.get_by_role("row").filter(has_text="Rome")
+    origin = combobox(page, "Departure airport")
+    expect(origin).to_have_value("FRA", timeout=5000)
+    expect(rome).to_be_visible()
+
+    origin.click()
+    expect(listbox(page, "Departure airport")).not_to_have_attribute(
+        "aria-multiselectable", "true"
+    )
+    origin.fill("BCN")
+    expect(
+        field(page, "Departure airport").get_by_role("button", name="Clear search text")
+    ).to_have_count(0)
+    origin.press("Enter")
+
+    expect(origin).to_have_value("BCN")
+    expect(listbox(page, "Departure airport")).to_be_hidden()
+    expect(rome).to_have_count(0)
+    expect(chips(page, "Departure airport")).to_have_count(0)
+
+    origin.click()
+    origin.fill("FR")
+    origin.press("Escape")
+    expect(origin).to_have_value("BCN")
+    expect(rome).to_have_count(0)
+
+    origin.click()
+    origin.fill("FRA")
+    option(page, "Departure airport", "FRA").click()
+    expect(origin).to_have_value("FRA")
+    expect(listbox(page, "Departure airport")).to_be_hidden()
+    expect(rome).to_be_visible()

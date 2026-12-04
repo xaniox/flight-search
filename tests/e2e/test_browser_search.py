@@ -86,8 +86,8 @@ def test_the_sort_bar_replaces_the_sort_select(page: Page, app_url: str):
     expect(bar).to_be_visible()
     expect(bar.get_by_role("button")).to_have_count(3)
     expect(bar.get_by_role("combobox")).to_have_count(0)
-    # Only the price matrix keeps a select, for its departure airport.
-    expect(page.locator("#results select:not(.price-matrix select)")).to_have_count(0)
+    # No select is left in the results, the price matrix included.
+    expect(page.locator("#results select")).to_have_count(0)
 
 
 def test_search_shows_pairs_with_details(page: Page, app_url: str):

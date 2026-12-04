@@ -5,6 +5,7 @@ import time
 from datetime import date, timedelta
 
 import pytest
+from picker_controls import pick_single
 from playwright.sync_api import Page, expect
 from test_browser_search import ONE_PER_CITY, city_group, search
 
@@ -101,7 +102,7 @@ def test_an_estimated_date_pair_can_be_checked_from_the_matrix(
     matrix = page.get_by_role("table", name="Price matrix")
     expect(matrix).to_be_visible(timeout=2500)
     page.get_by_text("Outbound × return", exact=True).click(timeout=2500)
-    page.get_by_label("Destination city").select_option(label="Lisbon", timeout=2500)
+    pick_single(page, "Destination city", "Lisbon")
     estimates = matrix.get_by_role("cell").filter(has_text="≈")
     expect(estimates.first).to_be_visible(timeout=2500)
     before = estimates.count()

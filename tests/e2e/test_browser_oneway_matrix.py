@@ -4,6 +4,7 @@ import re
 
 import pytest
 from fake_flights import fake_detail_results
+from picker_controls import combobox, field, pick_single
 from playwright.sync_api import Page, expect
 
 from flight_search import fli_api
@@ -42,10 +43,10 @@ def test_oneway_matrix_pages_and_changes_origin_without_filtering_the_list(
     expect(headers).to_have_count(4)
     assert not set(first_date_page) & set(headers.all_inner_texts()[1:])
 
-    page.get_by_label("Departure airport").select_option("FRA")
+    pick_single(page, "Departure airport", "FRA")
     rome = matrix.get_by_role("row").filter(has_text="Rome")
     expect(rome).to_be_visible()
-    page.get_by_label("Departure airport").select_option("BCN")
+    pick_single(page, "Departure airport", "BCN")
     expect(rome).to_have_count(0)
     page.get_by_role("checkbox", name="Show destinations without flights").check()
     expect(rome).to_be_visible()
@@ -115,43 +116,42 @@ def token(page: Page, name: str) -> str:
     )
 
 
-def assert_select_looks_like_a_field(page: Page, select) -> None:
-    """A select is a field of the app with the pickers' chevron, not the native arrow."""
-    expect(select).to_have_css("border-radius", "6px")
-    expect(select).to_have_css("background-color", token(page, "--bg"))
-    expect(select).to_have_css("border-top-color", token(page, "--line"))
-    expect(select).to_have_css("color", token(page, "--text"))
-    expect(select).to_have_css("appearance", "none")
-    expect(select).to_have_css("padding-right", "27px")
-    chevron = select.evaluate(
+def assert_picker_looks_like_a_field(page: Page, name: str) -> None:
+    """A single picker of the matrix is a field of the app like the form's
+    pickers (LOG-DECISION-21)."""
+    # The field looks like the form's picker fields
+    # and shows the combobox arrow, centred vertically (LOG-REQUIREMENT-38 of
+    # the Vue track).
+    matrix_field = field(page, name)
+    form_field = field(page, "Home airports")
+    expect(matrix_field).to_have_css("border-radius", "6px")
+    expect(matrix_field).to_have_css("background-color", token(page, "--bg"))
+    expect(matrix_field).to_have_css("border-top-color", token(page, "--line"))
+    expect(combobox(page, name)).to_have_css("color", token(page, "--text"))
+    look = """el => {
+        const style = getComputedStyle(el);
+        return [style.borderRadius, style.backgroundColor, style.borderTopColor,
+                style.borderTopWidth];
+    }"""
+    assert matrix_field.evaluate(look) == form_field.evaluate(look)
+    arrow = matrix_field.evaluate(
         """el => {
-            const after = getComputedStyle(el.parentElement, '::after');
-            return [after.content, after.color, after.right, after.position];
-        }"""
-    )
-    assert chevron == ['"⌄"', token(page, "--muted"), "9px", "absolute"], chevron
-    # The chevron's box covers the select's box vertically, so the glyph is
-    # centred on the field (LOG-REQUIREMENT-38).
-    vertical = select.evaluate(
-        """el => {
-            const after = getComputedStyle(el.parentElement, '::after');
-            const label = el.parentElement.getBoundingClientRect();
-            const field = el.getBoundingClientRect();
+            const after = getComputedStyle(el, '::after');
+            const shift = new DOMMatrixReadOnly(
+                after.transform === 'none' ? undefined : after.transform
+            ).m42;
+            const centre =
+                parseFloat(after.top) + shift + parseFloat(after.height) / 2;
             return {
-                bottom: after.bottom,
-                height: after.height,
-                field: getComputedStyle(el).height,
-                gap: label.bottom - field.bottom,
-                align: after.alignItems,
-                display: after.display,
+                content: after.content,
+                color: after.color,
+                offset: Math.abs(centre - el.clientHeight / 2),
             };
         }"""
     )
-    assert vertical["bottom"] == "0px", vertical
-    assert vertical["height"] == vertical["field"], vertical
-    assert vertical["gap"] == 0, vertical
-    assert vertical["display"] == "flex", vertical
-    assert vertical["align"] == "center", vertical
+    assert arrow["content"] == '"⌄"', arrow
+    assert arrow["color"] == token(page, "--muted"), arrow
+    assert arrow["offset"] <= 1, arrow
 
 
 def checkbox_look(checkbox) -> dict:
@@ -211,8 +211,8 @@ def assert_matrix_controls_look_like_the_app(page: Page) -> None:
     assert_checkbox_looks_like_the_app(page, checkbox)
     checkbox.uncheck()
 
-    origin = page.get_by_label("Departure airport")
-    assert_select_looks_like_a_field(page, origin)
+    origin = combobox(page, "Departure airport")
+    assert_picker_looks_like_a_field(page, "Departure airport")
     origin.focus()
     page.keyboard.press("Tab")
     expect(checkbox).to_be_focused()
