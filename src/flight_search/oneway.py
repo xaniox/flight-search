@@ -194,10 +194,10 @@ def _flight_rank(flight: OnewayFlight) -> tuple:
 def _origins(values: tuple[str, ...]) -> tuple[str, ...]:
     origins = tuple(dict.fromkeys(values))
     if not origins:
-        raise OnewayError("at least one origin airport is required.", field="origins")
+        raise OnewayError("At least one home airport is required.", field="origins")
     if len(origins) > MAX_ONEWAY_ORIGINS:
         raise OnewayError(
-            f"at most {MAX_ONEWAY_ORIGINS} origin airports can be searched at once.",
+            f"At most {MAX_ONEWAY_ORIGINS} home airports can be searched at once.",
             field="origins",
         )
     for code in origins:
@@ -205,7 +205,7 @@ def _origins(values: tuple[str, ...]) -> tuple[str, ...]:
             resolve_airport(code)
         except ValueError as exc:
             raise OnewayError(
-                f"unknown origin airport code {code!r}.", field="origins"
+                f"Unknown home airport code {code}.", field="origins"
             ) from exc
     return origins
 
@@ -238,9 +238,9 @@ def _dates(
     start = checked(OnewayError, "start", parse_date, query.start)
     end = checked(OnewayError, "end", parse_date, query.end)
     if start < today:
-        raise OnewayError(f"start date {start} is in the past.", field="start")
+        raise OnewayError("Start date is in the past.", field="start")
     if start > end:
-        raise OnewayError(f"start date {start} is after end date {end}.", field="end")
+        raise OnewayError("End date is before the start date.", field="end")
     weekdays = checked(
         OnewayError, "depart_days", parse_weekdays, query.depart_days or WEEKDAY_NAMES
     )
@@ -250,7 +250,7 @@ def _dates(
         if (start + timedelta(days=offset)).weekday() in weekdays
     )
     if not days:
-        raise OnewayError("no departure day matches the weekdays inside the range.")
+        raise OnewayError("No departure day in the range matches the weekdays.")
     return start, end, weekdays, days
 
 
@@ -310,7 +310,7 @@ def prepare_oneway(
     selected, explicit, warnings = _destinations(query, origins, catalogue)
     if not selected:
         raise OnewayError(
-            "no destination airports selected.", tuple(warnings), field="regions"
+            "No destination airports selected.", tuple(warnings), field="regions"
         )
 
     size = destination_batch_size(len(origins), query.batch_size)

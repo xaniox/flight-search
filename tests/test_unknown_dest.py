@@ -97,7 +97,7 @@ def test_roundtrip_dest_unknown_ends_with_exit_2_and_no_destination_message(
     err = capsys.readouterr().err
     assert code == 2
     assert "ZZZ" in err
-    assert "no destination airports selected" in err
+    assert "No destination airports selected." in err
 
 
 def test_airports_dest_unknown_lists_no_airport(capsys):

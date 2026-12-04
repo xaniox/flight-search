@@ -174,20 +174,18 @@ def prepare_roundtrip(
     airlines = parse_airline_codes(query.airline_codes, source=airline_source)
 
     if start < today:
-        raise RoundtripError(f"start date {start} is in the past.", field="start")
+        raise RoundtripError("Start date is in the past.", field="start")
     if not depart_count:
         raise RoundtripError(
-            "no departure/return date pairs match the "
-            "weekday and night constraints inside the range."
+            "No departure and return dates in the range match the weekdays and nights."
         )
     home = query.home
     if not home:
-        raise RoundtripError("at least one home airport is required.", field="home")
+        raise RoundtripError("At least one home airport is required.", field="home")
     if len(home) > 8:
         raise RoundtripError(
-            "at most 8 home airports can be searched "
-            "at once (Google accepts 14 airports per request and large metros "
-            "use up to 6 destination airports).",
+            "At most 8 home airports can be searched at once; "
+            "Google accepts 14 airports per request.",
             field="home",
         )
     for code in home:
@@ -195,7 +193,7 @@ def prepare_roundtrip(
             resolve_airport(code)
         except ValueError as exc:
             raise RoundtripError(
-                f"unknown home airport code {code!r}.", field="home"
+                f"Unknown home airport code {code}.", field="home"
             ) from exc
 
     if destination_resolver is None:
@@ -206,7 +204,7 @@ def prepare_roundtrip(
         destinations, warnings = destination_resolver()
     if not destinations:
         raise RoundtripError(
-            "no destination airports selected.",
+            "No destination airports selected.",
             warnings=tuple(warnings),
             field="destination",
         )

@@ -1,5 +1,6 @@
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   ref,
   watch,
@@ -21,6 +22,7 @@ import {
 } from '../store.js';
 import { countryName } from '../format.js';
 import PickerField from '../picker/picker-field.js';
+import { fieldErrors } from './field-errors.js';
 import RequestEstimate from './request-estimate.js';
 import TimeField from './time-field.js';
 
@@ -32,6 +34,58 @@ const regions = new Map([
   ['europe', 'Europe and neighbouring countries'],
   ['weekend', 'Weekend radius'],
 ]);
+
+// The fields inside "More search filters".
+const filterFields = new Set([
+  'depart_days',
+  'return_days',
+  'min_nights',
+  'max_nights',
+  ...timeFields.map(({ name }) => name),
+]);
+const dateFields = [
+  { name: 'start', label: 'Start' },
+  { name: 'end', label: 'End' },
+];
+const nightFields = [
+  { name: 'min_nights', label: 'Min. nights' },
+  { name: 'max_nights', label: 'Max. nights' },
+];
+const validityFlags = [
+  'valueMissing',
+  'rangeUnderflow',
+  'badInput',
+  'stepMismatch',
+];
+
+// The invalid controls of `form` with a copy of their validity flags.
+// An End whose `min` is the Start date lies before the start date
+// (`beforeStart`), not before the earliest day.
+function browserFindings(form) {
+  const start = form.elements.namedItem('start')?.value;
+  return Array.from(form.elements)
+    .filter((control) => control.willValidate && !control.validity.valid)
+    .map(({ name, type, min, validity }) => ({
+      name,
+      type,
+      validity: {
+        ...Object.fromEntries(
+          validityFlags.map((flag) => [flag, validity[flag]]),
+        ),
+        beforeStart:
+          name === 'end' &&
+          validity.rangeUnderflow &&
+          Boolean(start) &&
+          min === start,
+      },
+    }));
+}
+
+// The later of the earliest day and `start`, as the `min` of End, so its
+// calendar opens at the chosen Start (LOG-REQUIREMENT-34).
+function laterDate(earliest, start) {
+  return start > earliest ? start : earliest;
+}
 
 // The picker options of the catalogs, and the form defaults of the server
 // config in the shape of the form.
@@ -133,23 +187,73 @@ export default {
       ready.value ? searchFields(form.value, store.mode) : null,
     );
     const formElement = ref(null);
+    const filters = ref(null);
     const edits = ref(0);
-    watch(
-      [fields, edits],
-      ([fields]) => {
-        if (!fields) return;
-        const invalid = Array.from(formElement.value.elements).find(
-          (control) => control.willValidate && !control.validity.valid,
-        );
-        updateEstimate(
-          store,
-          { type: store.mode, ...fields },
-          invalid?.validationMessage,
-        );
-      },
-      { flush: 'post' },
+    // The browser's findings on the controls, checked after every edit.
+    const invalid = ref([]);
+    // An edit that changes neither the fields nor the findings, such as the
+    // change event when a field loses the focus, keeps the last answer.
+    let checked = '';
+    // A form created anew, as on a mode switch, gets its values from v-model
+    // only after this watcher's flush, so the controls are read a tick later.
+    watch([fields, edits], () =>
+      nextTick(() => {
+        if (!fields.value || !formElement.value) return;
+        const findings = browserFindings(formElement.value);
+        const request = { type: store.mode, ...fields.value };
+        const check = JSON.stringify([request, findings]);
+        if (check === checked) return;
+        checked = check;
+        invalid.value = findings;
+        updateEstimate(store, request, findings.length > 0);
+      }),
     );
     onBeforeUnmount(() => updateEstimate(store));
+    const answer = computed(() =>
+      store.answer?.mode === store.mode ? store.answer : null,
+    );
+    // Only input errors (400) are errors of the form; a runtime failure of
+    // the estimate stands in its place and holds nothing back.
+    const errors = computed(() =>
+      fieldErrors(invalid.value, answer.value?.input ? answer.value : null),
+    );
+    const failure = computed(() =>
+      answer.value && !answer.value.input ? answer.value.error : '',
+    );
+    const filterErrors = computed(
+      () =>
+        Object.keys(errors.value.byField).filter((name) =>
+          filterFields.has(name),
+        ).length,
+    );
+    // Browser findings, and an input error of the server until the answer to
+    // a later edit is pending, hold the search back.
+    const blocked = computed(
+      () =>
+        invalid.value.length > 0 ||
+        Boolean(answer.value?.input && !store.estimatePending),
+    );
+    const described = (name) => {
+      const error = errors.value.byField[name];
+      return error
+        ? { 'aria-invalid': 'true', 'aria-describedby': `error-${name}` }
+        : {};
+    };
+
+    // Open the filters if the first error is there and focus its field; an
+    // error of the whole form focuses its line.
+    function showFirstError() {
+      const target = formElement.value.querySelector('[aria-invalid="true"]');
+      if (!target) {
+        formElement.value.querySelector('.form-error')?.focus();
+        return;
+      }
+      if (filters.value.contains(target)) filters.value.open = true;
+      (target.matches('fieldset')
+        ? target.querySelector('input')
+        : target
+      ).focus();
+    }
 
     const busy = computed(
       () => store.switchingSearch || store.active?.mode === store.mode,
@@ -208,8 +312,14 @@ export default {
     return {
       form,
       formElement,
+      filters,
+      errors,
+      filterErrors,
+      failure,
+      described,
       groups,
       minDate,
+      laterDate,
       ready,
       busy,
       status,
@@ -220,6 +330,8 @@ export default {
         ),
       ),
       days: dayOptions,
+      dateFields,
+      nightFields,
       timeFields: computed(() =>
         timeFields.filter(
           ({ name }) => roundtrip.value || !roundtripOnly.has(name),
@@ -229,10 +341,15 @@ export default {
       onPick,
       setDay,
       selectMode,
-      submit: () =>
+      submit() {
+        if (blocked.value) {
+          showFirstError();
+          return;
+        }
         submitSearch(store, fields.value, () =>
           window.confirm('Cancel the running search?'),
-        ),
+        );
+      },
     };
   },
   template: /* HTML */ `
@@ -262,6 +379,7 @@ export default {
       :key="roundtrip"
       ref="formElement"
       aria-label="Flight search"
+      novalidate
       @input="onEdit"
       @change="onEdit"
       @submit.prevent="submit"
@@ -269,33 +387,43 @@ export default {
       <div class="fields">
         <picker-field
           v-model="form.home"
+          name="home"
           label="Home airports"
           placeholder="Choose home airports"
           :options="groups.home"
+          :error="errors.byField.home"
           @update:model-value="onPick('home')"
         />
-        <label
-          >Start<input
-            v-model="form.start"
-            name="start"
-            type="date"
-            :min="minDate || null"
-            required
-        /></label>
-        <label
-          >End<input
-            v-model="form.end"
-            name="end"
-            type="date"
-            :min="minDate || null"
-            required
-        /></label>
+        <div v-for="date in dateFields" :key="date.name" class="field">
+          <label
+            >{{ date.label }}<input
+              v-model="form[date.name]"
+              :name="date.name"
+              type="date"
+              :min="
+                (date.name === 'end'
+                  ? laterDate(minDate, form.start)
+                  : minDate) || null
+              "
+              required
+              v-bind="described(date.name)"
+          /></label>
+          <p
+            v-if="errors.byField[date.name]"
+            :id="'error-' + date.name"
+            class="field-error"
+          >
+            {{ errors.byField[date.name] }}
+          </p>
+        </div>
         <picker-field
           v-model="form.destination"
           class="destination-field"
+          name="destination"
           label="Destinations"
           placeholder="Choose region or country"
           :options="groups.destination"
+          :error="errors.byField.destination"
           @update:model-value="onPick('destination')"
         />
         <picker-field
@@ -308,13 +436,19 @@ export default {
         />
       </div>
       <div class="form-footer">
-        <details>
-          <summary>More search filters</summary>
+        <details ref="filters">
+          <summary>
+            More search filters<span v-if="filterErrors" class="error-mark">
+              · {{ filterErrors }} {{ filterErrors === 1 ? 'error' : 'errors'
+              }}</span
+            >
+          </summary>
           <div class="fields advanced-fields">
             <fieldset
               v-for="weekday in weekdays"
               :key="weekday.name"
               class="weekdays"
+              v-bind="described(weekday.name)"
             >
               <legend>{{ weekday.legend }}</legend>
               <div class="day-options" :id="weekday.id">
@@ -328,31 +462,46 @@ export default {
                   /><span>{{ label }}</span>
                 </label>
               </div>
+              <p
+                v-if="errors.byField[weekday.name]"
+                :id="'error-' + weekday.name"
+                class="field-error"
+              >
+                {{ errors.byField[weekday.name] }}
+              </p>
             </fieldset>
-            <label v-if="roundtrip"
-              >Min. nights<input
-                :value="form.min_nights"
-                @input="form.min_nights = $event.target.value"
-                name="min_nights"
-                type="number"
-                min="0"
-                required
-            /></label>
-            <label v-if="roundtrip"
-              >Max. nights<input
-                :value="form.max_nights"
-                @input="form.max_nights = $event.target.value"
-                name="max_nights"
-                type="number"
-                min="0"
-                required
-            /></label>
+            <template v-if="roundtrip">
+              <div
+                v-for="nights in nightFields"
+                :key="nights.name"
+                class="field"
+              >
+                <label
+                  >{{ nights.label }}<input
+                    :value="form[nights.name]"
+                    @input="form[nights.name] = $event.target.value"
+                    :name="nights.name"
+                    type="number"
+                    min="0"
+                    required
+                    v-bind="described(nights.name)"
+                /></label>
+                <p
+                  v-if="errors.byField[nights.name]"
+                  :id="'error-' + nights.name"
+                  class="field-error"
+                >
+                  {{ errors.byField[nights.name] }}
+                </p>
+              </div>
+            </template>
             <time-field
               v-for="field in timeFields"
               :key="field.name"
               v-model="form[field.name]"
               :name="field.name"
               :label="field.label"
+              :error="errors.byField[field.name]"
             />
             <label class="check"
               ><input
@@ -364,12 +513,18 @@ export default {
           </div>
         </details>
         <div class="form-actions">
-          <request-estimate />
+          <request-estimate
+            :none="Boolean(errors.form || Object.keys(errors.byField).length)"
+            :failure="failure"
+          />
           <button class="primary" type="submit" :disabled="!ready || busy">
             Search flights
           </button>
         </div>
       </div>
+      <p v-if="errors.form" class="form-error" tabindex="-1">
+        {{ errors.form }}
+      </p>
     </form>
     <div
       id="status"

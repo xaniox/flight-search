@@ -241,7 +241,11 @@ export function createStore() {
     mode: 'roundtrip',
     forms: { oneway: null, roundtrip: null },
     runs: { oneway: null, roundtrip: null },
+    // The last request count, kept while the next one is pending.
     estimate: null,
+    estimatePending: false,
+    // The last error answer to the form: { mode, error, field, input }.
+    answer: null,
     active: null,
     // The open deep-search dialog: { mode, url, cityKey, city, pair, choices }.
     dialog: null,
@@ -259,23 +263,48 @@ export const useStore = () => inject(storeKey);
 
 const cancelEstimates = new WeakMap();
 
-export function updateEstimate(store, fields, validationMessage) {
+// The answer of the server to `fields` (with their `type`): an input error
+// (400) with the form field it names, else a failure that does not hold the
+// search back. `searched` marks the answer to a search start.
+function answerOf(fields, error, searched = false) {
+  return {
+    mode: fields.type,
+    request: JSON.stringify(fields),
+    searched,
+    error: error.message,
+    field: error.field ?? null,
+    input: error.status === 400,
+  };
+}
+
+// Estimate `fields` after 300 ms without edits. The last count stays while the
+// new one is pending (LOG-DECISION-47); an invalid form gets no estimate, and
+// the stale answer of the server goes.
+export function updateEstimate(store, fields, invalid = false) {
   cancelEstimates.get(store)?.();
   cancelEstimates.delete(store);
-  store.estimate = validationMessage ? { error: validationMessage } : null;
-  if (!fields || validationMessage) return;
+  store.estimatePending = false;
+  if (invalid) store.answer = null;
+  if (!fields || invalid) return;
 
+  store.estimatePending = true;
   const controller = new AbortController();
   const timer = setTimeout(async () => {
-    let estimate;
+    let estimate = null;
+    let answer = null;
     try {
       estimate = await estimateSearch(fields, controller.signal);
     } catch (error) {
-      estimate = { error: error.message };
+      answer = answerOf(fields, error);
     }
     if (controller.signal.aborted) return;
     cancelEstimates.delete(store);
-    store.estimate = estimate;
+    store.estimatePending = false;
+    // A count for the same fields does not undo the rejection of their search.
+    const rejected =
+      store.answer?.searched && store.answer.request === JSON.stringify(fields);
+    if (answer || !rejected) store.answer = answer;
+    if (estimate) store.estimate = estimate;
   }, 300);
 
   cancelEstimates.set(store, () => {
@@ -425,8 +454,15 @@ export async function submitSearch(store, fields, confirmCancellation) {
     store.runs[mode].warnings = state.warnings.join(' ');
     showEndStatus(store, mode);
   } catch (error) {
-    if (!controller.signal.aborted)
-      setStatus(store, mode, 'Search failed', error.message, null, true);
+    if (controller.signal.aborted) return;
+    // Invalid input stands at its field; the status keeps runtime failures.
+    // A late rejection of fields the form no longer holds marks nothing.
+    if (error.status === 400) {
+      const current = searchFields(store.forms[mode], mode);
+      if (JSON.stringify(current) === JSON.stringify(fields))
+        store.answer = answerOf({ type: mode, ...fields }, error, true);
+      store.statuses[mode] = { ...hiddenStatus };
+    } else setStatus(store, mode, 'Search failed', error.message, null, true);
   } finally {
     if (activeSearches.get(store) === job) {
       activeSearches.delete(store);

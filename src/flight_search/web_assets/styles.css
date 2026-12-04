@@ -10,6 +10,7 @@
   --blue: #76def0;
   --green: #72dc91;
   --amber: #f1bd66;
+  --red: #ff8f87;
   --primary-text: #09232b;
   --hover: #1b2a38;
   --selected: #172b37;
@@ -41,6 +42,7 @@
   --blue: #006775;
   --green: #196137;
   --amber: #815000;
+  --red: #b3261e;
   --primary-text: #fff;
   --hover: #e0edf0;
   --selected: #d5eef0;
@@ -284,6 +286,36 @@ input {
   flex: 1 1 185px;
 }
 
+/* Open filters take the whole row, the buttons go below them, so the time
+   fields keep room for their clock beside "any". */
+.form-footer details[open] {
+  flex-basis: 100%;
+}
+
+.field,
+.time-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  align-content: start;
+}
+
+.field-error,
+.form-error,
+.error-mark {
+  color: var(--red);
+}
+
+.field-error {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.form-error {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+}
+
 .form-footer summary {
   color: var(--blue);
   font-size: 0.88rem;
@@ -299,9 +331,21 @@ input {
   margin-inline-start: auto;
 }
 
+/* The estimate keeps its place and width while a count is pending. */
 .request-estimate {
   color: var(--muted);
   font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  min-inline-size: 8.5em;
+  text-align: end;
+}
+
+.request-estimate.pending {
+  opacity: 0.55;
+}
+
+.request-estimate.none {
+  font-style: italic;
 }
 
 .request-estimate.warning {
@@ -636,6 +680,12 @@ dialog p {
   box-shadow: 0 0 0 1px var(--blue);
 }
 
+/* An error keeps its colour on the border, also while focused. */
+.combo-field.invalid,
+input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+
 .combo-field input {
   flex: 1 1 2ch;
   width: auto;
@@ -948,7 +998,14 @@ dialog p {
   }
 }
 
-.time-field {
+/* A time field is a .field (see there); the × shares the cell of the label,
+   beside it, not inside it, and an error goes below both. */
+.time-field > label,
+.time-field > .clear {
+  grid-area: 1 / 1;
+}
+
+.time-field > label {
   position: relative;
 }
 
@@ -957,9 +1014,10 @@ dialog p {
 }
 
 .time-field .clear {
-  position: absolute;
-  right: 5px;
-  bottom: 7px;
+  /* Positioned like the label, so that it stays on top of the input. */
+  position: relative;
+  place-self: end end;
+  margin: 0 5px 7px 0;
   width: 28px;
   height: 28px;
   min-height: 0;

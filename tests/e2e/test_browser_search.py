@@ -225,46 +225,6 @@ def test_empty_time_field_is_sent_as_no_bound(page: Page, app_url: str):
     assert fields["return_depart_after"] is None
 
 
-def test_clear_button_empties_a_time_field_and_sends_no_bound(page: Page, app_url: str):
-    open_filters(page, app_url)
-    field = page.locator("label", has=page.locator("input[name=depart_after]"))
-    time_input = page.locator("input[name=depart_after]")
-    clear = page.get_by_role("button", name="Clear outbound after")
-    time_input.fill("15:00")
-    expect(clear).to_be_visible(timeout=2000)
-
-    clear.click()
-
-    expect(time_input).to_have_value("")
-    expect(field.get_by_text("any")).to_be_visible(timeout=2000)
-    expect(clear).to_be_hidden(timeout=2000)
-    with page.expect_request("**/api/searches") as posted:
-        page.get_by_role("button", name="Search flights").click()
-    assert json.loads(posted.value.post_data)["depart_after"] is None
-
-
-def test_clear_button_resets_partially_deleted_native_time_field(
-    page: Page, app_url: str
-):
-    open_filters(page, app_url)
-    field = page.get_by_label("Return after", exact=True)
-    clear = page.get_by_role("button", name="Clear return after")
-    field.fill("16:32")
-    field.click(position={"x": 16, "y": 21})
-    page.keyboard.press("Backspace")
-
-    expect(field).to_have_value("")
-    assert field.evaluate("input => input.validity.badInput")
-
-    clear.click()
-
-    expect(field).to_have_value("")
-    assert not field.evaluate("input => input.validity.badInput")
-    with page.expect_request("**/api/searches") as posted:
-        page.get_by_role("button", name="Search flights").click()
-    assert json.loads(posted.value.post_data)["return_depart_after"] is None
-
-
 def test_empty_time_field_shows_any_time(page: Page, app_url: str):
     open_filters(page, app_url)
     field = page.locator("label", has=page.locator("input[name=return_arrive_before]"))
