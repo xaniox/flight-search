@@ -1,6 +1,7 @@
 import { BookingLinks, TripMetrics, TripSegments } from './trip-parts.js';
 
-// One flight or round trip, with a heading supplied by the caller.
+// One flight or round trip, with a heading supplied by the caller and, in
+// the default slot, what follows the links.
 export default {
   name: 'FlightCard',
   components: { BookingLinks, TripMetrics, TripSegments },
@@ -30,6 +31,7 @@ export default {
         <trip-metrics v-if="inbound" :stay="stay" :travel="travel" />
         <booking-links :links="links" />
       </div>
+      <slot />
     </article>
   `,
 };

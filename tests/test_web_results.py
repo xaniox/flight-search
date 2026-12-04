@@ -704,3 +704,106 @@ def test_oneway_results_rank_price_ties_globally_and_report_each_citys_best():
     for city in (lisbon, rome):
         assert city["best"] == {"price": 100, "travel": 120, "stops": 0}
         assert city["best"] == city["rows"][0]["keys"]
+
+
+ROME_AIRPORTS = CityGroup(
+    "ROM", "Rome", "IT", (airport("FCO", "IT"), airport("CIA", "IT"))
+)
+
+
+def as_listed(listed: dict, flight: dict) -> bool:
+    """Whether an option of ``outbound_choices`` is the flight of a pair."""
+    return {key: listed.get(key) for key in flight} == flight
+
+
+def test_every_confirmed_pair_is_a_combination_of_the_outbound_choices():
+    """Design note P4 §5.2, §10: the browser builds every combination of a
+    date pair from ``outbound_choices`` (LOG-DECISION-88), so each confirmed
+    pair, one per airport of a city (LOG-DECISION-89), is one of them, at the
+    same total. The flights outside the time windows leave both alike."""
+    from flight_search.web_results import (
+        confirmed_pairs,
+        pair_payload,
+        project_outbound_choices,
+    )
+
+    monday = SUNDAY + timedelta(days=1)
+
+    def two_hours_later(departs):
+        return f"{int(departs[:2]) + 2:02d}{departs[2:]}"
+
+    def out(number, airport_code, departs, price):
+        return option(
+            number,
+            FRIDAY,
+            ("FRA", airport_code),
+            price=price,
+            departs=departs,
+            arrives=two_hours_later(departs),
+        )
+
+    def back(number, day, airport_code, departs, price):
+        return option(
+            number,
+            day,
+            (airport_code, "FRA"),
+            price=price,
+            departs=departs,
+            arrives=two_hours_later(departs),
+        )
+
+    result = result_with(
+        [
+            candidate(ROME_AIRPORTS, FRIDAY, SUNDAY),
+            candidate(ROME_AIRPORTS, FRIDAY, monday),
+            candidate(LISBON, FRIDAY, SUNDAY),
+        ],
+        {
+            ("ROM", FRIDAY, "out"): (
+                out("30", "FCO", "18:00", 50),
+                out("31", "CIA", "18:30", 44),
+                out("32", "CIA", "19:00", 60),
+                # Before the outbound window of 17:00.
+                out("33", "FCO", "07:10", 30),
+            ),
+            ("ROM", SUNDAY, "ret"): (
+                back("40", SUNDAY, "FCO", "17:00", 60),
+                back("41", SUNDAY, "CIA", "18:00", 55),
+                # Lands after the return window of 21:00.
+                back("42", SUNDAY, "CIA", "20:05", 40),
+            ),
+            ("ROM", monday, "ret"): (back("43", monday, "FCO", "16:00", 70),),
+            ("LIS", FRIDAY, "out"): (
+                out("10", "LIS", "18:00", 100),
+                out("11", "LIS", "19:30", 100),
+            ),
+            ("LIS", SUNDAY, "ret"): (back("20", SUNDAY, "LIS", "18:00", 60),),
+        },
+    )
+
+    pairs = pair_payload(confirmed_pairs(result, result.request.settings))["pairs"]
+    choices = project_outbound_choices(result).payload()
+
+    places = {
+        (pair["outbound"]["legs"][0]["destination"], pair["return_date"])
+        for pair in pairs
+    }
+    assert {("FCO", SUNDAY.isoformat()), ("CIA", SUNDAY.isoformat())} <= places
+    assert ("FCO", monday.isoformat()) in places
+    for pair in pairs:
+        (group,) = [
+            group
+            for group in choices["outbound_groups"]
+            if (group["city_key"], group["date"])
+            == (pair["city_key"], pair["depart_date"])
+        ]
+        matches = [
+            entry
+            for outbound_id in group["options"]
+            if as_listed(choices["options"][outbound_id], pair["outbound"])
+            for entry in choices["returns_by_outbound"][outbound_id]
+            if entry["date"] == pair["return_date"]
+            and as_listed(choices["options"][entry["id"]], pair["return"])
+        ]
+        assert len(matches) == 1, pair
+        assert matches[0]["keys"]["price"] == pair["keys"]["price"], pair

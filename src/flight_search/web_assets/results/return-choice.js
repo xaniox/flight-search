@@ -1,13 +1,14 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
-import { countLabel, money } from '../format.js';
+import { countLabel } from '../format.js';
 import FlightCard from './flight-card.js';
 import FlightOption from './flight-option.js';
+import { PriceBox } from './trip-parts.js';
 
 // The return flights of the chosen outbound flight and the combination of
 // the chosen return flight with it, `#combination`.
 export default {
   name: 'ReturnChoice',
-  components: { FlightCard, FlightOption },
+  components: { FlightCard, FlightOption, PriceBox },
   props: {
     // The row of the chosen outbound flight.
     row: Object,
@@ -27,7 +28,7 @@ export default {
       [props.chosen.option.booking_url, 'Return'],
       [props.bookingUrl, 'Round trip'],
     ]);
-    return { links, countLabel, money };
+    return { links, countLabel };
   },
   template: /* HTML */ `
     <p class="muted selected-context" id="selected-context">{{ context }}</p>
@@ -64,7 +65,11 @@ export default {
       <template #heading>
         <strong id="combination-heading">Your combination</strong>
         <small>{{ countLabel(chosen.keys.stops, 'stop', 'stops') }}</small>
-        <strong class="price">{{ money(chosen.keys.price, currency) }}</strong>
+        <price-box
+          :total="chosen.keys.price"
+          :surcharge="chosen.option.price - returns.cheapest"
+          :currency="currency"
+        />
       </template>
     </flight-card>
   `,

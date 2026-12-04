@@ -5,7 +5,6 @@ import {
   keptSelection,
   onewayRows,
   outboundRows,
-  pairRows,
   resultOrder,
   returnEntries,
 } from '../../src/flight_search/web_assets/view-model.js';
@@ -97,27 +96,6 @@ test('cities follow their first row under the stops sort', () => {
     groups[1].rows.map((item) => item.id),
     ['lis-one-stop', 'lis-two-stops'],
   );
-});
-
-test('pair rows take keys and rank from the backend', () => {
-  const pair = {
-    id: 'p1',
-    city: 'Lisbon',
-    country: 'PT',
-    city_key: 'LIS',
-    total: 160,
-    keys: { price: 160, travel: 500, stops: 3 },
-    rank: 4,
-    outbound: { duration: 1, stops: 0, price: 1 },
-    return: { duration: 1, stops: 0, price: 1 },
-  };
-  const rows = pairRows([pair]);
-
-  assert.equal(rows.length, 1);
-  const [result] = rows;
-  assert.deepEqual(result.keys, { price: 160, travel: 500, stops: 3 });
-  assert.equal(result.rank, 4);
-  assert.equal(result.price, 160);
 });
 
 function outboundChoices(keys) {

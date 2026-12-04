@@ -206,7 +206,9 @@ def test_one_live_region_announces_the_combination_across_outbound_changes(
     open_on_phone(page, app_url)
     outbound_cards(page).first.click()
     expect(return_cards(page).first).to_be_visible(timeout=2000)
-    region = page.locator("#results .sr-only[aria-live='polite']")
+    # The panel of `Outbound first` has one live region; the pair cards of the
+    # hidden panel `Complete pairs` keep their own (design note P4 §7).
+    region = page.locator("#picker .sr-only[aria-live='polite']")
     expect(region).to_have_count(1)
     expect(page.locator("#selected-context")).not_to_have_attribute(
         "aria-live", "polite"

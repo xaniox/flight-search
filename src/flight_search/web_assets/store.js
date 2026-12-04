@@ -320,6 +320,9 @@ function defaultView() {
     selectedReturn: null,
     // Open `n more` folds per panel, by city key.
     folds: { pairs: {}, outbound: {} },
+    // The chosen combination and the open list of combinations per date
+    // pair: `{ open, chosen }` by the id of its row.
+    combinations: {},
     revealed: {},
     matrix: {
       origin: '',

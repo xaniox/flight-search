@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   cellLabel,
+  combinationGrid,
+  combinationLayout,
   matrixAxis,
   matrixDates,
   matrixRow,
@@ -399,3 +401,129 @@ test('the pages of the matrix run over the possible days only', () => {
     [['found', 128]],
   );
 });
+
+// Design note P4 §5.1, §5.3: the combinations of one date pair as a grid,
+// outbound flights in rows and return flights in columns, each by its
+// departure time. The example is the date pair 24–28 Mar 2027 of the design
+// note's pictures. Only the number of `outbounds` and `returns` is read,
+// not their form.
+const OUTBOUNDS = {
+  early: ['out-1020', '2027-03-24T10:20', 232, 1],
+  middle: ['out-1105', '2027-03-24T11:05', 236, 0],
+  late: ['out-1825', '2027-03-24T18:25', 382, 0],
+};
+const RETURNS = {
+  early: ['ret-0825', '2027-03-28T08:25', 61, 0],
+  late: ['ret-1605', '2027-03-28T16:05', 71, 0],
+};
+
+function flight([id, departure, price, stops]) {
+  return { id, option: { departure, price, stops, duration: 150 } };
+}
+
+function combine(outbound, inbound) {
+  const out = flight(outbound);
+  const back = flight(inbound);
+  return {
+    id: `${out.id}:${back.id}`,
+    outboundId: out.id,
+    returnId: back.id,
+    outbound: out.option,
+    inbound: back.option,
+    date: back.option.departure.slice(0, 10),
+    keys: {
+      price: out.option.price + back.option.price,
+      travel: 300,
+      stops: out.option.stops + back.option.stops,
+    },
+    stay_minutes: 5000,
+    rank: 0,
+  };
+}
+
+function athens({ without = [] } = {}) {
+  return Object.entries(OUTBOUNDS)
+    .flatMap(([outName, outbound]) =>
+      Object.entries(RETURNS).map(([retName, inbound]) => [
+        `${outName}-${retName}`,
+        combine(outbound, inbound),
+      ]),
+    )
+    .filter(([name]) => !without.includes(name))
+    .map(([, combination]) => combination)
+    .reverse();
+}
+
+function returnIds(row) {
+  return row.cells.map((cell) => cell[2]?.returnId ?? cell[0]);
+}
+
+test('the combination grid has the outbounds in rows and the returns in columns, each by departure', () => {
+  const grid = combinationGrid(athens());
+
+  assert.equal(grid.outbounds.length, 3);
+  assert.equal(grid.returns.length, 2);
+  assert.deepEqual(
+    grid.rows.map((row) => row.key),
+    ['out-1020', 'out-1105', 'out-1825'],
+  );
+  for (const row of grid.rows)
+    assert.deepEqual(returnIds(row), ['ret-0825', 'ret-1605']);
+});
+
+test('a combination cell holds its price and its combination', () => {
+  const grid = combinationGrid(athens());
+  const middle = grid.rows[1];
+
+  assert.deepEqual(middle.cells[0], [
+    'found',
+    297,
+    combine(OUTBOUNDS.middle, RETURNS.early),
+  ]);
+  assert.equal(middle.minimum, 297);
+});
+
+test('two flights that do not combine leave an empty cell', () => {
+  const grid = combinationGrid(athens({ without: ['late-early'] }));
+  const late = grid.rows[2];
+
+  assert.deepEqual(late.cells[0], ['empty']);
+  assert.equal(late.cells[1][2].id, 'out-1825:ret-1605');
+  assert.equal(cellLabel(late.cells[0], 'EUR'), '—');
+});
+
+test('the grid knows its cheapest price', () => {
+  assert.equal(combinationGrid(athens()).minimum, 293);
+});
+
+// LOG-DECISION-92: the matrix up to 3 return flights and 6 outbound flights,
+// beyond that and on a window of at most 820 px the list.
+function fullGrid(outbounds, returns) {
+  const hour = (index) => String(6 + index).padStart(2, '0');
+  const combinations = [];
+  for (let out = 0; out < outbounds; out += 1)
+    for (let back = 0; back < returns; back += 1)
+      combinations.push(
+        combine(
+          [`out-${out}`, `2027-03-24T${hour(out)}:00`, 100 + out, 0],
+          [`ret-${back}`, `2027-03-28T${hour(back)}:30`, 50 + back, 0],
+        ),
+      );
+  return combinationGrid(combinations);
+}
+
+for (const [outbounds, returns, narrow, layout] of [
+  [6, 3, false, 'matrix'],
+  [2, 2, false, 'matrix'],
+  [1, 3, false, 'matrix'],
+  [6, 4, false, 'list'],
+  [7, 3, false, 'list'],
+  [2, 2, true, 'list'],
+]) {
+  test(`${outbounds} outbounds by ${returns} returns on a ${narrow ? 'narrow' : 'wide'} window show as a ${layout}`, () => {
+    assert.equal(
+      combinationLayout(fullGrid(outbounds, returns), narrow),
+      layout,
+    );
+  });
+}

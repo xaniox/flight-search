@@ -31,17 +31,98 @@ export function resultOrder({ key, ascending }) {
     a.rank - b.rank;
 }
 
-export function pairRows(pairs) {
-  return pairs.map((pair) => ({
+// Combinations of the same price: fewer stops, then shorter travel, then the
+// earlier outbound, then the earlier return (LOG-DECISION-91).
+function byCombinationRank(a, b) {
+  return (
+    a.keys.price - b.keys.price ||
+    a.keys.stops - b.keys.stops ||
+    a.keys.travel - b.keys.travel ||
+    a.outbound.departure.localeCompare(b.outbound.departure) ||
+    a.inbound.departure.localeCompare(b.inbound.departure)
+  );
+}
+
+// Every combination of an outbound flight of the date pair's city and
+// departure day with a return flight of its return day, over all airports.
+function datePairCombinations(
+  row,
+  { options, outbound_groups, returns_by_outbound },
+) {
+  return outbound_groups
+    .filter(
+      (group) => group.city_key === row.cityKey && group.date === row.depart,
+    )
+    .flatMap((group) =>
+      group.options.flatMap((outboundId) =>
+        (returns_by_outbound[outboundId] ?? [])
+          .filter((entry) => entry.date === row.ret)
+          .map((entry) => ({
+            id: `${outboundId}:${entry.id}`,
+            outboundId,
+            returnId: entry.id,
+            outbound: options[outboundId],
+            inbound: options[entry.id],
+            date: entry.date,
+            keys: entry.keys,
+            stay_minutes: entry.stay_minutes,
+          })),
+      ),
+    );
+}
+
+// A confirmed pair as the only combination of its row, for a date pair the
+// run lists no combination of; it keeps the links of the pair.
+function pairCombination(pair) {
+  return {
     id: pair.id,
+    outboundId: null,
+    returnId: null,
     pair,
-    city: pair.city,
-    country: pair.country,
-    cityKey: pair.city_key,
-    price: pair.total,
+    outbound: pair.outbound,
+    inbound: pair.return,
+    date: pair.return_date,
     keys: pair.keys,
-    rank: pair.rank,
-  }));
+    stay_minutes: pair.stay_minutes,
+  };
+}
+
+// One row of `Complete pairs` per date pair of a city (LOG-DECISION-89), with
+// all its combinations in the order of the sort; the first one gives the row
+// its keys (LOG-DECISION-90), the cheapest one its price, the lower bound the
+// city head and the fold name, and the confirmed pairs its rank.
+export function datePairRows(pairs, outboundChoices, sort) {
+  const rows = new Map();
+  for (const pair of pairs) {
+    const id = `${pair.city_key}|${pair.depart_date}|${pair.return_date}`;
+    const row = rows.get(id);
+    if (row) {
+      row.rank = Math.min(row.rank, pair.rank);
+      row.pairs.push(pair);
+      continue;
+    }
+    rows.set(id, {
+      id,
+      cityKey: pair.city_key,
+      city: pair.city,
+      country: pair.country,
+      depart: pair.depart_date,
+      ret: pair.return_date,
+      nights: pair.nights,
+      rank: pair.rank,
+      pairs: [pair],
+    });
+  }
+  return [...rows.values()].map(({ pairs: confirmed, ...row }) => {
+    const found = datePairCombinations(row, outboundChoices);
+    const combinations = (found.length ? found : confirmed.map(pairCombination))
+      .sort(byCombinationRank)
+      .map((combination, rank) => ({ ...combination, rank }))
+      .sort(resultOrder(sort));
+    const { keys } = combinations[0];
+    const price = Math.min(...combinations.map((each) => each.keys.price));
+    return { ...row, combinations, keys, price };
+  });
 }
 
 export function onewayRows({ cities, options }) {

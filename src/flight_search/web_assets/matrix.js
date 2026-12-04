@@ -99,6 +99,55 @@ export function withPossibleColumns(axis, rows) {
   };
 }
 
+// The flights of one side of the combinations, each once, by departure.
+function flightsBy(combinations, idKey, optionKey) {
+  const flights = new Map();
+  for (const combination of combinations)
+    flights.set(combination[idKey], {
+      id: combination[idKey],
+      option: combination[optionKey],
+    });
+  return [...flights.values()].sort((a, b) =>
+    a.option.departure.localeCompare(b.option.departure),
+  );
+}
+
+// The combinations of one date pair as a grid: a row per outbound flight, a
+// column per return flight, a cell `['found', price, combination]` or
+// `['empty']` where the two flights do not combine; with the cheapest price.
+export function combinationGrid(combinations) {
+  const outbounds = flightsBy(combinations, 'outboundId', 'outbound');
+  const returns = flightsBy(combinations, 'returnId', 'inbound');
+  const byId = new Map(combinations.map((each) => [each.id, each]));
+  const rows = outbounds.map((outbound) =>
+    matrixRow(
+      outbound.id,
+      returns.map((inbound) => {
+        const combination = byId.get(`${outbound.id}:${inbound.id}`);
+        return combination
+          ? ['found', combination.keys.price, combination]
+          : ['empty'];
+      }),
+    ),
+  );
+  const minimum = Math.min(...rows.map((row) => row.minimum));
+  return { outbounds, returns, rows, minimum };
+}
+
+// The most return and outbound flights the matrix of a card holds
+// (LOG-DECISION-92).
+const MATRIX_MAX_RETURNS = 3;
+const MATRIX_MAX_OUTBOUNDS = 6;
+
+// `matrix` for a grid that fits a wide window, else `list`.
+export function combinationLayout(grid, narrow) {
+  return narrow ||
+    grid.returns.length > MATRIX_MAX_RETURNS ||
+    grid.outbounds.length > MATRIX_MAX_OUTBOUNDS
+    ? 'list'
+    : 'matrix';
+}
+
 // The dates of one page of the matrix.
 export function matrixDates(axis, page) {
   const offset = page * MATRIX_PAGE_SIZE;

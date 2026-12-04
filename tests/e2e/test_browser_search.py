@@ -8,20 +8,8 @@ from datetime import date, timedelta
 from urllib.parse import urljoin
 
 import pytest
-from outbound_first_page import price_parts
+from outbound_first_page import money, price_parts, run_data, search, watch_states
 from playwright.sync_api import Page, expect
-
-
-def search(page: Page, app_url: str) -> None:
-    page.goto(app_url)
-    submit = page.get_by_role("button", name="Search flights")
-    expect(submit).to_be_enabled()
-    submit.click()
-    expect(page.locator("#results")).to_be_visible(timeout=15_000)
-
-
-def money(text: str) -> float:
-    return float(re.sub(r"[^\d.]", "", text))
 
 
 def day_and_departure(card) -> tuple[str, str]:
@@ -62,15 +50,43 @@ def en_gb_span(first: date, last: date) -> str:
 
 
 def group_prices(group) -> list[float]:
-    """Prices of every card of a city group, including those folded away."""
-    texts = group.locator(".trip .trip-heading .price").evaluate_all(
+    """Prices of every card of a city group, including those folded away; a
+    pair card shows its price in a price box (design note P4 §5.3)."""
+    texts = group.locator(".trip .trip-heading .pricebox .total").evaluate_all(
         "nodes => nodes.map(node => node.textContent)"
     )
+    assert texts, "no card of the group shows a price box in its heading"
     return [money(text) for text in texts]
 
 
 MORE_SUMMARY = r"^\d+ more · €[\d,]+(?: – €[\d,]+)?$"
 ONE_PER_CITY = pytest.mark.parametrize("app_url", [{"per_city": 1}], indirect=True)
+TWO_PER_CITY = pytest.mark.parametrize("app_url", [{"per_city": 2}], indirect=True)
+
+
+def show_one_card_per_city(page: Page) -> None:
+    """Answer the run's snapshots with ``per_city`` 1, so the second date
+    pair of each city folds away: the server confirms ``per_city`` date pairs
+    per city and shows as many, and since one card holds a whole date pair
+    (design note P4, LOG-DECISION-89) only this gives a fold at the start."""
+
+    def rewrite(route) -> None:
+        response = route.fetch()
+        body = response.json()
+        if body.get("result") and "per_city" in body["result"]:
+            body["result"]["per_city"] = 1
+        route.fulfill(response=response, json=body)
+
+    page.route(re.compile(r".*/api/searches/[^/]+$"), rewrite)
+
+
+def date_pairs_and_cities(page: Page) -> tuple[int, int]:
+    """The number of date pairs and of cities of the run's confirmed pairs."""
+    pairs = run_data(page)["pairs"]
+    date_pairs = {
+        (pair["city_key"], pair["depart_date"], pair["return_date"]) for pair in pairs
+    }
+    return len(date_pairs), len({pair["city_key"] for pair in pairs})
 
 
 def city_group(page: Page, panel: str, city: str):
@@ -152,13 +168,20 @@ def test_sorting_orders_cards_inside_groups_and_groups_by_first_card(
     assert firsts == sorted(firsts, reverse=True)
 
 
-@ONE_PER_CITY
+@TWO_PER_CITY
 def test_pairs_are_grouped_by_city_with_the_rest_folded_away(page: Page, app_url: str):
+    # One card per date pair (design note P4): two date pairs per city and
+    # one card shown per city leave one card in each city's fold.
+    show_one_card_per_city(page)
     search(page, app_url)
 
     groups = page.locator("#pairs .city-group")
     expect(groups.first).to_be_visible(timeout=2000)
-    expect(page.locator("#context")).to_have_text("7 flight pairs in 4 cities")
+    date_pairs, cities = date_pairs_and_cities(page)
+    assert (date_pairs, cities) == (8, 4)
+    expect(page.locator("#context")).to_have_text(
+        f"{date_pairs} flight pairs in {cities} cities"
+    )
     names = groups.locator(".city-head strong").all_inner_texts()
     assert sorted(name.split(" · ")[0] for name in names) == [
         "Barcelona",
@@ -175,14 +198,11 @@ def test_pairs_are_grouped_by_city_with_the_rest_folded_away(page: Page, app_url
     more = rome.locator("details.more")
     expect(more).to_have_count(1, timeout=2000)
     expect(more.locator(":scope > summary")).to_have_text(re.compile(MORE_SUMMARY))
-    expect(more.locator(":scope > summary")).to_contain_text("3 more")
+    expect(more.locator(":scope > summary")).to_contain_text("1 more")
     expect(more.locator(".trip").first).to_be_hidden()
     more.locator(":scope > summary").click()
-    expect(more.locator(".trip")).to_have_count(3)
+    expect(more.locator(".trip")).to_have_count(1)
     expect(more.locator(".trip").first).to_be_visible()
-    expect(city_group(page, "#pairs", "Lisbon").locator("details.more")).to_have_count(
-        0
-    )
 
 
 @ONE_PER_CITY
@@ -216,6 +236,7 @@ def test_outbound_groups_fold_extra_options_and_still_show_returns(
 
 
 def open_filters(page: Page, app_url: str) -> None:
+    watch_states(page)
     page.goto(app_url)
     expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
     page.locator("summary", has_text="More search filters").click()
@@ -438,20 +459,6 @@ def normalised(texts: list[str]) -> list[str]:
 def last_state(responses: list) -> dict:
     """The newest finished search state the page polled."""
     return [r.json() for r in responses if r.ok][-1]
-
-
-def watch_states(page: Page) -> list:
-    responses: list = []
-    page.on(
-        "response",
-        lambda r: (
-            responses.append(r)
-            if r.request.method == "GET"
-            and re.search(r"/api/searches/[0-9a-f]+$", r.url)
-            else None
-        ),
-    )
-    return responses
 
 
 @pytest.mark.parametrize(

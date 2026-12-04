@@ -11,48 +11,18 @@ Each card has three Google Flights buttons (LOG-REQUIREMENT-11), links that
 open in a new tab, named ``Google Flights: Outbound``, ``Google Flights:
 Return`` and ``Google Flights: Round trip``. ``Outbound`` and ``Return``
 open each one-way ticket, ``Round trip`` the round trip. The URLs come from
-the backend as today (LOG-DECISION-14): for a pair ``outbound_url``,
-``return_url`` and ``booking_url``; for the combination the ``booking_url`` of
-both options and the run's ``/booking`` endpoint for the chosen combination.
+the backend (LOG-DECISION-14): for a pair card and for the combination the
+``booking_url`` of both options and the run's ``/booking`` endpoint for the
+shown combination (design note P4).
 """
 
 from __future__ import annotations
 
 import re
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
+from outbound_first_page import BUTTONS, run_data, search, stop_label
 from playwright.sync_api import Page, expect
-
-BUTTONS = {
-    "outbound": "Google Flights: Outbound",
-    "return": "Google Flights: Return",
-    "round": "Google Flights: Round trip",
-}
-
-
-def search(page: Page, app_url: str) -> None:
-    page.goto(app_url)
-    submit = page.get_by_role("button", name="Search flights")
-    expect(submit).to_be_enabled()
-    submit.click()
-    expect(page.locator("#results")).to_be_visible(timeout=15_000)
-
-
-def run_data(page: Page) -> dict:
-    return page.evaluate(
-        """async () => {
-            const { storeKey } = await import('/assets/store.js');
-            const app = document.querySelector('#app').__vue_app__;
-            const store = app._context.provides[storeKey];
-            const run = store.runs.roundtrip;
-            return {
-                url: run.url,
-                pairs: run.data.pairs,
-                options: run.data.outbound_choices.options,
-                selected: store.view.selectedOutbound,
-            };
-        }"""
-    )
 
 
 def button(card, which: str):
@@ -76,7 +46,9 @@ def combination_card(page: Page, app_url: str):
 
 
 def assert_compact(card) -> None:
-    expect(card.locator("summary")).to_have_count(0)
+    # The list of a date pair's other combinations (design note P4) is a fold
+    # below the card; the card itself is none.
+    expect(card.locator("summary:not(details.combinations > summary)")).to_have_count(0)
     for label in ("Outbound", "Return"):
         expect(direction_heading(card, label)).to_be_visible()
     segments = card.locator(".segments li")
@@ -103,9 +75,13 @@ def test_the_combination_shows_the_segments_of_both_directions_without_a_click(
     assert_compact(card)
 
 
-def test_a_pair_card_has_three_google_flights_buttons_with_the_pair_links(
+def test_a_pair_card_has_three_google_flights_buttons_for_its_combination(
     page: Page, app_url: str
 ):
+    """Design note P4: a pair card shows one combination of its date pair;
+    ``Outbound`` and ``Return`` open the one-way tickets of its two flights,
+    ``Round trip`` asks the run's ``/booking`` for both, by their ids
+    (LOG-DECISION-81, LOG-DECISION-88)."""
     search(page, app_url)
     cards = page.locator("#pairs .trip")
     expect(cards.first).to_be_visible(timeout=2000)
@@ -113,23 +89,27 @@ def test_a_pair_card_has_three_google_flights_buttons_with_the_pair_links(
     for which in BUTTONS:
         expect(button(cards.first, which)).to_be_visible()
         expect(button(cards.first, which)).to_have_attribute("target", "_blank")
+    data = run_data(page)
     shown = []
     for card in cards.all():
         if not card.is_visible():  # cards of a collapsed city group
             continue
         links = hrefs(card)
-        assert len(set(links.values())) == 3
-        shown.append((links["outbound"], links["return"], links["round"]))
-    expected = [
-        (pair["outbound_url"], pair["return_url"], pair["booking_url"])
-        for pair in run_data(page)["pairs"]
-    ]
-    # Each card must carry the three links of exactly one pair, so a Return
-    # button with the URL of another pair is no triple of the payload.
+        round_trip = urlparse(links["round"])
+        assert round_trip.path == f"{data['url']}/booking"
+        query = parse_qs(round_trip.query)
+        (outbound,) = query["outbound"]
+        (return_id,) = query["return"]
+        assert links["outbound"] == data["options"][outbound]["booking_url"]
+        assert links["return"] == data["options"][return_id]["booking_url"]
+        assert any(entry["id"] == return_id for entry in data["returns"][outbound])
+        shown.append((outbound, return_id))
     assert shown
-    for triple in shown:
-        assert expected.count(triple) == 1, triple
     assert len(set(shown)) == len(shown)
+    response = page.request.get(
+        urljoin(page.url, hrefs(cards.first)["round"]), max_redirects=0
+    )
+    assert response.status == 302
 
 
 def test_with_enough_width_the_directions_stand_side_by_side(page: Page, app_url: str):
@@ -167,38 +147,24 @@ def test_on_a_narrow_screen_the_directions_stack_and_all_buttons_fit(
 
 def test_a_pair_card_counts_the_stops_the_sort_bar_sorts_by(page: Page, app_url: str):
     """LOG-DECISION-107: the card names the size the sort bar calls
-    ``Stops``, ``keys.stops`` of the pair, as ``1 stop`` or ``n stops``."""
+    ``Stops``, the stops of the combination it shows (design note P4), as
+    ``1 stop`` or ``n stops``."""
     search(page, app_url)
     cards = page.locator("#pairs .trip")
     expect(cards.first).to_be_visible(timeout=2000)
-    pairs = run_data(page)["pairs"]
-
-    def label(stops: int) -> str:
-        return f"{stops} {'stop' if stops == 1 else 'stops'}"
-
-    facts = sorted(cards.locator("small", has_text="nights").all_text_contents())
-    assert facts == sorted(
-        f"{pair['nights']} nights · {label(pair['keys']['stops'])}" for pair in pairs
-    )
-
-
-def test_the_combination_counts_the_stops_of_both_flights(page: Page, app_url: str):
-    """LOG-DECISION-110, moved to the head of the combination by
-    LOG-DECISION-80: the combination in ``Outbound first`` names the stops of
-    outbound and return flight as ``1 stop`` or ``n stops``, like a pair card."""
-    card = combination_card(page, app_url)
-    choices = page.locator("#returns .option")
     data = run_data(page)
-    outbound = data["options"][data["selected"]]
+    options = data["options"]
 
-    def label(stops: int) -> str:
-        return f"{stops} {'stop' if stops == 1 else 'stops'}"
-
-    assert choices.count()
-    for choice in choices.all():
-        choice.click()
-        expect(choice).to_have_attribute("aria-pressed", "true")
-        (return_id,) = parse_qs(urlparse(hrefs(card)["round"]).query)["return"]
-        stops = outbound["stops"] + data["options"][return_id]["stops"]
-        count = card.locator("small").filter(has_text=re.compile(r"stop|segment"))
-        expect(count).to_have_text(label(stops))
+    assert cards.count() > 1
+    for card in cards.all():
+        href = hrefs(card)["round"]
+        query = parse_qs(urlparse(href).query)
+        assert {"outbound", "return"} <= set(query), f"no combination named: {href}"
+        (outbound,) = query["outbound"]
+        (return_id,) = query["return"]
+        (entry,) = [e for e in data["returns"][outbound] if e["id"] == return_id]
+        stops = options[outbound]["stops"] + options[return_id]["stops"]
+        assert entry["keys"]["stops"] == stops
+        facts = card.locator(".trip-heading small").filter(has_text="nights")
+        # The count stays `n stops`, also for 0 (no `direct`).
+        expect(facts).to_have_text(re.compile(rf"\bnights · {stop_label(stops)}$"))
