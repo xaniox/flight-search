@@ -316,6 +316,8 @@ function defaultView() {
     sort: { key: 'price', ascending: true },
     tab: 'pairs',
     selectedOutbound: null,
+    // The id of the return flight chosen for the chosen outbound flight.
+    selectedReturn: null,
     // Open `n more` folds per panel, by city key.
     folds: { pairs: {}, outbound: {} },
     revealed: {},

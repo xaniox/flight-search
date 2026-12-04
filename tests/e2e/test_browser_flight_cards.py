@@ -1,7 +1,7 @@
 """Compact flight cards of a round trip search (slice 3).
 
-A card (``.trip``) in ``Complete pairs`` and in ``Matching return flights`` of
-``Outbound first`` is no fold: it has no ``summary`` to click. Without a click
+A card (``.trip``) in ``Complete pairs`` and the combination ``#combination``
+of ``Outbound first`` (design note P3) is no fold: it has no ``summary`` to click. Without a click
 it shows the segments of both directions, each under a heading that starts with
 ``Outbound`` or ``Return`` (LOG-REQUIREMENT-08, LOG-REQUIREMENT-09). With
 enough width the two directions stand side by side, else one below the other
@@ -12,7 +12,7 @@ open in a new tab, named ``Google Flights: Outbound``, ``Google Flights:
 Return`` and ``Google Flights: Round trip``. ``Outbound`` and ``Return``
 open each one-way ticket, ``Round trip`` the round trip. The URLs come from
 the backend as today (LOG-DECISION-14): for a pair ``outbound_url``,
-``return_url`` and ``booking_url``; for a return card the ``booking_url`` of
+``return_url`` and ``booking_url``; for the combination the ``booking_url`` of
 both options and the run's ``/booking`` endpoint for the chosen combination.
 """
 
@@ -67,10 +67,10 @@ def direction_heading(card, label: str):
     return card.get_by_role("heading", name=re.compile(f"^{label}"))
 
 
-def first_return_card(page: Page, app_url: str):
+def combination_card(page: Page, app_url: str):
     search(page, app_url)
     page.get_by_role("tab", name="Outbound first").click()
-    card = page.locator("#returns > .trip").first
+    card = page.locator("#combination")
     expect(card).to_be_visible(timeout=2000)
     return card
 
@@ -95,10 +95,10 @@ def test_a_pair_card_shows_the_segments_of_both_directions_without_a_click(
     assert_compact(card)
 
 
-def test_a_return_card_shows_the_segments_of_both_directions_without_a_click(
+def test_the_combination_shows_the_segments_of_both_directions_without_a_click(
     page: Page, app_url: str
 ):
-    card = first_return_card(page, app_url)
+    card = combination_card(page, app_url)
 
     assert_compact(card)
 
@@ -130,26 +130,6 @@ def test_a_pair_card_has_three_google_flights_buttons_with_the_pair_links(
     for triple in shown:
         assert expected.count(triple) == 1, triple
     assert len(set(shown)) == len(shown)
-
-
-def test_a_return_card_has_three_google_flights_buttons_for_its_combination(
-    page: Page, app_url: str
-):
-    card = first_return_card(page, app_url)
-
-    for which in BUTTONS:
-        expect(button(card, which)).to_be_visible()
-        expect(button(card, which)).to_have_attribute("target", "_blank")
-    links = hrefs(card)
-    data = run_data(page)
-    selected = data["selected"]
-    assert links["outbound"] == data["options"][selected]["booking_url"]
-    round_trip = urlparse(links["round"])
-    assert round_trip.path == f"{data['url']}/booking"
-    query = parse_qs(round_trip.query)
-    assert query["outbound"] == [selected]
-    (return_id,) = query["return"]
-    assert links["return"] == data["options"][return_id]["booking_url"]
 
 
 def test_with_enough_width_the_directions_stand_side_by_side(page: Page, app_url: str):
@@ -202,19 +182,22 @@ def test_a_pair_card_counts_the_stops_the_sort_bar_sorts_by(page: Page, app_url:
     )
 
 
-def test_a_return_card_counts_the_stops_of_both_flights(page: Page, app_url: str):
-    """LOG-DECISION-110: a return card in ``Outbound first`` names the stops of
+def test_the_combination_counts_the_stops_of_both_flights(page: Page, app_url: str):
+    """LOG-DECISION-110, moved to the head of the combination by
+    LOG-DECISION-80: the combination in ``Outbound first`` names the stops of
     outbound and return flight as ``1 stop`` or ``n stops``, like a pair card."""
-    first_return_card(page, app_url)
-    cards = page.locator("#returns > .trip")
+    card = combination_card(page, app_url)
+    choices = page.locator("#returns .option")
     data = run_data(page)
     outbound = data["options"][data["selected"]]
 
     def label(stops: int) -> str:
         return f"{stops} {'stop' if stops == 1 else 'stops'}"
 
-    assert cards.count()
-    for card in cards.all():
+    assert choices.count()
+    for choice in choices.all():
+        choice.click()
+        expect(choice).to_have_attribute("aria-pressed", "true")
         (return_id,) = parse_qs(urlparse(hrefs(card)["round"]).query)["return"]
         stops = outbound["stops"] + data["options"][return_id]["stops"]
         count = card.locator("small").filter(has_text=re.compile(r"stop|segment"))

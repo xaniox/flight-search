@@ -118,15 +118,9 @@ export function dateRange(first, last) {
   return `${from.date}–${dateLabel(last)}`;
 }
 
-export const route = (option) =>
-  `${option.legs[0].origin} → ${option.legs.at(-1).destination}`;
-
 // The flight numbers of the legs: `A3501, A3117`.
 export const flightNumbers = (option) =>
   option.legs.map((leg) => `${leg.airline}${leg.flight_number}`).join(', ');
-
-export const clocks = (option) =>
-  `${localTime(option.departure)} – ${arrivalTime(option.departure, option.arrival)}`;
 
 export function countLabel(size, single, plural) {
   return `${size} ${size === 1 ? single : plural}`;

@@ -1,10 +1,12 @@
 import {
   arrivalTime,
+  dayLabel,
   duration,
   localTime,
   money,
   stayLabel,
 } from '../format.js';
+import { connectionMarks } from '../view-model.js';
 
 export const TripMetrics = {
   name: 'TripMetrics',
@@ -24,6 +26,7 @@ export const TripMetrics = {
 };
 
 function segmentLines(option) {
+  const stops = routeStops(option);
   return option.legs.flatMap((leg, index) => {
     const lines = [
       {
@@ -34,15 +37,10 @@ function segmentLines(option) {
         after: ` · ${leg.airline_name} ${leg.airline}${leg.flight_number}`,
       },
     ];
-    const layover = option.layovers[index];
-    const next = option.legs[index + 1];
-    if (layover && next) {
-      const airport =
-        layover.airport === next.origin
-          ? layover.airport
-          : `${layover.airport} ⇢ ${next.origin}`;
+    const stop = stops[index];
+    if (stop) {
       lines.push({
-        text: `Connection ${airport} · ${duration(layover.minutes)}`,
+        text: `Connection ${stop.place} · ${duration(option.layovers[index].minutes)}`,
         attrs: { class: 'connection' },
       });
     }
@@ -52,10 +50,16 @@ function segmentLines(option) {
 
 export const TripSegments = {
   name: 'TripSegments',
-  props: { label: String, option: Object },
+  // `day`, if given, names the day of the flight in the heading.
+  props: { label: String, option: Object, day: String },
   setup(props) {
     return {
-      heading: () => `${props.label} · ${duration(props.option.duration)}`,
+      heading: () =>
+        [
+          props.label,
+          ...(props.day ? [dayLabel(props.day)] : []),
+          duration(props.option.duration),
+        ].join(' · '),
       segmentLines,
     };
   },
@@ -73,6 +77,51 @@ export const TripSegments = {
   `,
 };
 
+// The connections of a flight, each as the airport with a mark of its
+// length; a warning or a change of airport makes the mark amber.
+function routeStops(option) {
+  return connectionMarks(option).map((mark) => {
+    const change = mark.next !== mark.airport;
+    return {
+      place: change ? `${mark.airport} ⇢ ${mark.next}` : mark.airport,
+      mark: [
+        duration(mark.minutes),
+        ...(mark.warning ? [mark.warning] : []),
+      ].join(' · '),
+      warn: Boolean(mark.warning) || change,
+    };
+  });
+}
+
+// The route of a flight with a mark per connection and its duration:
+// `MUC → ATH (8h 55m · night) → KGS · 12h 20m`.
+export const RouteLine = {
+  name: 'RouteLine',
+  props: { option: Object },
+  setup(props) {
+    return {
+      origin: () => props.option.legs[0].origin,
+      destination: () => props.option.legs.at(-1).destination,
+      stops: () => routeStops(props.option),
+      length: () => duration(props.option.duration),
+    };
+  },
+  template: /* HTML */ `
+    <span class="route"
+      >{{ origin() }}
+      <template v-for="(stop, index) in stops()" :key="index"
+        >→ {{ stop.place }}
+        <span class="stop" :class="{ warn: stop.warn }">{{ stop.mark }}</span>
+      </template>
+      → {{ destination() }}
+      <span v-if="!stops().length" class="tag">direct</span>
+      · {{ length() }}</span
+    >
+  `,
+};
+
+// A price in large type and below it `cheapest` or the surcharge over the
+// cheapest, like `+€4`.
 export const PriceBox = {
   name: 'PriceBox',
   props: {
@@ -83,14 +132,16 @@ export const PriceBox = {
   },
   setup(props) {
     return {
-      delta: () => `+${money(Math.max(0, props.surcharge), props.currency)}`,
-      sum: () => `${props.prefix}${money(props.total, props.currency)} total`,
+      cheapest: () => Math.round(props.surcharge * 100) <= 0,
+      delta: () => `+${money(props.surcharge, props.currency)}`,
+      sum: () => `${props.prefix}${money(props.total, props.currency)}`,
     };
   },
   template: /* HTML */ `
     <span class="pricebox">
-      <span class="delta">{{ delta() }}</span>
-      <small>{{ sum() }}</small>
+      <span class="total">{{ sum() }}</span>
+      <span v-if="cheapest()" class="best">cheapest</span>
+      <span v-else class="delta">{{ delta() }}</span>
     </span>
   `,
 };
@@ -98,13 +149,14 @@ export const PriceBox = {
 export const BookingLinks = {
   name: 'BookingLinks',
   // Pairs of [url, label] for Google Flights; a link without url is left out.
+  // The round trip is the primary link.
   props: { links: Array },
   template: /* HTML */ `
     <div class="booking-links">
       <template v-for="[url, label] in links" :key="label">
         <a
           v-if="url"
-          class="outline"
+          :class="label === 'Round trip' ? 'primary' : 'outline'"
           :href="url"
           :aria-label="'Google Flights: ' + label"
           target="_blank"

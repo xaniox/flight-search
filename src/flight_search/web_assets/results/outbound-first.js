@@ -2,54 +2,14 @@ import { computed, watch } from '../vendor/vue.esm-browser.prod.js';
 import { currentRun, useStore } from '../store.js';
 import { cheapestByCity, keptSelection, returnEntries } from '../view-model.js';
 import CityGroup from './city-group.js';
-import { clocks, countLabel, dateLabel, money, route } from '../format.js';
-import FlightCard from './flight-card.js';
-import { PriceBox } from './trip-parts.js';
-
-const ReturnCard = {
-  name: 'ReturnCard',
-  components: { FlightCard, PriceBox },
-  props: {
-    outbound: Object,
-    entry: Object,
-    surcharge: Number,
-    currency: String,
-    bookingUrl: String,
-  },
-  setup(props) {
-    const links = computed(() => [
-      [props.outbound.booking_url, 'Outbound'],
-      [props.entry.option.booking_url, 'Return'],
-      [props.bookingUrl, 'Round trip'],
-    ]);
-    return { countLabel, dateLabel, links };
-  },
-  template: /* HTML */ `
-    <flight-card
-      :outbound="outbound"
-      :inbound="entry.option"
-      :stay="entry.stay_minutes"
-      :travel="entry.keys.travel"
-      :links="links"
-    >
-      <template #heading>
-        <strong>{{ dateLabel(entry.date) }}</strong>
-        <small>{{ countLabel(entry.keys.stops, 'stop', 'stops') }}</small>
-        <price-box
-          :surcharge="surcharge"
-          :total="entry.price"
-          :currency="currency"
-        />
-      </template>
-    </flight-card>
-  `,
-};
+import FlightOption from './flight-option.js';
+import ReturnChoice from './return-choice.js';
 
 // The tab `Outbound first`: outbound flights by city, and the return flights
-// of the chosen one.
+// of the chosen one with the chosen combination.
 export default {
   name: 'OutboundFirst',
-  components: { CityGroup, PriceBox, ReturnCard },
+  components: { CityGroup, FlightOption, ReturnChoice },
   props: { rows: Array, groups: Array, pendingGroups: Array, currency: String },
   setup(props) {
     const store = useStore();
@@ -72,45 +32,56 @@ export default {
     const returns = computed(() =>
       selected.value ? returnEntries(selected.value, store.view.sort) : null,
     );
-    const context = computed(() => {
-      if (!selected.value) return '';
-      const { outbound } = selected.value;
-      const count = countLabel(
-        returns.value.entries.length,
-        'return flight',
-        'return flights',
-      );
-      return `${route(outbound)} · ${money(outbound.price, outbound.currency)} outbound · ${count} · Prices are the sum of two one-way tickets`;
-    });
-    const bookingUrl = (entry) => {
+    // The chosen return flight stays while the outbound flight offers it,
+    // else the first of the sort is chosen.
+    watch(
+      () => returns.value?.entries,
+      (entries) => {
+        if (!entries) return;
+        store.view.selectedReturn = keptSelection(
+          entries,
+          [],
+          store.view.selectedReturn,
+          store.view.sort,
+        );
+      },
+      { immediate: true },
+    );
+    const chosen = computed(() =>
+      returns.value?.entries.find(
+        (entry) => entry.id === store.view.selectedReturn,
+      ),
+    );
+    const bookingUrl = computed(() => {
+      if (!chosen.value) return '';
       const query = new URLSearchParams({
         outbound: selected.value.id,
-        return: entry.id,
+        return: chosen.value.id,
       });
       return `${currentRun(store).url}/booking?${query}`;
-    };
-    const outboundPrice = ({ outbound }) =>
-      `${money(outbound.price, outbound.currency)} outbound`;
-    const select = (row) => {
-      store.view.selectedOutbound = row.id;
-    };
+    });
     return {
       store,
       cheapest,
       selected,
       returns,
-      context,
+      chosen,
       bookingUrl,
-      select,
-      clocks,
-      dateLabel,
-      outboundPrice,
-      route,
+      select(row) {
+        store.view.selectedOutbound = row.id;
+      },
+      choose(entry) {
+        store.view.selectedReturn = entry.id;
+      },
     };
   },
   template: /* HTML */ `
     <section class="list-panel" aria-labelledby="outbound-heading">
       <h3 id="outbound-heading">Outbound flights</h3>
+      <p class="col-note">
+        Price: cheapest round trip with this outbound · below: extra over the
+        cheapest of the city
+      </p>
       <div id="outbounds" class="options">
         <p v-if="!rows.length && !pendingGroups.length" class="muted">
           No matching outbound flights found.
@@ -126,27 +97,17 @@ export default {
           panel="outbound"
         >
           <template #row="{ row }">
-            <button
-              class="option"
-              type="button"
-              :aria-pressed="String(row.id === store.view.selectedOutbound)"
-              @click="select(row)"
-            >
-              <span class="top">
-                <strong
-                  >{{ dateLabel(row.date) }} ·
-                  <span class="clock">{{ clocks(row.outbound) }}</span></strong
-                >
-                <price-box
-                  :surcharge="row.price - cheapest.get(row.cityKey)"
-                  :total="row.price"
-                  :currency="currency"
-                  prefix="from "
-                />
-              </span>
-              <span class="route">{{ route(row.outbound) }}</span>
-              <small>{{ outboundPrice(row) }}</small>
-            </button>
+            <flight-option
+              :option="row.outbound"
+              :day="row.date"
+              :total="row.price"
+              :surcharge="row.price - cheapest.get(row.cityKey)"
+              :currency="currency"
+              prefix="from "
+              ticket="outbound"
+              :pressed="row.id === store.view.selectedOutbound"
+              @select="select(row)"
+            />
           </template>
         </city-group>
         <city-group
@@ -160,28 +121,17 @@ export default {
         />
       </div>
     </section>
-    <section class="list-panel" aria-labelledby="return-heading">
-      <h3 id="return-heading">Matching return flights</h3>
-      <p
-        class="muted selected-context"
-        id="selected-context"
-        aria-live="polite"
-      >
-        {{ context }}
-      </p>
-      <div id="returns" class="options">
-        <template v-if="returns">
-          <return-card
-            v-for="entry in returns.entries"
-            :key="selected.id + entry.id"
-            :outbound="selected.outbound"
-            :entry="entry"
-            :surcharge="entry.option.price - returns.cheapest"
-            :currency="currency"
-            :booking-url="bookingUrl(entry)"
-          />
-        </template>
-      </div>
+    <section class="list-panel returns-col" aria-labelledby="return-heading">
+      <h3 id="return-heading">Return flights</h3>
+      <return-choice
+        v-if="returns"
+        :row="selected"
+        :returns="returns"
+        :chosen="chosen"
+        :currency="currency"
+        :booking-url="bookingUrl"
+        @choose="choose"
+      />
     </section>
   `,
 };

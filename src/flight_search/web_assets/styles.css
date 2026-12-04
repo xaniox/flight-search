@@ -108,9 +108,7 @@ header .shell {
 }
 
 .brand,
-.mono,
-.price,
-.route {
+.price {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
@@ -915,14 +913,22 @@ input[aria-invalid='true'] {
   margin-bottom: 10px;
 }
 
+/* A selectable flight of `Outbound first`: the check box beside day and
+   price, route and ticket. */
 .option {
-  display: block;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 3px 10px;
   text-align: left;
   width: 100%;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 10px;
+}
+
+.option > :not(.check-box) {
+  grid-column: 2;
 }
 
 .option:hover {
@@ -932,25 +938,65 @@ input[aria-invalid='true'] {
 .option[aria-pressed='true'] {
   background: var(--selected);
   border-color: var(--blue);
+  box-shadow: inset 3px 0 0 var(--blue);
 }
 
 .option .route {
-  color: var(--blue);
+  font-size: 0.9rem;
 }
 
 .option small {
   display: block;
-}
-
-.option .price {
-  font-size: 1rem;
+  color: var(--muted);
+  font-size: 0.8rem;
 }
 
 .option .top {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px;
+  gap: 0 8px;
   align-items: flex-start;
+}
+
+/* The time span never wraps (V-23); the price wraps below it instead. */
+.option .when {
+  white-space: nowrap;
+}
+
+.days {
+  margin-left: 2px;
+  font-size: 0.7em;
+  color: var(--amber);
+}
+
+.stop,
+.tag {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.tag {
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.stop {
+  border: 1px dashed var(--line);
+}
+
+.stop.warn {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.col-note {
+  margin: -4px 0 10px;
+  font-size: 0.78rem;
+  color: var(--muted);
 }
 
 .list-panel .trip {
@@ -958,7 +1004,49 @@ input[aria-invalid='true'] {
 }
 
 .selected-context {
-  margin-bottom: 12px;
+  margin: -6px 0 6px;
+  font-size: 0.85rem;
+}
+
+.combination {
+  flex: none;
+  margin-top: 10px;
+  border: 2px solid var(--selected-border);
+}
+
+.list-panel .combination {
+  background: var(--surface);
+}
+
+.returns-col #returns {
+  gap: 8px;
+  align-content: start;
+}
+
+/* Beside the outbound flights the return column sticks in view; its list
+   scrolls inside, so the combination below it stays visible (V-21). The
+   width matches the one-column rule of .split. */
+@media (width > 820px) {
+  .returns-col {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100dvh - 24px);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .returns-col #returns {
+    flex: 0 1 auto;
+    min-height: 5.5rem;
+    overflow: auto;
+  }
+}
+
+/* A low window shows the combination without its segment lines (D3). */
+@media (height < 700px) {
+  .returns-col .combination .trip-segments {
+    display: none;
+  }
 }
 
 .results-controls {
@@ -1080,6 +1168,11 @@ label.check input,
   border: 1px solid var(--line);
 }
 
+.option > .check-box {
+  grid-row: 1;
+  margin-top: 2px;
+}
+
 label.check input::before,
 .check-box::before {
   content: '';
@@ -1091,18 +1184,21 @@ label.check input::before,
 }
 
 label.check input:hover,
-.option-row:hover .check-box {
+.option-row:hover .check-box,
+.option:hover .check-box {
   border-color: var(--selected-border);
 }
 
 label.check input:checked,
-.option-row[aria-selected='true'] .check-box {
+.option-row[aria-selected='true'] .check-box,
+.option[aria-pressed='true'] .check-box {
   background: var(--blue);
   border-color: var(--blue);
 }
 
 label.check input:checked::before,
-.option-row[aria-selected='true'] .check-box::before {
+.option-row[aria-selected='true'] .check-box::before,
+.option[aria-pressed='true'] .check-box::before {
   transform: scale(1);
 }
 
@@ -1319,22 +1415,32 @@ label.check input:checked::before,
 }
 
 .pricebox {
+  display: grid;
+  justify-items: end;
   margin-left: auto;
-  text-align: right;
   line-height: 1.2;
+  white-space: nowrap;
 }
 
-.pricebox small {
-  display: block;
-  font-size: 0.76rem;
-  color: var(--muted);
+.pricebox .total {
+  font-size: 1.05rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
 }
 
 .delta {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-weight: 750;
-  font-size: 1.08rem;
-  color: var(--text);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.best {
+  margin-top: 2px;
+  padding: 0 6px;
+  border: 1px solid var(--green);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--green);
 }
 
 .price-matrix {
