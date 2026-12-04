@@ -5,8 +5,9 @@ the rest of the app in both themes."""
 import re
 
 import pytest
+from picker_controls import combobox, pick_single
 from playwright.sync_api import Page, expect
-from test_browser_oneway_matrix import assert_select_looks_like_a_field, token
+from test_browser_oneway_matrix import assert_picker_looks_like_a_field, token
 from test_browser_search import search
 from test_roundtrip_matrix import matrix_detail_results
 
@@ -35,8 +36,8 @@ def test_roundtrip_matrix_displays_return_alternatives_and_preserves_origin(
     expect(matrix).to_be_visible(timeout=2_500)
     overview = page.get_by_text("Destinations × outbound", exact=True)
     dates = page.get_by_text("Outbound × return", exact=True)
-    origin = page.get_by_label("Departure airport")
-    origin.select_option("FRA", timeout=2_500)
+    origin = combobox(page, "Departure airport")
+    pick_single(page, "Departure airport", "FRA")
     lisbon = matrix.get_by_role("row").filter(has_text="Lisbon")
     expect(lisbon).to_be_visible(timeout=2_500)
     first_checked = lisbon.get_by_role("cell").filter(has_text=re.compile(r"\b180\b"))
@@ -52,10 +53,10 @@ def test_roundtrip_matrix_displays_return_alternatives_and_preserves_origin(
         )
     )
 
-    origin.select_option("STR", timeout=2_500)
+    pick_single(page, "Departure airport", "STR")
     dates.click(timeout=2_500)
     expect(origin).to_have_value("STR", timeout=2_500)
-    page.get_by_label("Destination city").select_option(label="Lisbon", timeout=2_500)
+    pick_single(page, "Destination city", "Lisbon")
     expect(matrix.get_by_role("columnheader").first).to_have_text("Outbound / return")
     expect(
         matrix.get_by_role("cell").filter(has_text=re.compile(r"≈\s*€82\b")).first
@@ -166,7 +167,7 @@ def assert_roundtrip_controls_look_like_the_app(page: Page) -> None:
     expect(dates).to_have_css("border-top-color", token(page, "--line"))
     expect(overview).to_have_css("background-color", "rgba(0, 0, 0, 0)")
 
-    assert_select_looks_like_a_field(page, page.get_by_label("Destination city"))
+    assert_picker_looks_like_a_field(page, "Destination city")
 
 
 @pytest.mark.parametrize(
