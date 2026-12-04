@@ -1,5 +1,5 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
-import { countLabel, dayLabel, localTime, money } from '../format.js';
+import { countLabel, money } from '../format.js';
 import FlightCard from './flight-card.js';
 import FlightOption from './flight-option.js';
 
@@ -17,28 +17,20 @@ export default {
     chosen: Object,
     currency: String,
     bookingUrl: String,
+    // The line naming the return flights and the chosen outbound flight.
+    context: String,
   },
   emits: ['choose'],
   setup(props) {
-    const context = computed(() => {
-      const count = countLabel(
-        props.returns.entries.length,
-        'return flight',
-        'return flights',
-      );
-      return `${count} for ${dayLabel(props.row.date)} ${localTime(props.row.outbound.departure)}`;
-    });
     const links = computed(() => [
       [props.row.outbound.booking_url, 'Outbound'],
       [props.chosen.option.booking_url, 'Return'],
       [props.bookingUrl, 'Round trip'],
     ]);
-    return { context, links, countLabel, money };
+    return { links, countLabel, money };
   },
   template: /* HTML */ `
-    <p class="muted selected-context" id="selected-context" aria-live="polite">
-      {{ context }}
-    </p>
+    <p class="muted selected-context" id="selected-context">{{ context }}</p>
     <p class="col-note">
       Price: outbound and return together, as two one-way tickets · below: extra
       over the cheapest return

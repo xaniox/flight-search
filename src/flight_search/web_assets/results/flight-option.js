@@ -40,7 +40,7 @@ export default {
       class="option"
       type="button"
       :aria-pressed="String(pressed)"
-      @click="$emit('select')"
+      @click="$emit('select', $event)"
     >
       <span class="check-box" aria-hidden="true"></span>
       <span class="top">

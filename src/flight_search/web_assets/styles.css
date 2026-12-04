@@ -1025,7 +1025,8 @@ input[aria-invalid='true'] {
 
 /* Beside the outbound flights the return column sticks in view; its list
    scrolls inside, so the combination below it stays visible (V-21). The
-   width matches the one-column rule of .split. */
+   width matches the one-column rule of .split and NARROW in
+   outbound-first.js. */
 @media (width > 820px) {
   .returns-col {
     position: sticky;
@@ -1042,11 +1043,34 @@ input[aria-invalid='true'] {
   }
 }
 
-/* A low window shows the combination without its segment lines (D3). */
+/* A low window shows the combination without its segment lines (D3); so
+   does a narrow one, where the chosen cards right above show them (D2). */
 @media (height < 700px) {
   .returns-col .combination .trip-segments {
     display: none;
   }
+}
+
+.nest .combination .trip-segments {
+  display: none;
+}
+
+/* On a narrow window the return flights hang below the chosen outbound. */
+.nest {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-left: 12px;
+  padding-left: 10px;
+  border-left: 3px solid var(--selected-border);
+}
+
+.nest > p {
+  margin: 0;
+}
+
+.nest .combination {
+  margin-top: 2px;
 }
 
 .results-controls {
@@ -1080,6 +1104,7 @@ input[aria-invalid='true'] {
   font-size: 0.82rem;
 }
 
+/* Keep in step with NARROW in outbound-first.js. */
 @media (width <= 820px) {
   .split {
     grid-template-columns: minmax(0, 1fr);
