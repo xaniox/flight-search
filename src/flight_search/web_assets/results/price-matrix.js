@@ -1,9 +1,10 @@
 import { computed, ref } from '../vendor/vue.esm-browser.prod.js';
 import { openDeepSearch, useStore } from '../store.js';
+import { cityName } from '../view-model.js';
 import {
   MATRIX_PAGE_SIZE as pageSize,
   MATRIX_PREVIEW_SIZE as previewSize,
-  cityName,
+  cellLabel,
   matrixAxis,
   matrixCity,
   matrixDates,
@@ -11,8 +12,8 @@ import {
   overviewReturns,
   showsDatePairs,
   visibleMatrixRows,
-} from '../view-model.js';
-import { dayLabel, money } from '../format.js';
+} from '../matrix.js';
+import { dayLabel } from '../format.js';
 import PickerField from '../picker/picker-field.js';
 
 const labels = {
@@ -22,7 +23,6 @@ const labels = {
   excluded: 'Excluded',
   failed: 'Request failed',
 };
-const symbols = { empty: '—', excluded: '×', failed: '!' };
 const variants = [
   { id: 'overview', label: 'Destinations × outbound' },
   { id: 'pairs', label: 'Outbound × return' },
@@ -125,10 +125,7 @@ export default {
       dayLabel,
       cityName: (key) => cityName(props.data, key),
       returnLabel: (cell) => dayLabel(props.data.axis.ret[cell[2].return]),
-      cellLabel: ([status, price]) =>
-        typeof price === 'number'
-          ? `${status === 'estimate' ? '≈ ' : ''}${money(price, props.data.currency)}`
-          : symbols[status],
+      cellLabel: (cell) => cellLabel(cell, props.data.currency),
     };
   },
   template: /* HTML */ `
@@ -196,7 +193,7 @@ export default {
         role="region"
         aria-labelledby="matrix-title"
       >
-        <table aria-labelledby="matrix-title">
+        <table class="matrix-table" aria-labelledby="matrix-title">
           <thead>
             <tr>
               <th scope="col">

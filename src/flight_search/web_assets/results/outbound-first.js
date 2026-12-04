@@ -1,11 +1,5 @@
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  ref,
-  watch,
-} from '../vendor/vue.esm-browser.prod.js';
-import { currentRun, useStore } from '../store.js';
+import { computed, watch } from '../vendor/vue.esm-browser.prod.js';
+import { bookingLink, currentRun, useStore } from '../store.js';
 import {
   cheapestByCity,
   keptSelection,
@@ -16,22 +10,7 @@ import { countLabel, dayLabel, localTime, money } from '../format.js';
 import CityGroup from './city-group.js';
 import FlightOption from './flight-option.js';
 import ReturnChoice from './return-choice.js';
-
-// The one-column rule of .split in styles.css: below it the return flights
-// stand right after the chosen outbound flight.
-const NARROW = '(width <= 820px)';
-
-// Whether the window is narrow, kept up to date.
-function useNarrow() {
-  const query = window.matchMedia(NARROW);
-  const narrow = ref(query.matches);
-  const update = (event) => {
-    narrow.value = event.matches;
-  };
-  query.addEventListener('change', update);
-  onBeforeUnmount(() => query.removeEventListener('change', update));
-  return narrow;
-}
+import { keepInPlace, useNarrow } from './viewport.js';
 
 // The tab `Outbound first`: outbound flights by city, and the return flights
 // of the chosen one with the chosen combination, beside them or, on a narrow
@@ -98,14 +77,11 @@ export default {
         (entry) => entry.id === store.view.selectedReturn,
       ),
     );
-    const bookingUrl = computed(() => {
-      if (!chosen.value) return '';
-      const query = new URLSearchParams({
-        outbound: selected.value.id,
-        return: chosen.value.id,
-      });
-      return `${currentRun(store).url}/booking?${query}`;
-    });
+    const bookingUrl = computed(() =>
+      chosen.value
+        ? bookingLink(currentRun(store).url, selected.value.id, chosen.value.id)
+        : '',
+    );
     const context = computed(() => {
       if (!returns.value) return '';
       const count = countLabel(
@@ -133,15 +109,11 @@ export default {
       context,
       announcement,
       // On a narrow window the return flights leave from above the clicked
-      // card and appear below it; the page scrolls by the difference, so
-      // the card stays in place, also without the browser's scroll anchoring.
-      async select(row, event) {
-        const card = event?.currentTarget;
-        const before = card?.getBoundingClientRect().top;
-        store.view.selectedOutbound = row.id;
-        if (!card) return;
-        await nextTick();
-        window.scrollBy(0, card.getBoundingClientRect().top - before);
+      // card and appear below it; the card stays in place.
+      select(row, event) {
+        return keepInPlace(event?.currentTarget, () => {
+          store.view.selectedOutbound = row.id;
+        });
       },
       choose(entry) {
         store.view.selectedReturn = entry.id;
