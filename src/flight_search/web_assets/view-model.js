@@ -134,11 +134,14 @@ export function citiesOf(rows) {
 }
 
 // The id to keep selected: the same one while it exists, else the best row
-// of its city, else the best row of all.
+// of its city among the previous rows, else the best row of all. Rows
+// without previous rows, like return flights, fall back to the best of all.
 export function keptSelection(rows, previous, id, sort) {
   if (rows.some((row) => row.id === id)) return id;
-  const cityKey = previous.find((row) => row.id === id)?.cityKey;
-  const city = rows.filter((row) => row.cityKey === cityKey);
+  const before = previous.find((row) => row.id === id);
+  const city = before
+    ? rows.filter((row) => row.cityKey === before.cityKey)
+    : [];
   return (
     [...(city.length ? city : rows)].sort(resultOrder(sort))[0]?.id ?? null
   );

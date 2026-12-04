@@ -235,6 +235,77 @@ for (const [scenario, cityRows, selected] of [
   });
 }
 
+// Design note P3 §5.2: the chosen return flight is kept with keptSelection
+// and no previous rows (LOG-DECISION-78). Return entries carry no city.
+function returnEntry(id, price, travel, rank) {
+  return { id, price, keys: { price, travel, stops: 0 }, rank };
+}
+
+const returnRows = [
+  returnEntry('morning', 120, 160, 0),
+  returnEntry('evening', 115, 170, 1),
+  returnEntry('night', 140, 150, 2),
+];
+
+test('without previous rows an offered return stays chosen under any sort', () => {
+  // `morning` is first in none of these sorts.
+  for (const sort of [
+    { key: 'price', ascending: true },
+    { key: 'price', ascending: false },
+    { key: 'travel', ascending: true },
+    { key: 'travel', ascending: false },
+  ])
+    assert.equal(
+      keptSelection(returnRows, [], 'morning', sort),
+      'morning',
+      JSON.stringify(sort),
+    );
+});
+
+for (const [scenario, id, sort, selected] of [
+  [
+    'a return no longer offered gives way to the cheapest',
+    'gone',
+    { key: 'price', ascending: true },
+    'evening',
+  ],
+  [
+    'a return no longer offered gives way to the first of the travel sort',
+    'gone',
+    { key: 'travel', ascending: true },
+    'night',
+  ],
+  [
+    'no chosen return starts with the first of the sort',
+    null,
+    { key: 'price', ascending: false },
+    'night',
+  ],
+]) {
+  test(`without previous rows ${scenario}`, () => {
+    assert.equal(keptSelection(returnRows, [], id, sort), selected);
+  });
+}
+
+test('without previous rows the best of all cities is kept, not of one city', () => {
+  const rows = [
+    row('lisbon', 'LIS', 120, 200, 0, 0),
+    row('rome', 'FCO', 90, 200, 0, 1),
+  ];
+
+  assert.equal(
+    keptSelection(rows, [], 'gone', { key: 'price', ascending: true }),
+    'rome',
+  );
+});
+
+test('without any rows nothing is kept', () => {
+  assert.equal(
+    keptSelection([], [], 'gone', { key: 'price', ascending: true }),
+    null,
+  );
+});
+
 test('one-way rows keep city details and backend rank for tied prices', () => {
   const keys = { price: 100, travel: 120, stops: 0 };
   const day = '2027-03-05';

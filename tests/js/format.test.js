@@ -54,10 +54,6 @@ test('an arrival on a later day than the departure carries +1', () => {
     format.arrivalTime('2027-03-24T22:10:00', '2027-03-25T01:25:00'),
     '01:25 +1',
   );
-  assert.equal(
-    format.arrivalTime('2027-03-24T22:10:00', '2027-03-26T06:00:00'),
-    '06:00 +2',
-  );
 });
 
 test('the clock span of a flight marks an arrival on the next day', () => {
@@ -137,4 +133,55 @@ test('countries are named in English', () => {
   assert.equal(format.countryName('GR'), 'Greece');
   assert.equal(format.countryName('IT'), 'Italy');
   assert.equal(format.countryName('DE'), 'Germany');
+});
+
+// Design note P3 §5.1: the card raises the next-day mark, so the number of
+// days comes apart from the arrival time (LOG-DECISION-17).
+test('the days between a local departure and a local arrival are counted', () => {
+  assert.equal(
+    format.daysLater('2027-03-24T18:25:00', '2027-03-24T21:55:00'),
+    0,
+  );
+  assert.equal(
+    format.daysLater('2027-03-24T18:25:00', '2027-03-25T07:45:00'),
+    1,
+  );
+  assert.equal(
+    format.daysLater('2027-03-24T22:10:00', '2027-03-26T06:00:00'),
+    2,
+  );
+});
+
+test('the days later run across the end of a month and of a year', () => {
+  assert.equal(
+    format.daysLater('2027-03-31T22:10:00', '2027-04-01T01:25:00'),
+    1,
+  );
+  assert.equal(
+    format.daysLater('2026-12-31T23:30:00', '2027-01-01T02:00:00'),
+    1,
+  );
+});
+
+// Like arrivalTime, the cards mark only later days; an arrival on the local
+// day before the departure gets no mark instead of `+-1`.
+test('an arrival on the local day before the departure is no day later', () => {
+  assert.equal(
+    format.daysLater('2027-01-03T00:30:00', '2027-01-02T22:10:00'),
+    0,
+  );
+});
+
+test('the flight numbers of an option name airline and number of each leg', () => {
+  const leg = (airline, number) => ({
+    airline,
+    flight_number: number,
+    airline_name: 'Aegean Airlines',
+  });
+
+  assert.equal(format.flightNumbers({ legs: [leg('A3', '802')] }), 'A3802');
+  assert.equal(
+    format.flightNumbers({ legs: [leg('A3', '501'), leg('A3', '117')] }),
+    'A3501, A3117',
+  );
 });
