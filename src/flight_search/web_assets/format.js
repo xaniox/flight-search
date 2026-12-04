@@ -72,10 +72,15 @@ export function localTime(timestamp) {
 // The calendar day of an ISO day or local timestamp, as a UTC date.
 const utcDay = (timestamp) => new Date(`${timestamp.slice(0, 10)}T00:00Z`);
 
+// The calendar days from a local departure to a local arrival: 0, 1, 2 …;
+// an arrival on an earlier local day is 0, so it carries no mark.
+export const daysLater = (departure, arrival) =>
+  Math.max(0, Math.round((utcDay(arrival) - utcDay(departure)) / 86_400_000));
+
 // The local arrival time, with `+1` for each calendar day after the local
 // departure: `01:25 +1`.
 export function arrivalTime(departure, arrival) {
-  const days = Math.round((utcDay(arrival) - utcDay(departure)) / 86_400_000);
+  const days = daysLater(departure, arrival);
   return days > 0 ? `${localTime(arrival)} +${days}` : localTime(arrival);
 }
 
@@ -115,6 +120,10 @@ export function dateRange(first, last) {
 
 export const route = (option) =>
   `${option.legs[0].origin} → ${option.legs.at(-1).destination}`;
+
+// The flight numbers of the legs: `A3501, A3117`.
+export const flightNumbers = (option) =>
+  option.legs.map((leg) => `${leg.airline}${leg.flight_number}`).join(', ');
 
 export const clocks = (option) =>
   `${localTime(option.departure)} – ${arrivalTime(option.departure, option.arrival)}`;
