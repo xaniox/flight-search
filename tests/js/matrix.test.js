@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   cellLabel,
+  matrixAxis,
   matrixDates,
   matrixRow,
   matrixRows,
   overviewReturns,
   visibleMatrixRows,
+  withPossibleColumns,
 } from '../../src/flight_search/web_assets/matrix.js';
 
 // The pure core both matrices share, the price matrix and the combination
@@ -278,3 +280,122 @@ for (const [caller, scenario, cell, label] of [
     assert.equal(cellLabel(cell, 'EUR'), label);
   });
 }
+
+// Design note P4 §3, §10, LOG-REQUIREMENT-25, LOG-DECISION-94: a column in
+// which every cell is excluded is a day no departure can take; it leaves the
+// price matrix, in both views and in one-way searches alike.
+test('date pairs drop the return days no departure day can reach', () => {
+  const data = roundtripMatrix();
+  const view = {
+    variant: 'pairs',
+    city: 'FCO',
+    showEmpty: true,
+    showAll: false,
+    page: 0,
+  };
+  const shown = withPossibleColumns(
+    matrixAxis(data, view),
+    matrixRows(data, 'FRA', view),
+  );
+
+  assert.deepEqual(shown.axis, ['2027-03-07', '2027-03-08']);
+  assert.deepEqual(
+    shown.rows.map((item) => [item.key, item.cells]),
+    [
+      [
+        '2027-03-05',
+        [
+          ['found', 120],
+          ['estimate', 130],
+        ],
+      ],
+      ['2027-03-06', [['excluded'], ['failed']]],
+    ],
+  );
+});
+
+test('the overview drops the departure days without a possible return', () => {
+  const data = roundtripMatrix();
+  const view = { variant: 'overview', showEmpty: true };
+  const shown = withPossibleColumns(
+    matrixAxis(data, view),
+    matrixRows(data, 'FRA', view),
+  );
+
+  assert.deepEqual(shown.axis, ['2027-03-05', '2027-03-06']);
+  assert.deepEqual(
+    shown.rows.map((item) => [
+      item.key,
+      item.minimum,
+      item.cells.map(([status]) => status),
+    ]),
+    [
+      ['LIS', 90, ['estimate', 'empty']],
+      ['FCO', 120, ['found', 'failed']],
+    ],
+  );
+});
+
+test('a day with one cell that is not excluded keeps its column', () => {
+  const rows = [
+    {
+      key: 'LIS',
+      city: lisbon,
+      minimum: Infinity,
+      cells: [['excluded'], ['excluded'], ['empty']],
+    },
+    {
+      key: 'FCO',
+      city: null,
+      minimum: Infinity,
+      cells: [['excluded'], ['empty'], ['excluded']],
+    },
+  ];
+  const shown = withPossibleColumns(['d1', 'd2', 'd3'], rows);
+
+  assert.deepEqual(shown.axis, ['d2', 'd3']);
+  assert.deepEqual(shown.rows, [
+    {
+      key: 'LIS',
+      city: lisbon,
+      minimum: Infinity,
+      cells: [['excluded'], ['empty']],
+    },
+    {
+      key: 'FCO',
+      city: null,
+      minimum: Infinity,
+      cells: [['empty'], ['excluded']],
+    },
+  ]);
+});
+
+test('without rows the matrix has no possible day', () => {
+  assert.deepEqual(withPossibleColumns(['d1', 'd2'], []), {
+    axis: [],
+    rows: [],
+  });
+});
+
+test('the pages of the matrix run over the possible days only', () => {
+  const days = Array.from({ length: 30 }, (_, day) => marchDay(day + 1));
+  const rows = [
+    {
+      key: 'LIS',
+      city: lisbon,
+      minimum: 100,
+      cells: days.map((_, day) =>
+        day % 2 ? ['excluded'] : ['found', 100 + day],
+      ),
+    },
+  ];
+  const shown = withPossibleColumns(days, rows);
+  const page = 1;
+
+  assert.equal(shown.axis.length, 15);
+  assert.deepEqual(matrixDates(shown.axis, page), [marchDay(29)]);
+  assert.deepEqual(
+    visibleMatrixRows(shown.rows, { page, showAll: true })[0].cells,
+    [['found', 128]],
+  );
+});

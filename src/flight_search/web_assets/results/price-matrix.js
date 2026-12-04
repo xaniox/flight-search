@@ -12,6 +12,7 @@ import {
   overviewReturns,
   showsDatePairs,
   visibleMatrixRows,
+  withPossibleColumns,
 } from '../matrix.js';
 import { dayLabel } from '../format.js';
 import PickerField from '../picker/picker-field.js';
@@ -39,7 +40,15 @@ export default {
     const origin = computed(() => state.value.origin || props.data.origins[0]);
     const roundtrip = computed(() => props.data.type === 'roundtrip');
     const datePairs = computed(() => showsDatePairs(props.data, state.value));
-    const axis = computed(() => matrixAxis(props.data, state.value));
+    // Only the days some flight can take (LOG-DECISION-94).
+    const shown = computed(() =>
+      withPossibleColumns(
+        matrixAxis(props.data, state.value),
+        matrixRows(props.data, origin.value, state.value),
+      ),
+    );
+    const axis = computed(() => shown.value.axis);
+    const rows = computed(() => shown.value.rows);
     const offset = computed(() => state.value.page * pageSize);
     const dates = computed(() => matrixDates(axis.value, state.value.page));
     const city = computed(() =>
@@ -47,9 +56,6 @@ export default {
     );
     const cityOptions = computed(() =>
       props.data.cities.map(({ key, name }) => ({ value: key, label: name })),
-    );
-    const rows = computed(() =>
-      matrixRows(props.data, origin.value, state.value),
     );
     const visibleRows = computed(() =>
       visibleMatrixRows(rows.value, state.value),

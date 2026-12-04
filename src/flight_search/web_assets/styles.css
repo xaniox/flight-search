@@ -1461,8 +1461,12 @@ label.check input:checked::before,
   color: var(--green);
 }
 
+/* One column as wide as the section, never as its content: in WebKit an auto
+   column grew to the table and widened the page (LOG-REQUIREMENT-40); the
+   matrix scrolls inside instead. */
 .price-matrix {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   margin-block: 1rem;
   min-width: 0;
@@ -1489,7 +1493,10 @@ label.check input:checked::before,
   width: 13rem;
 }
 
+/* As wide as the table, at most as wide as its container. */
 .matrix-scroll {
+  width: fit-content;
+  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
@@ -1499,7 +1506,6 @@ label.check input:checked::before,
    complete-pair card. */
 .matrix-table {
   width: max-content;
-  min-width: 100%;
   border-spacing: 0;
   font-variant-numeric: tabular-nums;
 }

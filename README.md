@@ -478,7 +478,7 @@ The Playwright suite drives the local browser page against simulated
 flights. CI runs it separately from the regular Python suite. To run it locally:
 
 ```sh
-uv run --group e2e playwright install --only-shell chromium  # once
+uv run --group e2e playwright install --only-shell chromium webkit  # once
 uv run --group e2e pytest -m e2e -n 4
 ```
 

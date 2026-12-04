@@ -84,6 +84,21 @@ export function matrixRows(data, origin, view) {
   });
 }
 
+// The axis and the rows without the columns in which every cell is excluded:
+// days no flight can take, like a weekday the search leaves out.
+export function withPossibleColumns(axis, rows) {
+  const possible = axis.flatMap((_, column) =>
+    rows.some((row) => row.cells[column][0] !== 'excluded') ? [column] : [],
+  );
+  return {
+    axis: possible.map((column) => axis[column]),
+    rows: rows.map((row) => ({
+      ...row,
+      cells: possible.map((column) => row.cells[column]),
+    })),
+  };
+}
+
 // The dates of one page of the matrix.
 export function matrixDates(axis, page) {
   const offset = page * MATRIX_PAGE_SIZE;
