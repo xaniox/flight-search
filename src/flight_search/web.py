@@ -36,7 +36,7 @@ from flight_search.oneway import (
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import FetchFailed, SearchResult, run_search
-from flight_search.settings_file import BUILT_IN_REGIONS
+from flight_search.settings_file import BUILT_IN_REGIONS, CONFIGURED_REGION
 from flight_search.web_results import (
     OutboundProjection,
     confirmed_pairs,
@@ -319,9 +319,8 @@ def _json_defaults(
     if isinstance(choice, BrowserDestinationChoice):
         regions = list(choice.regions)
     elif choice.codes or (choice.region == "weekend" and countries):
-        preset_id = "@configured"
-        while preset_id in configured_regions:
-            preset_id += "@"
+        # config.toml cannot name a region so (LOG-DECISION-68).
+        preset_id = CONFIGURED_REGION
         caption = (
             ", ".join(choice.codes)
             if choice.codes

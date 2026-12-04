@@ -17,6 +17,9 @@ from pathlib import Path
 from flight_search.config import Coordinate
 
 BUILT_IN_REGIONS = ("europe", "weekend")
+# The browser's name for the configured destination, in its form and its link
+# (LOG-DECISION-66, -68); config.toml cannot name a region so.
+CONFIGURED_REGION = "configured"
 
 
 class ConfigError(ValueError):
@@ -130,6 +133,10 @@ def _regions(value: object, path: Path) -> dict[str, frozenset[str]]:
     for name, region in value.items():
         if name in BUILT_IN_REGIONS:
             raise ConfigError(f"{path}: region {name!r} is built in")
+        if name == CONFIGURED_REGION:
+            raise ConfigError(
+                f"{path}: region {name!r} is reserved for the configured destination"
+            )
         if isinstance(region, dict):
             _no_unknown_keys(region, {"countries"}, f"[regions.{name}]", path)
         countries = region.get("countries") if isinstance(region, dict) else None

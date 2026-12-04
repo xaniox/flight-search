@@ -2,13 +2,16 @@
 
 The form of the current mode lives in ``store.forms[store.mode]``; in slice 4a
 only the round trip form exists. ``restoreForm(store, defaults, choices)`` fills
-it from the entries saved under ``flight-search:roundtrip-search-input`` and the
-rest from the server defaults, ``saveForm(store)`` saves it in the format
-``[...new FormData(form)]`` had before, and ``searchFields(form)`` builds the
-body of the start request.
+it from the query saved under ``flight-search:roundtrip-search-input``, the
+query of the shareable link (LOG-DECISION-64, -65): CLI names, lists with commas,
+empty fields left out, a missing field empty (LOG-DECISION-62). Without a saved
+form the server defaults apply. ``saveForm(store)`` saves that query, and
+``searchFields(form)`` builds the body of the start request, unchanged.
 """
 
 from __future__ import annotations
+
+from urllib.parse import parse_qsl
 
 import pytest
 from picker_controls import choose
@@ -48,7 +51,7 @@ def form_state(page: Page, app_url: str):
         return page.evaluate(
             "async ([script, arg, key, saved]) => {"
             " localStorage.removeItem(key);"
-            " if (saved) localStorage.setItem(key, JSON.stringify(saved));"
+            " if (saved) localStorage.setItem(key, saved);"
             " const s = await import('/assets/store.js');"
             " const store = s.createStore();"
             " const body = new Function('s', 'store', 'arg', script);"
@@ -87,19 +90,11 @@ def test_without_saved_entries_the_form_takes_the_defaults(form_state):
 
 
 def test_saved_entries_win_and_drop_choices_no_longer_offered(form_state):
-    saved = [
-        ["home", "XXX"],
-        ["home", "BCN"],
-        ["start", "2026-12-05"],
-        ["end", "2026-12-21"],
-        ["destination", "country:IT"],
-        ["return_days", "sat"],
-        ["min_nights", "1"],
-        ["max_nights", "4"],
-        ["depart_after", ""],
-        ["return_depart_after", "15:35"],
-        ["max_requests", "42"],
-    ]
+    saved = (
+        "mode=roundtrip&from=XXX,BCN&start=2026-12-05&end=2026-12-21"
+        "&countries=IT&return_days=sat&min_nights=1&max_nights=4"
+        "&return_depart_after=15:35&max_requests=42"
+    )
     form = restore(form_state, saved)
 
     assert form["home"] == ["BCN"]
@@ -126,7 +121,7 @@ def test_saved_form_lists_its_entries_in_field_order_and_restores_equal(
         form.home = ['BCN', 'FRA'];
         form.airline_codes = ['LH'];
         s.saveForm(store);
-        const saved = JSON.parse(localStorage.getItem(arg.key));
+        const saved = localStorage.getItem(arg.key);
         const again = s.createStore();
         s.restoreForm(again, arg.defaults, arg.choices);
         return { saved, form, again: again.forms.roundtrip };
@@ -134,23 +129,22 @@ def test_saved_form_lists_its_entries_in_field_order_and_restores_equal(
         {"defaults": DEFAULTS, "choices": CHOICES, "key": KEY},
     )
 
-    assert outcome["saved"] == [
-        ["home", "BCN"],
-        ["home", "FRA"],
+    # spec-gap R3: the saved query may carry its mode; the fields follow it.
+    assert [
+        list(entry) for entry in parse_qsl(outcome["saved"]) if entry[0] != "mode"
+    ] == [
+        ["from", "BCN,FRA"],
         ["start", "2026-12-04"],
         ["end", "2026-12-20"],
-        ["destination", "region:europe"],
-        ["airline_codes", "LH"],
-        ["depart_days", "thu"],
-        ["depart_days", "fri"],
+        ["region", "europe"],
+        ["airlines", "LH"],
+        ["depart_days", "thu,fri"],
         ["return_days", "sun"],
         ["min_nights", "2"],
         ["max_nights", "3"],
         ["depart_after", "09:05"],
-        ["depart_before", ""],
-        ["return_depart_after", ""],
         ["return_arrive_before", "23:00"],
-        ["allow_codeshare", "on"],
+        ["allow_codeshare", "true"],
     ]
     assert outcome["again"] == outcome["form"]
 
@@ -195,18 +189,26 @@ def test_an_edit_saves_what_the_form_would_submit(page: Page, app_url: str):
     page.get_by_label("Max. nights").fill("5")
 
     saved, submitted = page.locator("#search").evaluate(
-        "(form, key) => [JSON.parse(localStorage.getItem(key)),"
-        " [...new FormData(form)]]",
+        "(form, key) => [localStorage.getItem(key), [...new FormData(form)]]",
         KEY,
     )
-    # LOG-DECISION-38 (G9): the pickers are no form controls any more (design note
+    saved = [list(entry) for entry in parse_qsl(saved) if entry[0] != "mode"]
+    # The controls in the format of the saved query: a list joined with
+    # commas, empty fields left out (LOG-DECISION-65).
+    controls = {}
+    for name, value in submitted:
+        controls.setdefault(name, []).append(value)
+    expected = [
+        [name, ",".join(values)] for name, values in controls.items() if any(values)
+    ]
+    # The pickers are no form controls (design note
     # §4.2), so their values are compared with the chosen options instead.
-    pickers = ("home", "destination", "airline_codes")
-    assert [entry for entry in saved if entry[0] not in pickers] == submitted
+    pickers = ("from", "region", "countries", "dest", "airlines")
+    assert [entry for entry in saved if entry[0] not in pickers] == expected
     assert [entry for entry in saved if entry[0] in pickers] == [
-        ["home", "FRA"],
-        ["destination", "region:europe"],
-        ["airline_codes", "LH"],
+        ["from", "FRA"],
+        ["region", "europe"],
+        ["airlines", "LH"],
     ]
 
 
@@ -215,10 +217,10 @@ def test_an_edit_before_the_catalogs_are_loaded_keeps_the_saved_entries(
 ):
     """The form saves only once the catalogs set it up, like app.js did: an
     edit while they fail does not overwrite the saved entries."""
-    saved = [["home", "FKB"], ["home", "STR"], ["destination", "country:ES"]]
+    saved = "mode=roundtrip&from=FKB,STR&countries=ES"
     page.goto(app_url)
     page.evaluate(
-        "([key, saved]) => localStorage.setItem(key, JSON.stringify(saved))",
+        "([key, saved]) => localStorage.setItem(key, saved)",
         [KEY, saved],
     )
     page.route(
@@ -232,5 +234,5 @@ def test_an_edit_before_the_catalogs_are_loaded_keeps_the_saved_entries(
 
     page.locator("#search [name=start]").fill("2026-12-10")
 
-    stored = page.evaluate("(key) => JSON.parse(localStorage.getItem(key))", KEY)
+    stored = page.evaluate("(key) => localStorage.getItem(key)", KEY)
     assert stored == saved

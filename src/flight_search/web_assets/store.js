@@ -13,7 +13,7 @@ import { hasResults } from './view-model.js';
 import { inject, reactive } from './vendor/vue.esm-browser.prod.js';
 
 // The search form of each mode, kept in localStorage under its own key as the
-// entries the form would submit, in the order of its fields.
+// query of its link (see formLink).
 export const formKeys = {
   roundtrip: 'flight-search:roundtrip-search-input',
   oneway: 'flight-search:oneway-search-input',
@@ -69,10 +69,12 @@ export function emptyForm() {
 
 const text = (value) => (value == null ? '' : String(value));
 
+// A time as `HH:MM`, the only value a time field shows; `7` and `9:5` are
+// completed, anything else that is no time of day is dropped.
 function timeValue(raw) {
-  if (!raw) return '';
-  const [hours, minutes = '00'] = raw.trim().split(':');
-  return `${hours.padStart(2, '0')}:${minutes.padStart(2, '0')}`;
+  const match = /^(\d{1,2})(?::(\d{1,2}))?$/.exec(raw?.trim() ?? '');
+  if (!match || Number(match[1]) > 23 || Number(match[2] ?? 0) > 59) return '';
+  return `${match[1].padStart(2, '0')}:${(match[2] ?? '00').padStart(2, '0')}`;
 }
 
 // Days in week order, from short codes or names like `Fri` or `friday`.
@@ -82,12 +84,24 @@ function days(values) {
   );
 }
 
+// The entries of the query stored for `mode`, or null. A stored form without
+// its `mode`, such as one in the former format, is not read
+// (LOG-REQUIREMENT-36).
 function readSaved(mode) {
   try {
-    const entries = JSON.parse(localStorage.getItem(formKeys[mode]));
-    return Array.isArray(entries) ? new URLSearchParams(entries) : null;
+    const linked = linkedForm(localStorage.getItem(formKeys[mode]) ?? '');
+    return linked?.mode === mode ? linked.entries : null;
   } catch {
     return null;
+  }
+}
+
+// Whether storage holds a form of `mode` that readSaved does not read.
+function unreadSaved(mode) {
+  try {
+    return localStorage.getItem(formKeys[mode]) !== null && !readSaved(mode);
+  } catch {
+    return false;
   }
 }
 
@@ -99,10 +113,11 @@ function restoredForm(mode, defaults, choices, saved, source) {
       ? saved.getAll(name).filter((value) => offered.has(value))
       : [...defaults[name]];
   }
+  // A field the saved entries leave out is empty (LOG-DECISION-62).
   for (const name of textFields)
-    form[name] = text(saved?.get(name) ?? defaults[name]);
+    form[name] = text(saved ? saved.get(name) : defaults[name]);
   for (const name of timeNames)
-    form[name] = saved?.get(name) ?? timeValue(defaults[name]);
+    form[name] = timeValue(saved ? saved.get(name) : defaults[name]);
   for (const name of ['depart_days', 'return_days'])
     form[name] = days(
       saved?.getAll(name) ??
@@ -149,28 +164,109 @@ export function restoreForm(
   }
   const form = restoredForm(mode, defaults, choices, entries, source);
   store.forms[mode] = form;
+  // A stored form that is not read gives way to the restored one.
+  if (!entries && unreadSaved(mode)) saveForm(store);
   return form;
 }
 
-// The entries the form submits, as `new FormData(form)` would list them.
-export function formEntries(form, mode = 'roundtrip') {
-  const entries = fieldOrder
-    .filter((name) => mode === 'roundtrip' || !roundtripOnly.has(name))
-    .flatMap((name) =>
-      [form[name]].flat().map((value) => [name, String(value)]),
-    );
-  if (form.allow_codeshare) entries.push(['allow_codeshare', 'on']);
-  return entries;
-}
-
+// The saved form keeps the query of its link, `mode` included.
 export function saveForm(store) {
   try {
     localStorage.setItem(
       formKeys[store.mode],
-      JSON.stringify(formEntries(store.forms[store.mode], store.mode)),
+      formLink(store.forms[store.mode], store.mode).slice(1),
     );
   } catch {
     // The form remains usable when storage is blocked or full.
+  }
+  showLink(store);
+}
+
+// The saved form and the shareable link share one query (LOG-DECISION-64,
+// -65, design note P2 §5.3): `mode` and the fields under the names of the CLI
+// options in snake_case, lists separated by commas, empty fields left out. A
+// field the query leaves out is empty, not the default (LOG-DECISION-62).
+// formLink and linkedForm are the only place that translates between the
+// query and the form; the form and the JSON API keep their names.
+const queryFields = [
+  { param: 'from', field: 'home' },
+  { param: 'start', field: 'start' },
+  { param: 'end', field: 'end' },
+  { param: 'region', field: 'destination', prefix: 'region:' },
+  { param: 'countries', field: 'destination', prefix: 'country:' },
+  { param: 'dest', field: 'destination', prefix: 'airport:' },
+  { param: 'airlines', field: 'airline_codes' },
+  ...[
+    'depart_days',
+    'return_days',
+    'min_nights',
+    'max_nights',
+    ...timeNames,
+  ].map((name) => ({ param: name, field: name })),
+];
+// A region keeps its name: the configured destination of config.toml is the
+// region `configured` in the form and in the query, a name config.toml cannot
+// give a region (LOG-DECISION-66, -68).
+
+// The query of `form` in `mode` as a link, `?mode=…&from=…`. Commas and
+// colons stay unescaped, so that the address reads like the CLI.
+export function formLink(form, mode) {
+  const params = [['mode', mode]];
+  for (const { param, field, prefix = '' } of queryFields) {
+    if (mode === 'oneway' && roundtripOnly.has(field)) continue;
+    const values = [form[field]]
+      .flat()
+      .map(String)
+      .filter((value) => value && value.startsWith(prefix))
+      .map((value) => value.slice(prefix.length));
+    if (values.length) params.push([param, values.join(',')]);
+  }
+  // Codeshares are `allow_codeshare=true` while allowed (LOG-DECISION-70).
+  if (form.allow_codeshare) params.push(['allow_codeshare', 'true']);
+  const query = new URLSearchParams(params).toString();
+  return `?${query.replaceAll('%2C', ',').replaceAll('%3A', ':')}`;
+}
+
+// The mode of a query and its fields as the entries of the form, or null
+// without a valid mode. Parameters the form does not know stay unread.
+export function linkedForm(search) {
+  const params = new URLSearchParams(search);
+  const mode = params.get('mode');
+  if (!Object.hasOwn(formKeys, mode)) return null;
+  const entries = new URLSearchParams();
+  for (const { param, field, prefix = '' } of queryFields) {
+    for (const value of params.getAll(param).flatMap((list) => list.split(',')))
+      if (value) entries.append(field, prefix + value);
+  }
+  // Only `true` allows codeshares; any other value is off.
+  if (params.get('allow_codeshare') === 'true')
+    entries.append('allow_codeshare', 'on');
+  return { mode, entries };
+}
+
+// Mirror the current form in the address without a new history entry
+// (LOG-DECISION-48). The entry is marked as mirrored, so that a reload, which
+// keeps it, opens no link: it takes the mode from the address and the entries
+// from the saved forms (LOG-DECISION-56).
+// Safari refuses more than 100 calls in 10 s; a refused call is repeated with
+// the form of then until the address holds it (LOG-DECISION-127).
+export const mirrored = { formLink: 'mirrored' };
+const LINK_RETRY_MS = 1000;
+const linkRetries = new WeakMap();
+
+function showLink(store) {
+  const form = store.forms[store.mode];
+  // Without history, as in tests, there is no address to mirror.
+  if (!form || typeof history === 'undefined') return;
+  try {
+    history.replaceState(mirrored, '', formLink(form, store.mode));
+  } catch {
+    if (linkRetries.has(store)) return;
+    const retry = () => {
+      linkRetries.delete(store);
+      showLink(store);
+    };
+    linkRetries.set(store, setTimeout(retry, LINK_RETRY_MS));
   }
 }
 
@@ -212,6 +308,7 @@ export function searchFields(form, mode = 'roundtrip') {
 export function switchMode(store, mode, defaults, choices) {
   store.mode = mode;
   if (!store.forms[mode]) restoreForm(store, defaults, choices);
+  showLink(store);
 }
 
 function defaultView() {
@@ -400,6 +497,8 @@ const activeSearches = new WeakMap();
 
 export async function submitSearch(store, fields, confirmCancellation) {
   const mode = store.mode;
+  // After Search flights the address holds the search (LOG-DECISION-48, -127).
+  showLink(store);
   const previous = activeSearches.get(store);
   if (store.switchingSearch || previous?.mode === mode) return;
   if (previous) {

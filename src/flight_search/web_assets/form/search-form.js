@@ -10,6 +10,9 @@ import {
   dayOptions,
   dayValues,
   emptyForm,
+  linkedForm,
+  mirrored,
+  restoreForm,
   roundtripOnly,
   timeFields,
   saveForm,
@@ -265,6 +268,23 @@ export default {
     async function initialize() {
       const data = await json('/api/catalogs');
       catalogForm = fromCatalogs(data);
+      // An opened link wins over the saved form of its mode and becomes the
+      // saved form; it fills the form, the search waits for a click. The
+      // address this page mirrored itself, kept by a reload, gives only its
+      // mode; the entries come from storage (LOG-DECISION-56).
+      const link = linkedForm(window.location.search);
+      if (window.history.state?.formLink === mirrored.formLink) {
+        if (link) store.mode = link.mode;
+      } else if (link) {
+        store.mode = link.mode;
+        restoreForm(
+          store,
+          catalogForm.formDefaults,
+          catalogForm.choices,
+          link.entries,
+        );
+        saveForm(store);
+      }
       selectMode(store.mode);
       minDate.value = data.defaults.start;
       groups.value = catalogForm.groups;

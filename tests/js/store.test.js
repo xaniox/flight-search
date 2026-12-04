@@ -3,7 +3,10 @@ import test from 'node:test';
 import {
   applyAnswer,
   createStore,
+  formLink,
+  linkedForm,
   openFolds,
+  restoreForm,
   showRun,
   toggleSort,
 } from '../../src/flight_search/web_assets/store.js';
@@ -111,3 +114,258 @@ test('toggling the active sort key reverses it and a different key starts ascend
     { key: 'price', ascending: true },
   ]);
 });
+
+// The shareable link and the saved form share one format (LOG-REQUIREMENT-18,
+// LOG-DECISION-48, -62, -64, -65, design note P2 §5.3): `?mode=<mode>&` plus
+// the fields under the names of the CLI options in snake_case, lists separated
+// by commas, empty fields left out; a missing field is empty. Opening a link
+// restores the same form through restoreForm.
+
+const DEFAULTS = {
+  home: ['FRA'],
+  destination: ['region:europe'],
+  airline_codes: [],
+  start: '2027-03-19',
+  end: '2027-04-04',
+  min_nights: 2,
+  max_nights: 2,
+  depart_after: '06:00',
+  depart_before: null,
+  return_depart_after: null,
+  return_arrive_before: null,
+  depart_days: ['fri'],
+  return_days: ['sun'],
+  allow_codeshare: true,
+};
+const CHOICES = {
+  home: ['BCN', 'FRA', 'MUC'],
+  destination: [
+    'region:europe',
+    'region:weekend',
+    'country:GR',
+    'country:IT',
+    'airport:ATH',
+  ],
+  airline_codes: ['A3', 'LH', 'OA'],
+};
+const EDITED =
+  'from=MUC,FRA&start=2027-03-20&end=2027-03-31&countries=GR&dest=ATH' +
+  '&airlines=A3&depart_days=thu,fri&return_days=sun&min_nights=2' +
+  '&max_nights=4&depart_after=07:30&return_arrive_before=23:00' +
+  '&allow_codeshare=true';
+// The example of LOG-DECISION-65.
+const EXAMPLE =
+  '?mode=roundtrip&from=MUC&start=2027-02-10&end=2027-03-01&countries=GR' +
+  '&airlines=A3,OA&depart_days=thu,fri&return_days=mon,sun&min_nights=3' +
+  '&max_nights=4';
+const ROUNDTRIP_ONLY = [
+  'return_days',
+  'min_nights',
+  'max_nights',
+  'return_depart_after',
+  'return_arrive_before',
+];
+
+// The form an address restores, or null for no link.
+function opened(search) {
+  const linked = linkedForm(search);
+  if (!linked) return null;
+  const store = createStore();
+  store.mode = linked.mode;
+  return restoreForm(store, DEFAULTS, CHOICES, linked.entries);
+}
+
+// The fields of `form` a link of `mode` carries.
+function shown(form, mode) {
+  const fields = { ...form };
+  delete fields.destinationChanged;
+  if (mode === 'oneway') for (const name of ROUNDTRIP_ONLY) delete fields[name];
+  return fields;
+}
+
+const params = (link) => [...new URLSearchParams(link)];
+
+for (const mode of ['roundtrip', 'oneway']) {
+  test(`a ${mode} link restores the same form`, () => {
+    const form = opened(`?mode=${mode}&${EDITED}`);
+    const link = formLink(form, mode);
+
+    assert.equal(linkedForm(link).mode, mode);
+    assert.deepEqual(shown(opened(link), mode), shown(form, mode));
+  });
+}
+
+test('a link names the fields as the CLI and lists them with commas', () => {
+  const form = opened(EXAMPLE);
+
+  assert.deepEqual(form.home, ['MUC']);
+  assert.deepEqual(form.destination, ['country:GR']);
+  assert.deepEqual(form.airline_codes, ['A3', 'OA']);
+  assert.deepEqual(form.depart_days, ['thu', 'fri']);
+  assert.deepEqual(form.return_days, ['mon', 'sun']);
+  // The commas stand unescaped and the fields keep the order of
+  // the example.
+  assert.equal(formLink(form, 'roundtrip'), EXAMPLE);
+});
+
+test('a link leaves out the empty fields', () => {
+  const form = opened(EXAMPLE);
+  const link = params(formLink(form, 'roundtrip'));
+
+  assert.deepEqual(
+    link.filter(([, value]) => value === ''),
+    [],
+  );
+  const names = link.map(([name]) => name);
+  for (const name of [
+    'region',
+    'dest',
+    'depart_after',
+    'depart_before',
+    'return_depart_after',
+    'return_arrive_before',
+    'allow_codeshare',
+  ])
+    assert.ok(!names.includes(name), name);
+});
+
+test('a link names one parameter per kind of destination', () => {
+  const form = opened(`?mode=roundtrip&${EDITED}`);
+  form.destination = [
+    'region:europe',
+    'country:GR',
+    'country:IT',
+    'airport:ATH',
+  ];
+  const link = params(formLink(form, 'roundtrip'));
+
+  assert.deepEqual(
+    link.filter(([name]) => ['region', 'countries', 'dest'].includes(name)),
+    [
+      ['region', 'europe'],
+      ['countries', 'GR,IT'],
+      ['dest', 'ATH'],
+    ],
+  );
+  assert.ok(!link.some(([name]) => name === 'destination'));
+  assert.deepEqual(opened(formLink(form, 'roundtrip')).destination, [
+    'region:europe',
+    'country:GR',
+    'country:IT',
+    'airport:ATH',
+  ]);
+});
+
+test('a field missing in a link is empty, not the default', () => {
+  const form = opened('?mode=roundtrip&from=BCN');
+
+  assert.deepEqual(shown(form, 'roundtrip'), {
+    allow_codeshare: false,
+    home: ['BCN'],
+    start: '',
+    end: '',
+    destination: [],
+    airline_codes: [],
+    depart_days: [],
+    return_days: [],
+    min_nights: '',
+    max_nights: '',
+    depart_after: '',
+    depart_before: '',
+    return_depart_after: '',
+    return_arrive_before: '',
+  });
+});
+
+test('an address without a valid mode is no link', () => {
+  for (const search of ['', '?', '?from=FRA', '?mode=multi&from=FRA'])
+    assert.equal(linkedForm(search), null, search);
+});
+
+test('a linked picker value the catalogs do not offer is dropped', () => {
+  const form = opened(
+    '?mode=oneway&from=XXX,BCN&countries=ZZ,GR&airlines=ZZ&start=2027-03-20&end=2027-03-31',
+  );
+
+  assert.deepEqual(form.home, ['BCN']);
+  assert.deepEqual(form.destination, ['country:GR']);
+  assert.deepEqual(form.airline_codes, []);
+  assert.equal(form.start, '2027-03-20');
+});
+
+test('unknown parameters of a link are ignored, the old names too', () => {
+  // LOG-REQUIREMENT-36: no conversion of the former names.
+  assert.deepEqual(
+    opened('?mode=oneway&watchlist=1&from=BCN&home=FRA&utm_source=x'),
+    opened('?mode=oneway&from=BCN'),
+  );
+});
+
+// The configured destination is the region `configured` in the form and in
+// the query; config.toml cannot name a region so (LOG-DECISION-68), and every
+// other region keeps its name.
+const REGIONS = ['configured', 'europe', 'levant', '@configured', '@levant'];
+
+function regionTrip(region) {
+  const store = createStore();
+  store.mode = 'oneway';
+  const form = restoreForm(
+    store,
+    { ...DEFAULTS, destination: ['region:configured'] },
+    {
+      ...CHOICES,
+      destination: REGIONS.map((name) => `region:${name}`),
+    },
+    linkedForm(`?mode=oneway&region=${encodeURIComponent(region)}`).entries,
+  );
+  return { form, link: formLink(form, 'oneway') };
+}
+
+test('region=configured is the configured destination there and back', () => {
+  const { form, link } = regionTrip('configured');
+
+  assert.deepEqual(form.destination, ['region:configured']);
+  assert.deepEqual(new URLSearchParams(link).getAll('region'), ['configured']);
+  assert.equal(form.destinationChanged, false);
+});
+
+for (const region of REGIONS.slice(1)) {
+  test(`the region ${region} keeps its name there and back`, () => {
+    const { form, link } = regionTrip(region);
+
+    assert.deepEqual(form.destination, [`region:${region}`]);
+    assert.deepEqual(new URLSearchParams(link).getAll('region'), [region]);
+  });
+}
+
+// Allowed codeshares are `allow_codeshare=true`, as in config.toml and the
+// JSON API; off, the parameter is missing; only `true` reads as on
+// (LOG-DECISION-70).
+
+test('a link writes allowed codeshares as allow_codeshare=true', () => {
+  const form = opened(`${EXAMPLE}&allow_codeshare=true`);
+
+  assert.equal(form.allow_codeshare, true);
+  assert.deepEqual(
+    new URLSearchParams(formLink(form, 'roundtrip')).getAll('allow_codeshare'),
+    ['true'],
+  );
+});
+
+test('a link without allowed codeshares has no allow_codeshare', () => {
+  const form = opened(EXAMPLE);
+  form.allow_codeshare = false;
+
+  assert.ok(
+    !new URLSearchParams(formLink(form, 'roundtrip')).has('allow_codeshare'),
+  );
+});
+
+for (const value of ['on', 'off', 'false', '1', '']) {
+  test(`allow_codeshare=${value} reads as no codeshares`, () => {
+    assert.equal(
+      opened(`${EXAMPLE}&allow_codeshare=${value}`).allow_codeshare,
+      false,
+    );
+  });
+}
