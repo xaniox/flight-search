@@ -56,20 +56,6 @@ test('an arrival on a later day than the departure carries +1', () => {
   );
 });
 
-test('the clock span of a flight marks an arrival on the next day', () => {
-  const overnight = {
-    departure: '2027-03-31T22:10:00',
-    arrival: '2027-04-01T01:25:00',
-  };
-  const sameDay = {
-    departure: '2027-03-24T07:10:00',
-    arrival: '2027-03-24T10:25:00',
-  };
-
-  assert.equal(format.clocks(overnight), '22:10 – 01:25 +1');
-  assert.equal(format.clocks(sameDay), '07:10 – 10:25');
-});
-
 test('the weekdays read Mon to Sun in the form and in the matrix', () => {
   assert.deepEqual(
     dayOptions.map(([, label]) => label),

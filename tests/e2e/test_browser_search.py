@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from urllib.parse import urljoin
 
 import pytest
+from outbound_first_page import price_parts
 from playwright.sync_api import Page, expect
 
 
@@ -21,6 +22,13 @@ def search(page: Page, app_url: str) -> None:
 
 def money(text: str) -> float:
     return float(re.sub(r"[^\d.]", "", text))
+
+
+def day_and_departure(card) -> tuple[str, str]:
+    """Day and departure time of an outbound card, like ``('Wed 24 Mar',
+    '10:20')``; the context of the return flights names both (design note P3)."""
+    when = card.locator(".top strong").inner_text()
+    return when.split(" · ")[0].strip(), re.search(r"\d{2}:\d{2}", when).group()
 
 
 MONTHS = [
@@ -110,12 +118,13 @@ def test_outbound_first_offers_returns_for_the_chosen_outbound(
     outbounds = page.locator("#outbounds .option")
     expect(outbounds.nth(1)).to_be_visible()
     second = outbounds.nth(1)
-    route = second.locator(".route").inner_text()
+    day, departure = day_and_departure(second)
     second.click()
 
     expect(second).to_have_attribute("aria-pressed", "true")
-    expect(page.locator("#selected-context")).to_contain_text(route)
-    expect(page.locator("#returns > .trip").first).to_be_visible()
+    expect(page.locator("#selected-context")).to_contain_text(day)
+    expect(page.locator("#selected-context")).to_contain_text(departure)
+    expect(page.locator("#returns > .option").first).to_be_visible()
 
 
 def test_sorting_orders_cards_inside_groups_and_groups_by_first_card(
@@ -203,7 +212,7 @@ def test_outbound_groups_fold_extra_options_and_still_show_returns(
     folded.click()
 
     expect(folded).to_have_attribute("aria-pressed", "true")
-    expect(page.locator("#returns > .trip").first).to_be_visible()
+    expect(page.locator("#returns > .option").first).to_be_visible()
 
 
 def open_filters(page: Page, app_url: str) -> None:
@@ -309,8 +318,8 @@ def test_booking_link_of_a_newly_loaded_flight_resolves(page: Page, app_url: str
 
     rome.locator(".option").last.click()
 
-    first_return = page.locator("#returns > .trip").first
-    link = first_return.get_by_role("link", name="Google Flights: Round trip")
+    combination = page.locator("#combination")
+    link = combination.get_by_role("link", name="Google Flights: Round trip")
     expect(link).to_be_visible(timeout=2000)
     href = link.evaluate("node => node.getAttribute('href')")
     assert "/booking?" in href
@@ -330,19 +339,28 @@ def open_folded(group) -> None:
         more.locator(":scope > summary").click()
 
 
-def option_totals(group) -> list[float]:
-    texts = group.locator(".option").all_inner_texts()
-    return [
-        money(re.search(r"€([\d,]+(?:\.\d{2})?) total", text).group(1))
-        for text in texts
-    ]
-
-
 def option_deltas(group) -> list[str]:
     return normalised(group.locator(".option .delta").all_inner_texts())
 
 
+def price_lines(cards) -> list[tuple[str, str]]:
+    """The total and the line below it of each card's price box."""
+    return [price_parts(card) for card in cards.all()]
+
+
 DELTA = r"^\+€[\d,]+(?:\.\d{2})?$"
+
+
+def assert_surcharges(markers: list[str], prices: list[float]) -> None:
+    """The cheapest price is marked ``cheapest``, every other one carries its
+    surcharge over the cheapest as ``+€…``."""
+    assert len(markers) == len(prices) > 1
+    for marker, price in zip(markers, prices, strict=True):
+        if price == min(prices):
+            assert marker == "cheapest", (marker, price)
+        else:
+            assert re.match(DELTA, marker), marker
+            assert money(marker) == pytest.approx(price - min(prices))
 
 
 def test_outbound_deltas_are_surcharges_against_the_cheapest_total(
@@ -356,19 +374,13 @@ def test_outbound_deltas_are_surcharges_against_the_cheapest_total(
         group = groups.nth(index)
         open_folded(group)
         options = group.locator(".option")
-        expect(options.first.locator(".delta")).to_be_visible(timeout=2000)
-        for text in options.all_inner_texts():
-            assert re.search(r"€[\d,]+(?:\.\d{2})?\s*total", text), text
-            assert re.search(r"\bfrom €[\d,]+(?:\.\d{2})?\s*total", text), text
-        totals = option_totals(group)
-        deltas = option_deltas(group)
-        assert len(deltas) == len(totals)
-        for delta in deltas:
-            assert re.match(DELTA, delta), delta
-        assert [money(delta) for delta in deltas] == pytest.approx(
-            [total - min(totals) for total in totals]
+        expect(options.first.locator(".pricebox")).to_be_visible(timeout=2000)
+        lines = price_lines(options)
+        for total, _ in lines:
+            assert re.match(r"^from €[\d,]+(?:\.\d{2})?$", total), total
+        assert_surcharges(
+            [marker for _, marker in lines], [money(total) for total, _ in lines]
         )
-        assert deltas.count("+€0") >= 1
 
 
 def test_return_deltas_are_surcharges_against_the_cheapest_return(
@@ -380,23 +392,17 @@ def test_return_deltas_are_surcharges_against_the_cheapest_return(
         re.search(r"€([\d,]+(?:\.\d{2})?) outbound", outbound.inner_text()).group(1)
     )
     outbound.click()
-    cards = page.locator("#returns > .trip")
-    expect(cards.first.locator(".delta")).to_be_visible(timeout=2000)
+    cards = page.locator("#returns > .option")
+    expect(cards.first.locator(".pricebox")).to_be_visible(timeout=2000)
 
-    deltas = normalised(cards.locator(".delta").all_inner_texts())
-    texts = cards.locator(".trip-heading").all_inner_texts()
-    totals = [
-        money(re.search(r"€([\d,]+(?:\.\d{2})?) total", text).group(1))
-        for text in texts
+    lines = price_lines(cards)
+    parts = [money(total) - outbound_price for total, _ in lines]
+    singles = [
+        money(re.search(r"€([\d,]+(?:\.\d{2})?) return", text).group(1))
+        for text in cards.locator("small").all_inner_texts()
     ]
-    assert len(deltas) == len(totals) > 1
-    for delta in deltas:
-        assert re.match(DELTA, delta), delta
-    parts = [total - outbound_price for total in totals]
-    assert [money(delta) for delta in deltas] == pytest.approx(
-        [part - min(parts) for part in parts]
-    )
-    assert "+€0" in deltas
+    assert parts == pytest.approx(singles)
+    assert_surcharges([marker for _, marker in lines], parts)
 
 
 def test_outbound_deltas_do_not_depend_on_the_sort_order(page: Page, app_url: str):
@@ -418,7 +424,7 @@ def test_outbound_deltas_do_not_depend_on_the_sort_order(page: Page, app_url: st
 def test_return_panel_says_prices_are_sums_of_one_way_tickets(page: Page, app_url: str):
     open_outbound_tab(page, app_url)
 
-    note = page.locator("#selected-context, #returns").filter(
+    note = page.locator("#selected-context, .col-note, #returns").filter(
         has_text="one-way tickets"
     )
     expect(note.first).to_be_visible(timeout=2000)
@@ -484,17 +490,18 @@ def test_nothing_confirmed_but_pending_still_shows_the_results(
 def test_every_outbound_row_says_from_and_returns_do_not(page: Page, app_url: str):
     open_outbound_tab(page, app_url)
 
-    texts = page.locator("#outbounds .option").all_text_contents()
-    assert len(texts) > 1
-    for text in texts:
-        assert re.search(r"from €[\d,]+(?:\.\d{2})? total", text), text
+    outbound_totals = [
+        total for total, _ in price_lines(page.locator("#outbounds .option"))
+    ]
+    assert len(outbound_totals) > 1
+    for total in outbound_totals:
+        assert re.match(r"^from €[\d,]+(?:\.\d{2})?$", total), total
     page.locator("#outbounds .option").first.click()
-    totals = normalised(
-        page.locator("#returns > .trip .pricebox small").all_inner_texts()
-    )
+    expect(page.locator("#returns > .option").first).to_be_visible(timeout=2000)
+    totals = [total for total, _ in price_lines(page.locator("#returns > .option"))]
     assert totals
     for total in totals:
-        assert re.match(r"^€[\d,]+(?:\.\d{2})? total$", total), total
+        assert re.match(r"^€[\d,]+(?:\.\d{2})?$", total), total
 
 
 @ONE_PER_CITY
@@ -511,9 +518,10 @@ def test_selected_outbound_survives_loading_more_of_another_city(
     chosen_city = names[index]
     chosen = groups.nth(index).locator(".option").first
     label = chosen.locator(".top strong").inner_text()
-    route = chosen.locator(".route").inner_text()
+    day, departure = day_and_departure(chosen)
     chosen.click()
-    expect(page.locator("#selected-context")).to_contain_text(route)
+    expect(page.locator("#selected-context")).to_contain_text(day)
+    expect(page.locator("#selected-context")).to_contain_text(departure)
     rome = city_group(page, "#outbounds", "Rome")
     before = rome.locator(".option").count()
 
@@ -526,7 +534,8 @@ def test_selected_outbound_survives_loading_more_of_another_city(
         .filter(has=page.locator(".top strong", has_text=label))
     )
     expect(same.first).to_have_attribute("aria-pressed", "true")
-    expect(page.locator("#selected-context")).to_contain_text(route)
+    expect(page.locator("#selected-context")).to_contain_text(day)
+    expect(page.locator("#selected-context")).to_contain_text(departure)
 
 
 @ONE_PER_CITY

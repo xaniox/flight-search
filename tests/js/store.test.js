@@ -96,6 +96,20 @@ test('showing a new run resets the view and the loading cities', () => {
   assert.deepEqual(store.runs.roundtrip.errors, {});
 });
 
+// Design note P3 §5.2: the chosen return flight lives beside the chosen
+// outbound flight in the view of each mode (LOG-DECISION-78).
+test('a new run starts without a chosen return flight', () => {
+  const store = createStore();
+  showRun(store, RUN, result(1, 'Rome'));
+
+  assert.equal(store.view.selectedReturn, null);
+
+  store.view.selectedReturn = 'some-return-id';
+  showRun(store, NEWER_RUN, result(1, 'Rome'));
+
+  assert.equal(store.view.selectedReturn, null);
+});
+
 test('toggling the active sort key reverses it and a different key starts ascending', () => {
   const store = createStore();
   const seen = ['price', 'price', 'stops', 'stops', 'travel', 'price'].map(

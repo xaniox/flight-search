@@ -147,6 +147,30 @@ export function keptSelection(rows, previous, id, sort) {
   );
 }
 
+// A connection of at least this many minutes is long (LOG-DECISION-76).
+const LONG_CONNECTION = 180;
+
+// One mark per connection of a flight: the airport it lands at, the airport
+// of the next flight (another one on a change of airport), its minutes and a
+// warning. `night` when it crosses midnight or lands before 05:00, before
+// `long` from LONG_CONNECTION.
+export function connectionMarks(option) {
+  return option.layovers.map((layover, index) => {
+    const { arrival } = option.legs[index];
+    const next = option.legs[index + 1];
+    const night =
+      arrival.slice(0, 10) !== next.departure.slice(0, 10) ||
+      arrival.slice(11, 16) < '05:00';
+    const long = layover.minutes >= LONG_CONNECTION;
+    return {
+      airport: layover.airport,
+      next: next.origin,
+      minutes: layover.minutes,
+      warning: night ? 'night' : long ? 'long' : null,
+    };
+  });
+}
+
 // Sort the compatible return flights projected by the backend.
 export function returnEntries(row, sort) {
   const entries = row.returns
