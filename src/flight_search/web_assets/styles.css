@@ -1026,7 +1026,7 @@ input[aria-invalid='true'] {
 /* Beside the outbound flights the return column sticks in view; its list
    scrolls inside, so the combination below it stays visible (V-21). The
    width matches the one-column rule of .split and NARROW in
-   outbound-first.js. */
+   results/viewport.js. */
 @media (width > 820px) {
   .returns-col {
     position: sticky;
@@ -1097,14 +1097,7 @@ input[aria-invalid='true'] {
   color: var(--text);
 }
 
-.source-note {
-  max-width: 75ch;
-  margin: 8px 0;
-  color: var(--muted);
-  font-size: 0.82rem;
-}
-
-/* Keep in step with NARROW in outbound-first.js. */
+/* Keep in step with NARROW in results/viewport.js. */
 @media (width <= 820px) {
   .split {
     grid-template-columns: minmax(0, 1fr);
@@ -1502,19 +1495,36 @@ label.check input:checked::before,
   border-radius: 0.5rem;
 }
 
-.price-matrix table {
+/* The frame both matrices share: the price matrix and the combinations of a
+   complete-pair card. */
+.matrix-table {
   width: max-content;
   min-width: 100%;
   border-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
 
-.price-matrix th,
-.price-matrix td {
+.matrix-table th,
+.matrix-table td {
   padding: 0.45rem 0.65rem;
   border-inline-end: 1px solid var(--line);
   border-block-end: 1px solid var(--line);
   background: var(--surface);
+}
+
+.matrix-table th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  text-align: start;
+  background: var(--raised);
+}
+
+.matrix-table tr > :last-child {
+  border-inline-end: 0;
+}
+
+.matrix-table tbody tr:last-child > * {
+  border-block-end: 0;
 }
 
 .price-matrix th:not(:first-child),
@@ -1523,21 +1533,6 @@ label.check input:checked::before,
   min-width: 6.5rem;
   text-align: center;
   white-space: nowrap;
-}
-
-.price-matrix th:first-child {
-  position: sticky;
-  inset-inline-start: 0;
-  text-align: start;
-  background: var(--raised);
-}
-
-.price-matrix tr > :last-child {
-  border-inline-end: 0;
-}
-
-.price-matrix tbody tr:last-child > * {
-  border-block-end: 0;
 }
 
 .matrix-found {

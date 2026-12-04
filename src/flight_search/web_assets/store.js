@@ -416,6 +416,12 @@ export function currentRun(store) {
   return store.runs[store.mode];
 }
 
+// The link that books a combination of the run as one round trip.
+export function bookingLink(runUrl, outboundId, returnId) {
+  const query = new URLSearchParams({ outbound: outboundId, return: returnId });
+  return `${runUrl}/booking?${query}`;
+}
+
 export function showRun(store, url, data, mode = store.mode, submitted = null) {
   leaveRun(store.runs[mode]);
   // By city key: `loading` while a deep search starts, `errors` when it could

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyAnswer,
+  bookingLink,
   createStore,
   formLink,
   linkedForm,
@@ -108,6 +109,15 @@ test('a new run starts without a chosen return flight', () => {
   showRun(store, NEWER_RUN, result(1, 'Rome'));
 
   assert.equal(store.view.selectedReturn, null);
+});
+
+// Design note P4 §3, §5.1: the round-trip link of a combination asks the run
+// for the booking of both flights, by their ids (LOG-DECISION-81, -88).
+test('the round-trip link of a combination names the run and both flight ids', () => {
+  assert.equal(
+    bookingLink(RUN, 'out-1105', 'ret-0825'),
+    `${RUN}/booking?outbound=out-1105&return=ret-0825`,
+  );
 });
 
 test('toggling the active sort key reverses it and a different key starts ascending', () => {
