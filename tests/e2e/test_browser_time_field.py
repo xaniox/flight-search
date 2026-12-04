@@ -3,8 +3,9 @@
 LOG-REQUIREMENT-14: the × empties the field and takes the focus away from it.
 The jump back into the field happened in Safari (LOG-DECISION-49); its causes
 are a click on the × read as a click on the field's label, and the focus the ×
-takes on mousedown. These tests run in Chromium; WebKit is not installed
-(spec-gap G4), so the label cause is checked through the markup.
+takes on mousedown. These tests run in Chromium only, so the
+label cause is checked through the markup; WebKit is installed locally and in
+CI since LOG-DECISION-111.
 
 LOG-REQUIREMENT-23: the clock of an empty time field does not cover its "any".
 """
