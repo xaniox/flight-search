@@ -37,7 +37,7 @@ from flight_search.config import (
     Coordinate,
     SearchSettings,
 )
-from flight_search.dates import DateError, parse_date, parse_weekdays
+from flight_search.dates import parse_date, parse_weekdays
 from flight_search.destinations import (
     BrowserDestinationChoice,
     DestinationChoice,
@@ -61,9 +61,11 @@ from flight_search.search import SearchProgress
 from flight_search.search_setup import (
     AirportLoader,
     SearchInputError,
+    checked,
+    checked_clock,
     parse_airline_codes,
 )
-from flight_search.windows import DepartureWindow, TimeWindowError, parse_clock
+from flight_search.windows import DepartureWindow
 
 # LOG-DECISION-99: up to 13 distinct origins share every request, so at least
 # one destination fits beside them under the limit of 14 airports; origins are
@@ -72,11 +74,22 @@ MAX_ONEWAY_ORIGINS = 13
 
 
 class OnewayError(ValueError):
-    """Invalid one-way search parameters, with the warnings found so far."""
+    """Invalid one-way search parameters, with the warnings found so far.
 
-    def __init__(self, message: str, warnings: tuple[str, ...] = ()) -> None:
+    ``field`` names the query attribute the error concerns; ``None`` means it
+    concerns several fields or none the form shows.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        warnings: tuple[str, ...] = (),
+        *,
+        field: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.warnings = tuple(warnings)
+        self.field = field
 
 
 class OnewayAborted(RuntimeError):
@@ -181,16 +194,19 @@ def _flight_rank(flight: OnewayFlight) -> tuple:
 def _origins(values: tuple[str, ...]) -> tuple[str, ...]:
     origins = tuple(dict.fromkeys(values))
     if not origins:
-        raise OnewayError("at least one origin airport is required.")
+        raise OnewayError("at least one origin airport is required.", field="origins")
     if len(origins) > MAX_ONEWAY_ORIGINS:
         raise OnewayError(
-            f"at most {MAX_ONEWAY_ORIGINS} origin airports can be searched at once."
+            f"at most {MAX_ONEWAY_ORIGINS} origin airports can be searched at once.",
+            field="origins",
         )
     for code in origins:
         try:
             resolve_airport(code)
         except ValueError as exc:
-            raise OnewayError(f"unknown origin airport code {code!r}.") from exc
+            raise OnewayError(
+                f"unknown origin airport code {code!r}.", field="origins"
+            ) from exc
     return origins
 
 
@@ -219,12 +235,15 @@ def _settings(settings: SearchSettings) -> SearchSettings:
 def _dates(
     query: OnewayQuery, today: date
 ) -> tuple[date, date, frozenset[int], tuple[date, ...]]:
-    start, end = parse_date(query.start), parse_date(query.end)
+    start = checked(OnewayError, "start", parse_date, query.start)
+    end = checked(OnewayError, "end", parse_date, query.end)
     if start < today:
-        raise OnewayError(f"start date {start} is in the past.")
+        raise OnewayError(f"start date {start} is in the past.", field="start")
     if start > end:
-        raise OnewayError(f"start date {start} is after end date {end}.")
-    weekdays = parse_weekdays(query.depart_days or WEEKDAY_NAMES)
+        raise OnewayError(f"start date {start} is after end date {end}.", field="end")
+    weekdays = checked(
+        OnewayError, "depart_days", parse_weekdays, query.depart_days or WEEKDAY_NAMES
+    )
     days = tuple(
         start + timedelta(days=offset)
         for offset in range((end - start).days + 1)
@@ -259,7 +278,7 @@ def _destinations(
             choice, airports=catalogue, center=query.center
         )
     except ValueError as exc:
-        raise OnewayError(str(exc)) from exc
+        raise OnewayError(str(exc), field="regions") from exc
     named = explicit_codes(choice)
     return selected, tuple(a for a in selected if a.iata in named), warnings
 
@@ -273,21 +292,26 @@ def prepare_oneway(
 ) -> OnewayPlan:
     """Validate the query and plan its fetches without sending a request."""
     settings = _settings(query.settings)
+    start, end, depart_days, days = _dates(query, today)
+    window = checked(
+        OnewayError,
+        None,
+        DepartureWindow,
+        after=checked_clock(OnewayError, "depart_after", query.depart_after),
+        before=checked_clock(OnewayError, "depart_before", query.depart_before),
+    )
     try:
-        start, end, depart_days, days = _dates(query, today)
-        window = DepartureWindow(
-            after=parse_clock(query.depart_after) if query.depart_after else None,
-            before=parse_clock(query.depart_before) if query.depart_before else None,
-        )
         airlines = parse_airline_codes(query.airline_codes, source=airline_source)
-    except (DateError, TimeWindowError, SearchInputError) as exc:
-        raise OnewayError(str(exc)) from exc
+    except SearchInputError as exc:
+        raise OnewayError(str(exc), field=exc.field) from exc
     origins = _origins(query.origins)
 
     catalogue = airport_loader(include_small=True)
     selected, explicit, warnings = _destinations(query, origins, catalogue)
     if not selected:
-        raise OnewayError("no destination airports selected.", tuple(warnings))
+        raise OnewayError(
+            "no destination airports selected.", tuple(warnings), field="regions"
+        )
 
     size = destination_batch_size(len(origins), query.batch_size)
     batches, _ = plan_batches(
