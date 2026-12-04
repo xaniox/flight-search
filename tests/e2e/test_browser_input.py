@@ -97,7 +97,8 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
         lambda route: route.fulfill(status=400, json={"error": "Test answer"}),
     )
     submit_button(page).click()
-    expect(page.get_by_role("status")).to_contain_text("Test answer")
+    # A 400 without a field stands below the form (design note §5.2).
+    expect(page.locator(".form-error")).to_have_text("Test answer")
     assert len(searches) == 1
 
     page.reload()
@@ -112,7 +113,7 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
     assert len(searches) == 1
 
     submit_button(page).click()
-    expect(page.get_by_role("status")).to_contain_text("Test answer")
+    expect(page.locator(".form-error")).to_have_text("Test answer")
     assert len(searches) == 2
     assert searches[-1].post_data_json["home"] == ["BCN"]
     assert searches[-1].post_data_json["airline_codes"] == ["LH"]

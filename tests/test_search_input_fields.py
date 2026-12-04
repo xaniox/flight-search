@@ -1,7 +1,11 @@
-"""Each input error of the core names the query field it concerns.
+"""Each input error of the core names the query field it concerns and reads as
+an English sentence.
 
 LOG-DECISION-43: the core sets ``field`` (the attribute name of the query) on
 the exception; ``None`` means the error concerns several fields.
+LOG-DECISION-44: the web form shows the text at the field, the CLI prints the
+same text. Each case checks the text together with its field, so a text stays
+tied to its check.
 """
 
 from datetime import date
@@ -14,30 +18,116 @@ from flight_search.dates import DateError, count_date_pairs, expand_date_pairs
 from flight_search.destinations import DestinationChoice
 
 ALL_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+WEEKDAYS = "Use mon,tue,wed,thu,fri,sat,sun."
+EMPTY_WINDOW = (
+    "Departure window crosses midnight or is empty: 18:00–10:00. "
+    "Windows must stay inside one day."
+)
+
+
+def field_and_text(error) -> tuple:
+    return getattr(error, "field", "<no field>"), str(error)
 
 
 @pytest.mark.parametrize(
-    ("changes", "field"),
+    ("changes", "field", "text"),
     [
-        ({"start": "04.12.2026"}, "start"),
-        ({"end": "13.12.2026"}, "end"),
-        ({"start": "2026-12-14", "end": "2026-12-13"}, "end"),
-        ({"depart_days": ()}, "depart_days"),
-        ({"return_days": ()}, "return_days"),
-        ({"return_days": ("someday",)}, "return_days"),
-        ({"min_nights": -1}, "min_nights"),
-        ({"min_nights": 3, "max_nights": 1}, "max_nights"),
-        ({"depart_after": "25:00"}, "depart_after"),
-        ({"depart_before": "00:00"}, "depart_before"),
-        ({"depart_after": "18:00", "depart_before": "10:00"}, "depart_before"),
-        ({"return_depart_after": "noon"}, "return_depart_after"),
-        ({"return_arrive_before": "00:00"}, "return_arrive_before"),
-        ({"home": ()}, "home"),
-        ({"home": NINE_HOMES}, "home"),
-        ({"home": ("FRA", "XXQ")}, "home"),
-        ({"destination": DestinationChoice(codes=("ZZZ",))}, "destination"),
+        ({"today": date(2026, 12, 5)}, "start", "Start date is in the past."),
+        (
+            {"start": "04.12.2026"},
+            "start",
+            "Invalid date '04.12.2026': expected YYYY-MM-DD",
+        ),
+        (
+            {"end": "13.12.2026"},
+            "end",
+            "Invalid date '13.12.2026': expected YYYY-MM-DD",
+        ),
+        (
+            {"start": "2026-12-14", "end": "2026-12-13"},
+            "end",
+            "End date is before the start date.",
+        ),
+        ({"depart_days": ()}, "depart_days", "At least one weekday is required."),
+        ({"return_days": ()}, "return_days", "At least one weekday is required."),
+        (
+            {"return_days": ("someday",)},
+            "return_days",
+            f"Unknown weekday 'someday'. {WEEKDAYS}",
+        ),
+        ({"min_nights": -1}, "min_nights", "Min. nights must be 0 or more."),
+        (
+            {"min_nights": 3, "max_nights": 1},
+            "max_nights",
+            "Max. nights must not be less than min. nights.",
+        ),
+        (
+            {"depart_after": "25:00"},
+            "depart_after",
+            "Invalid time '25:00': out of range",
+        ),
+        (
+            {"depart_before": "00:00"},
+            "depart_before",
+            "A latest departure of 00:00 is not meaningful.",
+        ),
+        (
+            {"depart_after": "18:00", "depart_before": "10:00"},
+            "depart_before",
+            EMPTY_WINDOW,
+        ),
+        (
+            {"return_depart_after": "noon"},
+            "return_depart_after",
+            "Invalid time 'noon': expected HH or HH:MM",
+        ),
+        (
+            {"return_arrive_before": "00:00"},
+            "return_arrive_before",
+            (
+                "A latest arrival of 00:00 is not meaningful; "
+                "use 23:59 for 'before midnight'."
+            ),
+        ),
+        ({"home": ()}, "home", "At least one home airport is required."),
+        (
+            {"home": NINE_HOMES},
+            "home",
+            (
+                "At most 8 home airports can be searched at once; "
+                "Google accepts 14 airports per request."
+            ),
+        ),
+        ({"home": ("FRA", "XXQ")}, "home", "Unknown home airport code XXQ."),
+        (
+            {"destination": DestinationChoice(codes=("ZZZ",))},
+            "destination",
+            "No destination airports selected.",
+        ),
+        # Friday to Saturday: no Sunday return inside the range.
+        (
+            {"end": "2026-12-05"},
+            None,
+            "No departure and return dates in the range match the weekdays and nights.",
+        ),
+        # More date pairs than one search builds (RoundtripDatePairError).
+        (
+            {
+                "end": "2036-12-04",
+                "depart_days": ALL_DAYS,
+                "return_days": ALL_DAYS,
+                "min_nights": 0,
+                "max_nights": 3000,
+            },
+            None,
+            (
+                "Date pairs (6464154) exceed the limit (100000). "
+                "Narrow the date range or the nights."
+            ),
+        ),
     ],
     ids=[
+        "start-in-the-past",
         "bad-start",
         "bad-end",
         "start-after-end",
@@ -55,52 +145,82 @@ ALL_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
         "too-many-homes",
         "unknown-home",
         "no-destination",
+        "no-date-pairs",
+        "too-many-date-pairs",
     ],
 )
-def test_roundtrip_error_names_the_query_field(changes, field):
-    assert roundtrip_error(**changes).field == field
-
-
-def test_roundtrip_start_in_the_past_names_the_start():
-    assert roundtrip_error(today=date(2026, 12, 5)).field == "start"
+def test_roundtrip_error_names_the_query_field_in_a_sentence(changes, field, text):
+    assert field_and_text(roundtrip_error(**changes)) == (field, text)
 
 
 @pytest.mark.parametrize(
-    "changes",
+    ("changes", "field", "text"),
     [
-        # Friday to Saturday: no Sunday return inside the range.
-        {"end": "2026-12-05"},
-        # More date pairs than one search builds (RoundtripDatePairError).
-        {
-            "end": "2036-12-04",
-            "depart_days": ALL_DAYS,
-            "return_days": ALL_DAYS,
-            "min_nights": 0,
-            "max_nights": 3000,
-        },
-    ],
-    ids=["no-date-pairs", "too-many-date-pairs"],
-)
-def test_roundtrip_error_of_several_fields_names_none(changes):
-    error = roundtrip_error(**changes)
-    assert hasattr(error, "field")
-    assert error.field is None
-
-
-@pytest.mark.parametrize(
-    ("changes", "field"),
-    [
-        ({"start": "2027-03-31", "end": "2027-04-02"}, "start"),
-        ({"start": "16.04.2027"}, "start"),
-        ({"end": "20.04.2027"}, "end"),
-        ({"start": "2027-04-20", "end": "2027-04-16"}, "end"),
-        ({"depart_days": ("someday",)}, "depart_days"),
-        ({"depart_after": "25:00"}, "depart_after"),
-        ({"depart_before": "00:00"}, "depart_before"),
-        ({"depart_after": "18:00", "depart_before": "10:00"}, "depart_before"),
-        ({"origins": ()}, "origins"),
-        ({"origins": FOURTEEN_ORIGINS}, "origins"),
-        ({"origins": ("LCA", "XXQ")}, "origins"),
+        (
+            {"start": "2027-03-31", "end": "2027-04-02"},
+            "start",
+            "Start date is in the past.",
+        ),
+        (
+            {"start": "16.04.2027"},
+            "start",
+            "Invalid date '16.04.2027': expected YYYY-MM-DD",
+        ),
+        (
+            {"end": "20.04.2027"},
+            "end",
+            "Invalid date '20.04.2027': expected YYYY-MM-DD",
+        ),
+        (
+            {"start": "2027-04-20", "end": "2027-04-16"},
+            "end",
+            "End date is before the start date.",
+        ),
+        (
+            {"depart_days": ("someday",)},
+            "depart_days",
+            f"Unknown weekday 'someday'. {WEEKDAYS}",
+        ),
+        (
+            {"depart_after": "25:00"},
+            "depart_after",
+            "Invalid time '25:00': out of range",
+        ),
+        (
+            {"depart_before": "00:00"},
+            "depart_before",
+            "A latest departure of 00:00 is not meaningful.",
+        ),
+        (
+            {"depart_after": "18:00", "depart_before": "10:00"},
+            "depart_before",
+            EMPTY_WINDOW,
+        ),
+        ({"origins": ()}, "origins", "At least one home airport is required."),
+        (
+            {"origins": FOURTEEN_ORIGINS},
+            "origins",
+            "At most 13 home airports can be searched at once.",
+        ),
+        ({"origins": ("LCA", "XXQ")}, "origins", "Unknown home airport code XXQ."),
+        (
+            {"countries": frozenset()},
+            "regions",
+            "No destination airports selected.",
+        ),
+        (
+            {"start": "2027-04-16", "end": "2027-04-16", "depart_days": ("mon",)},
+            None,
+            "No departure day in the range matches the weekdays.",
+        ),
+        (
+            {"settings": SearchSettings(cabin="LUXURY")},
+            None,
+            (
+                "cabin: Invalid cabin_class value: 'LUXURY'. "
+                "Valid values: ECONOMY, PREMIUM_ECONOMY, BUSINESS, FIRST"
+            ),
+        ),
     ],
     ids=[
         "start-in-the-past",
@@ -114,28 +234,13 @@ def test_roundtrip_error_of_several_fields_names_none(changes):
         "no-origin",
         "too-many-origins",
         "unknown-origin",
+        "no-destination",
+        "no-departure-day",
+        "settings",
     ],
 )
-def test_oneway_error_names_the_query_field(changes, field):
-    assert oneway_error(**changes).field == field
-
-
-def test_oneway_error_without_destination_names_the_regions():
-    assert oneway_error(countries=frozenset()).field == "regions"
-
-
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"start": "2027-04-16", "end": "2027-04-16", "depart_days": ("mon",)},
-        {"settings": SearchSettings(cabin="LUXURY")},
-    ],
-    ids=["no-departure-day", "settings"],
-)
-def test_oneway_error_of_several_fields_names_none(changes):
-    error = oneway_error(**changes)
-    assert hasattr(error, "field")
-    assert error.field is None
+def test_oneway_error_names_the_query_field_in_a_sentence(changes, field, text):
+    assert field_and_text(oneway_error(**changes)) == (field, text)
 
 
 @pytest.mark.parametrize("build", [count_date_pairs, expand_date_pairs])

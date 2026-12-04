@@ -30,6 +30,9 @@ export default {
     // The field text while nothing is chosen.
     placeholder: String,
     single: Boolean,
+    // The form field it stands for, and its error, shown below the field.
+    name: { type: String, default: null },
+    error: { type: String, default: null },
   },
   emits: ['update:modelValue'],
   setup(props, { emit }) {
@@ -145,6 +148,7 @@ export default {
 
     return {
       labelId: `${id}-label`,
+      errorId: computed(() => (props.error ? `error-${props.name}` : null)),
       listId: `${id}-list`,
       state,
       shown,
@@ -168,7 +172,7 @@ export default {
       <span class="picker-label" :id="labelId">{{ label }}</span>
       <div
         class="combo-field"
-        :class="{ 'has-text': shown.clearable }"
+        :class="{ 'has-text': shown.clearable, invalid: error }"
         @mousedown="onFieldDown"
       >
         <span
@@ -192,6 +196,8 @@ export default {
           :aria-controls="listId"
           :aria-activedescendant="activeDescendant"
           :aria-labelledby="labelId"
+          :aria-invalid="error ? 'true' : null"
+          :aria-describedby="errorId"
           autocomplete="off"
           spellcheck="false"
           :placeholder="shown.chips.length ? null : placeholder"
@@ -279,6 +285,7 @@ export default {
           ></div>
         </template>
       </div>
+      <p v-if="error" :id="errorId" class="field-error">{{ error }}</p>
     </div>
   `,
 };

@@ -1,1 +1,1 @@
-Error: no destination airports selected.
+Error: No destination airports selected.

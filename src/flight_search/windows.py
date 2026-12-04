@@ -60,7 +60,7 @@ class DepartureWindow:
     def __post_init__(self) -> None:
         if self.before is not None and self.before == time(0, 0):
             raise TimeWindowError(
-                "A latest departure of 00:00 is not meaningful", field="depart_before"
+                "A latest departure of 00:00 is not meaningful.", field="depart_before"
             )
         if (
             self.after is not None
@@ -120,7 +120,7 @@ class ReturnWindow:
     def __post_init__(self) -> None:
         if self.arrive_before is not None and self.arrive_before == time(0, 0):
             raise TimeWindowError(
-                "A latest arrival of 00:00 is not meaningful; use 23:59 for 'before midnight'",
+                "A latest arrival of 00:00 is not meaningful; use 23:59 for 'before midnight'.",
                 field="return_arrive_before",
             )
 

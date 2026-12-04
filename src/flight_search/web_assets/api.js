@@ -17,8 +17,10 @@ export async function json(
     if (data === null) throw new Error(fallback);
     return data;
   }
+  // An answer to invalid input names the form field it concerns, if any.
   throw Object.assign(new Error(data?.error || fallback), {
     status: response.status,
+    field: data?.field ?? null,
   });
 }
 

@@ -265,6 +265,25 @@ def _city_name(payload: dict, city_key: str) -> str:
     )
 
 
+# The query fields whose form field has another name; the form shows the three
+# destination kinds in one picker.
+_FORM_FIELD = {
+    "origins": "home",
+    "regions": "destination",
+    "countries": "destination",
+    "airports": "destination",
+}
+
+
+def _input_error(exc: ValueError) -> dict[str, str]:
+    """The answer to invalid input: its text and, if known, the form field."""
+    answer = {"error": str(exc)}
+    field = getattr(exc, "field", None)
+    if field:
+        answer["field"] = _FORM_FIELD.get(field, field)
+    return answer
+
+
 def _json_defaults(
     defaults: RoundtripQuery, configured_regions: Mapping[str, frozenset[str]]
 ) -> dict:
@@ -306,9 +325,9 @@ def _json_defaults(
         caption = (
             ", ".join(choice.codes)
             if choice.codes
-            else (f"Wochenendumkreis · {', '.join(countries)}")
+            else (f"Weekend radius · {', '.join(countries)}")
         )
-        preset = {"id": preset_id, "label": f"Voreinstellung · {caption}"}
+        preset = {"id": preset_id, "label": f"Configured · {caption}"}
         regions = [preset_id]
         countries = []
     elif configured_regions.get(choice.region) == choice.countries:
@@ -567,7 +586,7 @@ def create_app(
                 request_limit=None,
             )
         except ValueError as exc:
-            return jsonify(error=str(exc)), 400
+            return jsonify(_input_error(exc)), 400
         except AirportDataError as exc:
             return jsonify(error=str(exc)), 500
 
