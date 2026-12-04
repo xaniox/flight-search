@@ -1,3 +1,5 @@
+import { search, searchable } from './picker/core.js';
+
 function clearButton(label, className) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -25,11 +27,6 @@ export function setupPicker(id, name, groups, defaults, placeholder) {
   const choices = new Map(
     groups.flatMap(([, items]) => items.map((item) => [item[0], item[2]])),
   );
-  const normalized = (value) =>
-    value
-      .toLocaleLowerCase('en')
-      .normalize('NFD')
-      .replace(/\p{Diacritic}/gu, '');
   for (const [heading, items] of groups) {
     const group = document.createElement('fieldset');
     const legend = document.createElement('legend');
@@ -50,9 +47,7 @@ export function setupPicker(id, name, groups, defaults, placeholder) {
         else selected.delete(value);
         updateSummary();
       });
-      // The search keywords, normalised once (design note §5.2).
-      const keywords = normalized(caption + ' ' + (shortCode || ''));
-      fields.set(row, { keywords, words: keywords.split(/[^\p{L}\p{N}]+/u) });
+      fields.set(row, searchable(caption + ' ' + (shortCode || '')));
       group.append(row);
     }
     const more = document.createElement('button');
@@ -107,23 +102,8 @@ export function setupPicker(id, name, groups, defaults, placeholder) {
       summary.append(chip);
     }
   }
-  // A whole word that equals the query (an airport code such as LCA) ranks
-  // first, then a caption that starts with it, then a word that starts with
-  // it, then any other substring; rows of equal rank keep their order.
-  function rank({ keywords, words }, query) {
-    if (!query) return 0;
-    if (words.includes(query)) return 0;
-    if (keywords.startsWith(query)) return 1;
-    if (words.some((word) => word.startsWith(query))) return 2;
-    return 3;
-  }
   function matchingRows({ fields }) {
-    const query = normalized(input.value.trim());
-    return [...fields]
-      .filter(([, { keywords }]) => keywords.includes(query))
-      .map(([row, field]) => [row, rank(field, query)])
-      .sort(([, a], [, b]) => a - b)
-      .map(([row]) => row);
+    return search(fields, input.value);
   }
   function filterOptions() {
     for (const optionGroup of optionGroups) {
