@@ -1,148 +1,122 @@
 """Search clearing and selected-option removal in browser pickers."""
 
 import pytest
+from picker_controls import chip_remove, chips, combobox, field, listbox, option
 from playwright.sync_api import Page, expect
 
 PICKERS = (
-    ("home-picker", "Search airports", "home", "FRA", "Remove FRA", False),
+    ("Home airports", "home", "FRA", "Remove FRA", False),
     (
-        "destination-picker",
-        "Search destination regions and countries",
+        "Destinations",
         "destination",
         "region:europe",
         "Remove Europe and neighbouring countries",
         True,
     ),
-    (
-        "airline-picker",
-        "Search airlines",
-        "airline_codes",
-        "LH",
-        "Remove LH",
-        True,
-    ),
+    ("Airlines", "airline_codes", "LH", "Remove LH", True),
 )
+
+
+def clear_button(page: Page, picker: str):
+    return field(page, picker).get_by_role(
+        "button", name="Clear search text", exact=True
+    )
 
 
 @pytest.mark.parametrize(
-    ("picker_id", "search_name", "option_value"),
+    ("picker", "option_label", "selection"),
     [
-        ("home-picker", "Search airports", "LIS"),
-        (
-            "destination-picker",
-            "Search destination regions and countries",
-            "country:IT",
-        ),
-        ("airline-picker", "Search airlines", "A3"),
+        ("Home airports", "LIS", ["FRA"]),
+        ("Destinations", "Italy", ["Europe and neighbouring countries"]),
+        ("Airlines", "A3", []),
     ],
 )
-def test_search_clear_x_restores_options_without_closing_or_changing_selection(
-    page: Page, app_url: str, picker_id: str, search_name: str, option_value: str
+def test_search_clear_x_and_escape_restore_options_without_changing_selection(
+    page: Page, app_url: str, picker: str, option_label: str, selection: list
 ):
     page.goto(app_url)
-    picker = page.locator(f"#{picker_id}")
-    picker.locator("summary").click()
-    search = page.get_by_role("searchbox", name=search_name)
-    search.fill("no matching choice")
-    expect(picker.locator(".picker-empty")).to_be_visible()
+    box = combobox(page, picker)
+    box.click(timeout=5000)
+    expect(clear_button(page, picker)).to_be_hidden()
+    box.fill("no matching choice")
+    expect(listbox(page, picker)).to_contain_text("No suggestions")
 
-    # Click the native X at the right edge inside the active search field.
-    box = search.bounding_box()
-    assert box is not None
-    page.mouse.click(box["x"] + box["width"] - 18, box["y"] + box["height"] / 2)
-
-    expect(search).to_have_value("")
-    expect(picker).to_have_attribute("open", "")
-    expect(
-        picker.locator(f'input[type="checkbox"][value="{option_value}"]')
-    ).to_be_visible()
-    if picker_id == "home-picker":
-        expect(picker.locator('[name="home"][value="FRA"]')).to_be_checked()
-    elif picker_id == "destination-picker":
-        expect(
-            picker.locator('[name="destination"][value="region:europe"]')
-        ).to_be_checked()
-    else:
-        expect(picker.locator('[name="airline_codes"][value="LH"]')).not_to_be_checked()
-
-
-@pytest.mark.parametrize(
-    ("picker_id", "search_name"),
-    [
-        ("home-picker", "Search airports"),
-        ("destination-picker", "Search destination regions and countries"),
-        ("airline-picker", "Search airlines"),
-    ],
-)
-def test_search_clear_control_is_named_and_keyboard_activatable(
-    page: Page, app_url: str, picker_id: str, search_name: str
-):
-    page.goto(app_url)
-    picker = page.locator(f"#{picker_id}")
-    picker.locator("summary").click()
-    search = page.get_by_role("searchbox", name=search_name)
-    search.fill("no matching choice")
-    clear = picker.get_by_role("button", name="Clear search text", exact=True)
+    # The × sits inside the field, where the arrow is without search text. It
+    # is named but no tab stop.
+    clear = clear_button(page, picker)
     expect(clear).to_be_visible()
+    assert clear.evaluate("element => element.tabIndex") == -1
+    x, area = clear.bounding_box(), field(page, picker).bounding_box()
+    assert area["x"] <= x["x"] and x["x"] + x["width"] <= area["x"] + area["width"]
+    assert area["y"] <= x["y"] and x["y"] + x["height"] <= area["y"] + area["height"]
+    clear.click()
 
-    if page.context.browser.browser_type.name == "webkit":
-        assert clear.evaluate("element => element.tabIndex") == 0
-        clear.focus()
-    else:
-        search.press("Tab")
-    expect(clear).to_be_focused()
-    page.keyboard.press("Enter")
+    expect(box).to_have_value("")
+    expect(box).to_be_focused()
+    expect(listbox(page, picker)).to_be_visible()
+    expect(option(page, picker, option_label)).to_be_visible()
+    expect(chips(page, picker)).to_have_text(selection)
+    expect(clear).to_be_hidden()
 
-    expect(search).to_have_value("")
-    expect(picker.locator(".picker-empty")).to_be_hidden()
-    expect(picker).to_have_attribute("open", "")
+    # Escape clears the search text the same way.
+    box.fill("no matching choice")
+    expect(clear).to_be_visible()
+    box.press("Escape")
+
+    expect(box).to_have_value("")
+    expect(box).to_be_focused()
+    expect(listbox(page, picker)).to_be_visible()
+    expect(listbox(page, picker)).not_to_contain_text("No suggestions")
+    expect(chips(page, picker)).to_have_text(selection)
+
+    # Tab leaves the field and passes the ×.
+    box.fill("no matching choice")
+    expect(clear).to_be_visible()
+    box.press("Tab")
+    expect(clear).not_to_be_focused()
+    expect(box).not_to_be_focused()
 
 
 @pytest.mark.parametrize(
-    (
-        "picker_id",
-        "search_name",
-        "field_name",
-        "value",
-        "remove_name",
-        "initially_open",
-    ),
+    ("picker", "field_name", "value", "remove_name", "initially_open"),
     PICKERS,
 )
-def test_selected_chip_remove_updates_checkbox_request_and_reload(
+def test_selected_chip_remove_updates_option_request_and_reload(
     page: Page,
     app_url: str,
-    picker_id: str,
-    search_name: str,
+    picker: str,
     field_name: str,
     value: str,
     remove_name: str,
     initially_open: bool,
 ):
     page.goto(app_url)
-    picker = page.locator(f"#{picker_id}")
+    chip = remove_name.removeprefix("Remove ")
+    box = combobox(page, picker)
     if field_name == "airline_codes":
-        picker.locator("summary").click()
-        page.get_by_role("searchbox", name=search_name).fill("LH")
-        picker.locator('[name="airline_codes"][value="LH"]').check()
+        box.click(timeout=5000)
+        box.fill("LH")
+        option(page, picker, "LH").click()
+        expect(chips(page, picker)).to_have_text(["LH"])
     elif initially_open:
-        picker.locator("summary").click()
+        box.click(timeout=5000)
 
-    remove = page.get_by_role("button", name=remove_name, exact=True)
+    remove = chip_remove(page, picker, chip)
     expect(remove).to_be_visible()
     remove.click()
 
-    expect(
-        picker.locator(f'[name="{field_name}"][value="{value}"]')
-    ).not_to_be_checked()
-    expect(picker.locator("summary")).not_to_contain_text(value)
-    if initially_open:
-        expect(picker).to_have_attribute("open", "")
-        picker.locator("summary").focus()
-        page.keyboard.press("Escape")
-    else:
-        expect(picker).not_to_have_attribute("open", "")
+    expect(chips(page, picker)).not_to_contain_text([chip])
     expect(remove).to_have_count(0)
+    if initially_open:
+        expect(listbox(page, picker)).to_be_visible()
+        box.fill(chip if field_name != "destination" else "Europe")
+        expect(option(page, picker, chip)).to_have_attribute("aria-selected", "false")
+        box.fill("")
+        box.press("Escape")
+    else:
+        # Removing a chip leaves a closed list closed.
+        expect(listbox(page, picker)).to_be_hidden()
+    expect(listbox(page, picker)).to_be_hidden()
 
     page.route(
         "**/api/searches",
@@ -164,7 +138,5 @@ def test_selected_chip_remove_updates_checkbox_request_and_reload(
 
     page.reload()
     expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
-    expect(page.locator(f"#{picker_id} summary")).not_to_contain_text(value)
-    expect(
-        page.locator(f'#{picker_id} [name="{field_name}"][value="{value}"]')
-    ).not_to_be_checked()
+    expect(chips(page, picker)).not_to_contain_text([chip])
+    expect(chip_remove(page, picker, chip)).to_have_count(0)

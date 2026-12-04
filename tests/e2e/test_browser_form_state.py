@@ -11,6 +11,7 @@ body of the start request.
 from __future__ import annotations
 
 import pytest
+from picker_controls import choose
 from playwright.sync_api import Page, expect
 
 KEY = "flight-search:roundtrip-search-input"
@@ -190,9 +191,7 @@ def test_an_edit_saves_what_the_form_would_submit(page: Page, app_url: str):
     expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
     page.locator("summary", has_text="More search filters").click()
     page.locator("[name=depart_days][value=mon]").check()
-    page.locator("#airline-picker summary").click()
-    page.get_by_role("searchbox", name="Search airlines").fill("LH")
-    page.locator("[name=airline_codes][value=LH]").check()
+    choose(page, "Airlines", "LH", "LH")
     page.get_by_label("Max. nights").fill("5")
 
     saved, submitted = page.locator("#search").evaluate(
@@ -200,7 +199,15 @@ def test_an_edit_saves_what_the_form_would_submit(page: Page, app_url: str):
         " [...new FormData(form)]]",
         KEY,
     )
-    assert saved == submitted
+    # LOG-DECISION-38 (G9): the pickers are no form controls any more (design note
+    # §4.2), so their values are compared with the chosen options instead.
+    pickers = ("home", "destination", "airline_codes")
+    assert [entry for entry in saved if entry[0] not in pickers] == submitted
+    assert [entry for entry in saved if entry[0] in pickers] == [
+        ["home", "FRA"],
+        ["destination", "region:europe"],
+        ["airline_codes", "LH"],
+    ]
 
 
 def test_an_edit_before_the_catalogs_are_loaded_keeps_the_saved_entries(
