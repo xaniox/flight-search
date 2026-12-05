@@ -23,7 +23,12 @@ from flight_search.combine import (
 from flight_search.config import SearchSettings
 from flight_search.discover import SingleKey
 from flight_search.fli_api import RequestBudget
-from flight_search.leg_options import LegTransport, check_cancelled, fetch_leg_options
+from flight_search.leg_options import (
+    LegTransport,
+    cached_leg_options,
+    check_cancelled,
+    fetch_leg_options,
+)
 from flight_search.windows import DepartureWindow, ReturnWindow, restrictions_key
 
 logger = logging.getLogger(__name__)
@@ -105,6 +110,25 @@ def fetch_options(
         len(options),
     )
     return options
+
+
+def cached_options(
+    *,
+    home: tuple[str, ...],
+    city_codes: tuple[str, ...],
+    day: date,
+    direction: str,
+    restrictions,
+    settings: SearchSettings,
+    cache: Cache,
+) -> list[FlightOption] | None:
+    """The options ``fetch_options`` would return from the cache, or None.
+
+    Sends no request; an entry that is missing or expired gives None. A missing
+    entry is not counted as a cache miss, as nothing was fetched instead.
+    """
+    key = _detail_key(home, city_codes, day, direction, settings, restrictions)
+    return cached_leg_options(key, cache) if cache.fresh(key) else None
 
 
 def _roundtrip(

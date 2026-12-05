@@ -40,6 +40,11 @@ def check_cancelled(cancel: Event | None) -> None:
         raise SearchCancelled
 
 
+def cached_leg_options(key: dict, cache: Cache) -> list[FlightOption] | None:
+    """The cached options under ``key``, or None; never sends a request."""
+    return options_from_cache(cache.get(key))
+
+
 def fetch_leg_options(
     key: dict,
     *,
@@ -62,7 +67,7 @@ def fetch_leg_options(
     ``before_request`` after it, right before the transport call.
     """
     check_cancelled(cancel)
-    options = options_from_cache(cache.get(key))
+    options = cached_leg_options(key, cache)
     if options is not None:
         return options
     if before_acquire:

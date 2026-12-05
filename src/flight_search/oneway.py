@@ -55,6 +55,7 @@ from flight_search.leg_options import (
     LegTransport,
     OnewayCancelled,
     SearchCancelled,
+    cached_leg_options,
     fetch_leg_options,
 )
 from flight_search.search import SearchProgress
@@ -393,8 +394,6 @@ def fetch_oneway(
 ) -> OnewayOutcome:
     """Fetch one day and destination set; a failure is recorded, not raised."""
     restrictions = plan.window.restrictions()
-    # The cache key ignores the order in which the origins were given.
-    home_key = tuple(sorted(plan.origins))
     outcome = OnewayOutcome()
     if cancel is not None and cancel.is_set():
         outcome.skipped = True
@@ -405,7 +404,7 @@ def fetch_oneway(
 
     try:
         options = fetch_leg_options(
-            batch_key(home_key, codes, day, "out", plan.settings, restrictions),
+            _key(plan, day, codes),
             home=plan.origins,
             codes=codes,
             day=day,
@@ -429,12 +428,48 @@ def fetch_oneway(
         )
         outcome.failure = OnewayFailure(day, codes, message)
         return outcome
+    outcome.flights = _flights(plan, day, codes, options)
+    return outcome
+
+
+def _key(plan: OnewayPlan, day: date, codes: tuple[str, ...]) -> dict:
+    # The cache key ignores the order in which the origins were given.
+    return batch_key(
+        tuple(sorted(plan.origins)),
+        codes,
+        day,
+        "out",
+        plan.settings,
+        plan.window.restrictions(),
+    )
+
+
+def _flights(
+    plan: OnewayPlan,
+    day: date,
+    codes: tuple[str, ...],
+    options: list[FlightOption],
+) -> list[OnewayFlight]:
+    """The fetched options of a day and destination set that match the plan."""
     options = filter_departures(options, plan.window)
     options = filter_airlines(options, plan.airlines, plan.allow_codeshare)
-    outcome.flights = [
+    return [
         OnewayFlight(day, option) for option in options if option.destination in codes
     ]
-    return outcome
+
+
+def cached_oneway(
+    plan: OnewayPlan, day: date, codes: tuple[str, ...], cache: Cache
+) -> OnewayOutcome | None:
+    """What ``fetch_oneway`` would bring from the cache, or None; sends no request.
+
+    A missing entry is not counted as a cache miss, as nothing was fetched.
+    """
+    key = _key(plan, day, codes)
+    options = cached_leg_options(key, cache) if cache.fresh(key) else None
+    if options is None:
+        return None
+    return OnewayOutcome(flights=_flights(plan, day, codes, options))
 
 
 def run_oneway(
