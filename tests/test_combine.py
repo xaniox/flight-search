@@ -7,9 +7,9 @@ from flight_search.combine import (
     combine_itineraries,
     filter_departures,
     filter_return_legs,
-    options_from_results,
     reduce_best,
 )
+from flight_search.fli_api import options_from_results
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 

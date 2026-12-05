@@ -120,7 +120,6 @@ def test_restrictions_key_dumps_set_fields_only():
         after=time(17, 30), before=time(21, 15)
     ).restrictions()
 
-    assert restrictions_key(restrictions) == restrictions.model_dump(exclude_none=True)
     assert restrictions_key(restrictions) == {
         "earliest_departure": 17,
         "latest_departure": 21,

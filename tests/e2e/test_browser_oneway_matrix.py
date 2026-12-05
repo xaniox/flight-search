@@ -22,7 +22,7 @@ def test_oneway_matrix_pages_and_changes_origin_without_filtering_the_list(
             **kwargs,
         )
 
-    monkeypatch.setattr(fli_api, "detail_results", fetch)
+    monkeypatch.setattr(fli_api, "_search_results", fetch)
     page.goto(app_url)
     submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()

@@ -11,8 +11,7 @@ import io
 import urllib.request
 from pathlib import Path
 
-from fli.models.airport import AIRPORT_NAMES
-
+from flight_search import fli_api
 from flight_search.config import MEDIUM_LARGE
 
 OURAIRPORTS_URL = "https://davidmegginson.github.io/ourairports-data/airports.csv"
@@ -42,6 +41,7 @@ def fetch_ourairports(url: str = OURAIRPORTS_URL, timeout: int = 90) -> str:
 def build_rows(text: str) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     seen: set[str] = set()
+    known = fli_api.known_airports()
     reader = csv.DictReader(io.StringIO(text))
     for record in reader:
         if record.get("scheduled_service") != "yes":
@@ -55,7 +55,7 @@ def build_rows(text: str) -> list[dict[str, str]]:
         code = (record.get("iata_code") or "").strip().upper()
         if not code or code in seen:
             continue
-        if code not in AIRPORT_NAMES:
+        if code not in known:
             # fli cannot query airports missing from its enum.
             continue
         seen.add(code)

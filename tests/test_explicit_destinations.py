@@ -31,7 +31,7 @@ DATES = 4  # distinct departure plus return dates of PAIRS
 def _search(monkeypatch, tmp_path, *, progress=None, **changes):
     from flight_search.search import run_search
 
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
     budget = RequestBudget(1000)
     # ttl 0: the disk cache is off, every fetch costs one request.
     cache = Cache(directory=tmp_path, ttl=timedelta(0))
@@ -159,7 +159,7 @@ def test_confirmation_fetches_an_explicit_airport_whose_single_fetch_failed(
     fetches = _count_leg_fetches(monkeypatch)
     from flight_search.search import run_search
 
-    monkeypatch.setattr(fli_api, "detail_results", detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", detail_results)
     result = run_search(
         _request(explicit=frozenset({"GRO"})),
         cache=Cache(directory=tmp_path, ttl=timedelta(0)),

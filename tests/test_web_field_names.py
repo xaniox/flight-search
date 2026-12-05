@@ -37,7 +37,7 @@ def rejected(client, fields):
 def fetch(monkeypatch):
     """A one-way search fetches through fli_api, not the runner: no flights."""
     fetch = Mock(side_effect=AssertionError("A rejected body must not fetch"))
-    monkeypatch.setattr(fli_api, "detail_results", fetch)
+    monkeypatch.setattr(fli_api, "_search_results", fetch)
     return fetch
 
 

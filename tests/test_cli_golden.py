@@ -1,7 +1,7 @@
 """Approved output of the roundtrip command (PRTWO-CRITERION-04).
 
 The safety net of the search-core refactoring: ``cli.main`` runs offline
-against a fake ``fli_api.detail_results``, a fixed airport list, a frozen
+against a fake ``fli_api._search_results``, a fixed airport list, a frozen
 "today" and a tmp cache, and its stdout, stderr and exit code must equal the
 approved files under ``tests/golden/`` (``<case>.txt`` and
 ``<case>.stderr.txt``). Record them once with ``GOLDEN_UPDATE=1``.
@@ -26,7 +26,6 @@ from fake_flights import (
     failing_batch_detail_results,
     fake_detail_results,
 )
-from fli.search.exceptions import SearchHTTPError, SearchParseError
 
 from flight_search import cli, fli_api
 
@@ -73,7 +72,7 @@ class FrozenDate(date):
 
 @pytest.fixture
 def offline(monkeypatch, tmp_path):
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
     # cli looks today up as ``date.today()`` on its module-level ``date``.
     monkeypatch.setattr(cli, "date", FrozenDate)
@@ -121,7 +120,7 @@ def _check_golden(filename: str, out: str) -> None:
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_roundtrip_output_matches_golden(case, offline, capsys, monkeypatch):
     if case in FAKES:
-        monkeypatch.setattr(fli_api, "detail_results", FAKES[case])
+        monkeypatch.setattr(fli_api, "_search_results", FAKES[case])
     code = cli.main([*BASE_ARGS, "--cache-dir", str(offline), *CASES[case]])
     captured = capsys.readouterr()
     assert code == EXPECTED_EXIT.get(case, 0)
@@ -132,12 +131,18 @@ def test_roundtrip_output_matches_golden(case, offline, capsys, monkeypatch):
 
 
 def test_discovery_abort_reports_the_causes(offline, capsys, monkeypatch):
-    def fail(origins, destinations, *args, **kwargs):
-        if destinations == ["GRO"]:
-            raise SearchParseError("Search page carried no ds:1 payload")
-        raise SearchHTTPError("Rate limited", status_code=429)
+    def fail(home, codes, day, direction, *args):
+        if direction == "out" and list(codes) == ["GRO"]:
+            raise fli_api.ProviderError(
+                "Search page carried no ds:1 payload",
+                status_code=None,
+                kind="SearchParseError",
+            )
+        raise fli_api.ProviderError(
+            "Rate limited", status_code=429, kind="SearchHTTPError"
+        )
 
-    monkeypatch.setattr(fli_api, "detail_results", fail)
+    monkeypatch.setattr(fli_api, "fetch_leg", fail)
     code = cli.main(
         [
             *BASE_ARGS,
@@ -230,7 +235,7 @@ def test_debug_logs_confirmation_roundtrip_and_upstream_to_stderr(
         logging.getLogger("fli.search._tfs").debug("fli debug marker")
         return fake_detail_results(*args, **kwargs)
 
-    monkeypatch.setattr(fli_api, "detail_results", log_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", log_detail_results)
     args = [
         *BASE_ARGS,
         "--cache-dir",
@@ -251,7 +256,7 @@ def test_debug_logs_confirmation_roundtrip_and_upstream_to_stderr(
     assert re.search(r"Round-trip +\| .* · Google in \d+ ms", cold.err)
 
     unexpected_request = Mock(side_effect=AssertionError("unexpected upstream request"))
-    monkeypatch.setattr(fli_api, "detail_results", unexpected_request)
+    monkeypatch.setattr(fli_api, "_search_results", unexpected_request)
     assert cli.main(args) == 0
     warm = capsys.readouterr()
     unexpected_request.assert_not_called()
@@ -333,7 +338,7 @@ def test_cli_enforces_max_requests_before_fetching(
     command, offline, capsys, monkeypatch
 ):
     fetch = Mock(side_effect=AssertionError("Over-budget CLI run must not fetch"))
-    monkeypatch.setattr(fli_api, "detail_results", fetch)
+    monkeypatch.setattr(fli_api, "_search_results", fetch)
     _, *shared_args = BASE_ARGS
 
     code = cli.main(
@@ -377,7 +382,7 @@ def _requests_of(command, offline, capsys, monkeypatch):
         calls.append((tuple(origins), tuple(destinations), travel_date))
         return fake_detail_results(origins, destinations, travel_date, *args, **kwargs)
 
-    monkeypatch.setattr(fli_api, "detail_results", counting)
+    monkeypatch.setattr(fli_api, "_search_results", counting)
     _, *rest = BASE_ARGS
     code = cli.main(
         [command, *rest, "--cache-dir", str(offline / command), "--compare-roundtrip"]

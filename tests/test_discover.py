@@ -8,10 +8,9 @@ from gated_pool import Gate
 
 from flight_search import discover, fli_api
 from flight_search.cache import Cache
-from flight_search.combine import options_from_results
 from flight_search.config import SearchSettings
 from flight_search.discover import batch_codes, batch_key, run_discovery
-from flight_search.fli_api import RequestBudget, max_destinations
+from flight_search.fli_api import RequestBudget, max_destinations, options_from_results
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 
@@ -81,7 +80,7 @@ def test_discovery_batches_and_records_prices(monkeypatch, tmp_path):
             return [FakeResult("FRA", destinations[0], 50.0, when)]
         return [FakeResult(origins[0], "FRA", 60.0, when)]
 
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail)
 
     cache = Cache(directory=tmp_path, ttl=timedelta(0))
     result = run_discovery(
@@ -127,7 +126,7 @@ def test_discovery_applies_exact_departure_window(monkeypatch, tmp_path):
             return [FakeResult("FRA", destinations[0], 50.0, when)]
         return []
 
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail)
 
     result = run_discovery(
         destinations=("BCN",),
@@ -195,7 +194,7 @@ def _discover(cache, *, depart_window, return_window, depart=True):
 
 def test_cached_discovery_honours_minute_window_outbound(monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(fli_api, "detail_results", _two_flight_detail(calls))
+    monkeypatch.setattr(fli_api, "_search_results", _two_flight_detail(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
 
     first = _discover(
@@ -217,7 +216,7 @@ def test_cached_discovery_honours_minute_window_outbound(monkeypatch, tmp_path):
 
 def test_cached_discovery_honours_minute_window_return(monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(fli_api, "detail_results", _two_flight_detail(calls))
+    monkeypatch.setattr(fli_api, "_search_results", _two_flight_detail(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
 
     first = _discover(
@@ -242,7 +241,7 @@ def test_cached_discovery_honours_minute_window_return(monkeypatch, tmp_path):
 def test_discovery_caches_unfiltered_flights_of_batch(monkeypatch, tmp_path):
     calls = []
     fake = _two_flight_detail(calls)
-    monkeypatch.setattr(fli_api, "detail_results", fake)
+    monkeypatch.setattr(fli_api, "_search_results", fake)
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
 
     # 18:00+ admits neither flight, yet both belong in the cached payload.
@@ -268,7 +267,7 @@ def test_discovery_caches_unfiltered_flights_of_batch(monkeypatch, tmp_path):
 
 def test_discovery_ignores_old_format_cache_entry(monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(fli_api, "detail_results", _two_flight_detail(calls))
+    monkeypatch.setattr(fli_api, "_search_results", _two_flight_detail(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     window = DepartureWindow(after=time(17, 0))
     key = batch_key(
@@ -304,7 +303,7 @@ def _seed_out_key_payload(cache, payload, window):
 
 def test_discovery_treats_undecodable_cached_list_as_miss(monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(fli_api, "detail_results", _two_flight_detail(calls))
+    monkeypatch.setattr(fli_api, "_search_results", _two_flight_detail(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     window = DepartureWindow(after=time(17, 0))
     key = _seed_out_key_payload(cache, [{"price": 1}], window)
@@ -325,7 +324,7 @@ def test_discovery_counts_old_format_entry_without_version_as_miss(
     monkeypatch, tmp_path
 ):
     calls = []
-    monkeypatch.setattr(fli_api, "detail_results", _two_flight_detail(calls))
+    monkeypatch.setattr(fli_api, "_search_results", _two_flight_detail(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     window = DepartureWindow(after=time(17, 0))
     old_key = {
@@ -384,7 +383,7 @@ def _discover_with_budget(cache, budget):
 
 def test_discovery_warm_cache_charges_no_budget(monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(fli_api, "detail_results", _two_flight_detail(calls))
+    monkeypatch.setattr(fli_api, "_search_results", _two_flight_detail(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(10)
 
@@ -399,7 +398,7 @@ def test_discovery_warm_cache_charges_no_budget(monkeypatch, tmp_path):
 
 def test_discovery_cached_empty_list_is_a_hit(monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(fli_api, "detail_results", _two_flight_detail(calls))
+    monkeypatch.setattr(fli_api, "_search_results", _two_flight_detail(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(10)
     _seed_out_key_payload(cache, [], DepartureWindow())

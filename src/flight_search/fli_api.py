@@ -1,4 +1,9 @@
-"""Thin, thread-safe wrappers around the ``fli`` search API."""
+"""Thin, thread-safe wrappers around the ``fli`` search API.
+
+The only module that imports ``fli``; its objects never leave it (ADR 0002).
+Results leave as ``FlightOption`` values, airports as IATA code strings and
+provider failures as ``ProviderError``.
+"""
 
 from __future__ import annotations
 
@@ -6,19 +11,32 @@ import logging
 import threading
 from collections.abc import Iterable
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from fli.core import build_flight_segments, parse_cabin_class, parse_max_stops
+from fli.core import (
+    build_flight_segments,
+    format_validation_error,
+    parse_cabin_class,
+    parse_max_stops,
+)
 from fli.models import (
+    Airline,
     Airport,
     FlightSearchFilters,
     PassengerInfo,
+    SeatType,
     SortBy,
     TimeRestrictions,
 )
 from fli.search import SearchFlights
+from fli.search.exceptions import SearchClientError, SearchHTTPError
+from pydantic import ValidationError
 
+from flight_search.combine import FlightOption, LegInfo
 from flight_search.config import SearchSettings
+
+if TYPE_CHECKING:
+    from flight_search.windows import HourBounds
 
 # fli logs one warning per row that references an airport missing from its enum.
 # Those rows are still usable by us, so keep the log clean.
@@ -32,6 +50,16 @@ MAX_DESTINATIONS_PER_BATCH = 10
 
 class BudgetExceeded(RuntimeError):
     """Raised when the configured request budget would be exceeded."""
+
+
+class ProviderError(RuntimeError):
+    """A failure of the flight provider, with its HTTP status code if known."""
+
+    def __init__(self, message: str, *, status_code: int | None, kind: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.kind = kind
+        """The provider's name for the failure, used where no status code is known."""
 
 
 class RequestBudget:
@@ -57,11 +85,58 @@ class RequestBudget:
             return self._count
 
 
-def resolve_airport(code: str) -> Airport:
+def _airport(code: str) -> Airport:
     try:
         return getattr(Airport, code.upper())
     except AttributeError as exc:
         raise ValueError(f"Unknown airport IATA code {code!r}") from exc
+
+
+def resolve_airport(code: str) -> str:
+    """The upper-case IATA code; ``ValueError`` when the provider does not know it."""
+    return _airport(code).name
+
+
+def known_airports() -> frozenset[str]:
+    """The IATA codes of every airport the provider can query."""
+    from fli.models.airport import AIRPORT_NAMES
+
+    return frozenset(AIRPORT_NAMES)
+
+
+def airlines() -> list[tuple[str, str]]:
+    """The provider's airline catalogue as ``(code, name)`` pairs."""
+    return [(item.name.removeprefix("_"), item.value) for item in Airline]
+
+
+def validate_settings(settings: SearchSettings) -> None:
+    """Check the request settings as the transport will check them.
+
+    Raises ``ValueError`` with a message prefixed by the setting's name.
+    """
+    for name, validator, value in (
+        ("max_stops", parse_max_stops, settings.max_stops),
+        ("cabin", parse_cabin_class, settings.cabin),
+    ):
+        try:
+            validator(value)
+        except ValueError as exc:
+            raise ValueError(f"{name}: {exc}") from exc
+    try:
+        PassengerInfo(adults=settings.adults)
+    except ValidationError as exc:
+        raise ValueError(f"adults: {format_validation_error(exc)}") from exc
+
+
+def _time_restrictions(bounds: HourBounds | None) -> TimeRestrictions | None:
+    if bounds is None:
+        return None
+    return TimeRestrictions(
+        earliest_departure=bounds.earliest_departure,
+        latest_departure=bounds.latest_departure,
+        earliest_arrival=bounds.earliest_arrival,
+        latest_arrival=bounds.latest_arrival,
+    )
 
 
 def max_destinations(home_count: int) -> int:
@@ -79,7 +154,7 @@ def _detail_filters(
     origins: list[Airport],
     destinations: list[Airport],
     travel_date: date,
-    restrictions: TimeRestrictions | None,
+    restrictions: HourBounds | None,
     settings: SearchSettings,
     return_date: date | None = None,
 ) -> FlightSearchFilters:
@@ -88,7 +163,7 @@ def _detail_filters(
         destinations,
         travel_date.isoformat(),
         return_date=return_date.isoformat() if return_date else None,
-        time_restrictions=restrictions,
+        time_restrictions=_time_restrictions(restrictions),
     )
     return FlightSearchFilters(
         trip_type=trip_type,
@@ -100,20 +175,20 @@ def _detail_filters(
     )
 
 
-def detail_results(
+def _search_results(
     origins: list[str],
     destinations: list[str],
     travel_date: date,
-    restrictions: TimeRestrictions | None,
+    restrictions: HourBounds | None,
     settings: SearchSettings,
     *,
     return_date: date | None = None,
     top_n: int = 1,
 ) -> list[Any]:
-    """Detailed shopping results for one date and direction."""
+    """The provider's raw result rows; they never leave this module."""
     filters = _detail_filters(
-        [resolve_airport(c) for c in origins],
-        [resolve_airport(c) for c in destinations],
+        [_airport(c) for c in origins],
+        [_airport(c) for c in destinations],
         travel_date,
         restrictions,
         settings,
@@ -131,15 +206,94 @@ def detail_results(
     )
 
 
+def _provider_error(exc: SearchClientError) -> ProviderError:
+    status_code = exc.status_code if isinstance(exc, SearchHTTPError) else None
+    return ProviderError(str(exc), status_code=status_code, kind=type(exc).__name__)
+
+
+def _clean_code(value: str) -> str:
+    return value.removeprefix("_")
+
+
+def _operating_code(leg: Any) -> str:
+    """The operator's cleaned code, or "" when fli reports none."""
+    operator = getattr(leg, "operating_airline", None)
+    return _clean_code(operator.name) if operator is not None else ""
+
+
+def _option_from_result(result: Any) -> FlightOption | None:
+    if result is None or isinstance(result, tuple):
+        return None
+    if getattr(result, "price", None) is None:
+        return None
+    legs = getattr(result, "legs", None) or []
+    if not legs:
+        return None
+    leg_infos: list[LegInfo] = []
+    for leg in legs:
+        leg_infos.append(
+            LegInfo(
+                airline=_clean_code(leg.airline.name),
+                airline_name=leg.airline.value,
+                flight_number=str(leg.flight_number),
+                origin=leg.departure_airport.name,
+                destination=leg.arrival_airport.name,
+                departure=leg.departure_datetime.isoformat(),
+                arrival=leg.arrival_datetime.isoformat(),
+                duration=int(leg.duration),
+                aircraft=getattr(leg, "aircraft", None),
+                overnight=bool(getattr(leg, "overnight", False)),
+                operating_airline=_operating_code(leg),
+            )
+        )
+    return FlightOption(
+        price=float(result.price),
+        currency=result.currency or "EUR",
+        departure=leg_infos[0].departure,
+        arrival=leg_infos[-1].arrival,
+        stops=int(result.stops),
+        duration=int(result.duration),
+        legs=tuple(leg_infos),
+        self_transfer=bool(getattr(result, "self_transfer", False)),
+    )
+
+
+def options_from_results(results: Iterable[Any]) -> list[FlightOption]:
+    """The priced one-way rows of ``results`` as ``FlightOption`` values."""
+    options: list[FlightOption] = []
+    for result in results:
+        option = _option_from_result(result)
+        if option is not None:
+            options.append(option)
+    return options
+
+
+def detail_results(
+    origins: list[str],
+    destinations: list[str],
+    travel_date: date,
+    restrictions: HourBounds | None,
+    settings: SearchSettings,
+) -> list[FlightOption]:
+    """The one-way options for one date and direction."""
+    try:
+        rows = _search_results(
+            origins, destinations, travel_date, restrictions, settings
+        )
+    except SearchClientError as exc:
+        raise _provider_error(exc) from exc
+    return options_from_results(rows)
+
+
 def fetch_leg(
     home: Iterable[str],
     codes: Iterable[str],
     day: date,
     direction: str,
-    restrictions: TimeRestrictions | None,
+    restrictions: HourBounds | None,
     settings: SearchSettings,
-) -> list[Any]:
-    """One-way results between home and codes: outbound for "out", inbound for "ret"."""
+) -> list[FlightOption]:
+    """One-way options between home and codes: outbound for "out", inbound for "ret"."""
     if direction == "out":
         origins, destinations = list(home), list(codes)
     else:
@@ -155,15 +309,18 @@ def roundtrip_price(
     settings: SearchSettings,
 ) -> float | None:
     """Cheapest conventional round-trip price for the same city and dates."""
-    results = detail_results(
-        origins,
-        destinations,
-        depart_date,
-        None,
-        settings,
-        return_date=return_date,
-        top_n=1,
-    )
+    try:
+        results = _search_results(
+            origins,
+            destinations,
+            depart_date,
+            None,
+            settings,
+            return_date=return_date,
+            top_n=1,
+        )
+    except SearchClientError as exc:
+        raise _provider_error(exc) from exc
     best: float | None = None
     for item in results:
         # Round-trip searches return (outbound, inbound) tuples; Google puts the
@@ -176,3 +333,53 @@ def roundtrip_price(
         if best is None or price < best:
             best = float(price)
     return best
+
+
+def _seat_value(cabin: str) -> int:
+    try:
+        return SeatType[cabin.upper()].value
+    except KeyError:
+        return SeatType.ECONOMY.value
+
+
+def booking_token(
+    segments: list[list[dict[str, str]]], *, is_one_way: bool, settings: SearchSettings
+) -> str:
+    """The Google Flights ``tfs`` token for itinerary segments of flight legs.
+
+    Each leg is a dict with ``origin``, ``dep_date``, ``dest``, ``airline`` and
+    ``flight_number``.
+    """
+    from fli.search._proto import LegSpec, build_tfs_token, passenger_codes
+
+    return build_tfs_token(
+        [[LegSpec(**leg) for leg in segment] for segment in segments],
+        is_one_way=is_one_way,
+        passengers=passenger_codes(PassengerInfo(adults=settings.adults)),
+        seat=_seat_value(settings.cabin),
+    )
+
+
+def with_locale(url: str, settings: SearchSettings) -> str:
+    """``url`` with the currency, language and country of ``settings``."""
+    from fli.core.links import with_locale_params
+
+    return with_locale_params(
+        url, settings.currency, settings.language, settings.country
+    )
+
+
+def search_url(
+    origin: str, destination: str, day: str, settings: SearchSettings
+) -> str:
+    """A Google Flights route and date search link."""
+    from fli.core.links import google_flights_url
+
+    return google_flights_url(
+        origin,
+        destination,
+        day,
+        currency=settings.currency,
+        language=settings.language,
+        country=settings.country,
+    )

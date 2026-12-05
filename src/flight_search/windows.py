@@ -6,7 +6,7 @@ date-aware, so a next-day 01:00 arrival passes a 12:00 hour bound.
 
 Strategy: send permissive whole-hour bounds to Google (truncated, never
 rounded up), then enforce the exact minute / date rule locally on the decoded
-itineraries. When no window is given, no ``TimeRestrictions`` object is sent
+itineraries. When no window is given, no ``HourBounds`` object is sent
 at all.
 """
 
@@ -15,14 +15,26 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, time
 
-from fli.models import TimeRestrictions
+
+@dataclass(frozen=True, slots=True)
+class HourBounds:
+    """Whole-hour departure and arrival bounds sent to the provider (inclusive)."""
+
+    earliest_departure: int | None = None
+    latest_departure: int | None = None
+    earliest_arrival: int | None = None
+    latest_arrival: int | None = None
 
 
-def restrictions_key(restrictions: TimeRestrictions | None) -> dict | None:
+def restrictions_key(restrictions: HourBounds | None) -> dict | None:
     """The cache-key form of a time restriction: only the bounds that are set."""
     if restrictions is None:
         return None
-    return restrictions.model_dump(exclude_none=True)
+    return {
+        name: value
+        for name in HourBounds.__dataclass_fields__
+        if (value := getattr(restrictions, name)) is not None
+    }
 
 
 class TimeWindowError(ValueError):
@@ -62,6 +74,12 @@ class DepartureWindow:
             raise TimeWindowError(
                 "A latest departure of 00:00 is not meaningful.", field="depart_before"
             )
+        if self.before is not None and self.before.hour == 0:
+            # Google takes whole-hour bounds and rejects a latest hour of 0.
+            raise TimeWindowError(
+                "A latest departure before 01:00 is not supported.",
+                field="depart_before",
+            )
         if (
             self.after is not None
             and self.before is not None
@@ -78,10 +96,10 @@ class DepartureWindow:
     def active(self) -> bool:
         return self.after is not None or self.before is not None
 
-    def restrictions(self) -> TimeRestrictions | None:
+    def restrictions(self) -> HourBounds | None:
         if not self.active:
             return None
-        return TimeRestrictions(
+        return HourBounds(
             earliest_departure=self.after.hour if self.after else None,
             latest_departure=self.before.hour if self.before else None,
         )
@@ -123,15 +141,21 @@ class ReturnWindow:
                 "A latest arrival of 00:00 is not meaningful; use 23:59 for 'before midnight'.",
                 field="return_arrive_before",
             )
+        if self.arrive_before is not None and self.arrive_before.hour == 0:
+            # Google takes whole-hour bounds and rejects a latest hour of 0.
+            raise TimeWindowError(
+                "A latest arrival before 01:00 is not supported.",
+                field="return_arrive_before",
+            )
 
     @property
     def active(self) -> bool:
         return self.depart_after is not None or self.arrive_before is not None
 
-    def restrictions(self) -> TimeRestrictions | None:
+    def restrictions(self) -> HourBounds | None:
         if not self.active:
             return None
-        return TimeRestrictions(
+        return HourBounds(
             earliest_departure=self.depart_after.hour if self.depart_after else None,
             latest_arrival=self.arrive_before.hour if self.arrive_before else None,
         )

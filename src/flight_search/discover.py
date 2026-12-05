@@ -17,8 +17,6 @@ from datetime import date
 from threading import Event
 from time import monotonic
 
-from fli.search.exceptions import SearchHTTPError
-
 from flight_search import fli_api
 from flight_search.cache import Cache
 from flight_search.combine import (
@@ -286,13 +284,17 @@ def run_discovery(
         except SearchCancelled:
             raise
         except Exception as exc:  # noqa: BLE001 - one bad batch must not kill the run
-            kind = type(exc).__name__
+            kind = (
+                exc.kind
+                if isinstance(exc, fli_api.ProviderError)
+                else type(exc).__name__
+            )
             message = (
                 str(exc)
                 if isinstance(exc, fli_api.BudgetExceeded)
                 else f"{kind}: {exc}"
             )
-            if isinstance(exc, SearchHTTPError) and exc.status_code is not None:
+            if isinstance(exc, fli_api.ProviderError) and exc.status_code is not None:
                 kind = f"HTTP {exc.status_code}"
             error = (kind, message)
             prices.clear()

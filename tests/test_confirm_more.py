@@ -47,7 +47,7 @@ def searched(monkeypatch, tmp_path):
     """A per_city=1 result plus the cache and budget that produced it."""
     from flight_search.search import run_search
 
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(1000)
     result = run_search(
@@ -238,7 +238,7 @@ def real_app(*, extra_airports=(), **options):
 
 @pytest.fixture
 def finished(monkeypatch):
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
     client = real_app().test_client()
     path = start_search(client)
     state = wait_for_final_state(client, path)
@@ -405,7 +405,7 @@ def searched_uncached(monkeypatch, tmp_path):
     """A per_city=1 result whose cache is off, so every fetch is a request."""
     from flight_search.search import run_search
 
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1), enabled=False)
     budget = RequestBudget(1000)
     result = run_search(
@@ -433,7 +433,7 @@ SLASH_AIRPORT = airport(
 
 
 def test_deep_search_endpoint_works_for_a_city_key_with_a_slash(monkeypatch):
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
     client = real_app(extra_airports=(SLASH_AIRPORT,)).test_client()
     path = start_search(client)
     state = wait_for_final_state(client, path)

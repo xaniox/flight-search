@@ -62,7 +62,7 @@ def _request(**changes):
 def _run(monkeypatch, tmp_path, **changes):
     from flight_search.search import run_search
 
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
     budget = RequestBudget(1000)
     request = _request(**changes)
     # ttl 0: the cache is off, so every fetch costs one request.
@@ -381,7 +381,7 @@ def test_roundtrip_max_candidates_0_prints_no_itineraries_confirmed_and_exits_1(
 
     from flight_search import cli
 
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")

@@ -14,7 +14,7 @@ from uuid import uuid4
 from flask import Flask, jsonify, redirect, request
 from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 
-from flight_search import oneway, roundtrip, search_setup
+from flight_search import fli_api, oneway, roundtrip, search_setup
 from flight_search.airports import AirportDataError, load_airports
 from flight_search.cache import Cache
 from flight_search.deep_search import (
@@ -495,8 +495,6 @@ def create_app(
 
     @app.get("/api/catalogs")
     def catalogs():
-        from fli.models import Airline
-
         try:
             airports = airport_loader(include_small=True)
         except AirportDataError as exc:
@@ -515,8 +513,7 @@ def create_app(
             configured_destination=preset,
             countries=sorted({airport.country for airport in airports}),
             airlines=[
-                {"code": item.name.removeprefix("_"), "name": item.value}
-                for item in Airline
+                {"code": code, "name": name} for code, name in fli_api.airlines()
             ],
             defaults={
                 **default_fields,
