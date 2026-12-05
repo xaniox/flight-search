@@ -1,19 +1,19 @@
-"""Compact flight cards of a round trip search (slice 3).
+"""Compact flight cards of a round trip search.
 
 A card (``.trip``) in ``Complete pairs`` and the combination ``#combination``
-of ``Outbound first`` (design note P3) is no fold: it has no ``summary`` to click. Without a click
+of ``Outbound first`` is no fold: it has no ``summary`` to click. Without a click
 it shows the segments of both directions, each under a heading that starts with
-``Outbound`` or ``Return`` (LOG-REQUIREMENT-08, LOG-REQUIREMENT-09). With
+``Outbound`` or ``Return``. With
 enough width the two directions stand side by side, else one below the other
 (plan-oneway, ``Kompakte Flugkarten``).
 
-Each card has three Google Flights buttons (LOG-REQUIREMENT-11), links that
+Each card has three Google Flights buttons, links that
 open in a new tab, named ``Google Flights: Outbound``, ``Google Flights:
 Return`` and ``Google Flights: Round trip``. ``Outbound`` and ``Return``
 open each one-way ticket, ``Round trip`` the round trip. The URLs come from
-the backend (LOG-DECISION-14): for a pair card and for the combination the
+the backend: for a pair card and for the combination the
 ``booking_url`` of both options and the run's ``/booking`` endpoint for the
-shown combination (design note P4).
+shown combination.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def combination_card(page: Page, app_url: str):
 
 
 def assert_compact(card) -> None:
-    # The list of a date pair's other combinations (design note P4) is a fold
+    # The list of a date pair's other combinations is a fold
     # below the card; the card itself is none.
     expect(card.locator("summary:not(details.combinations > summary)")).to_have_count(0)
     for label in ("Outbound", "Return"):
@@ -78,10 +78,9 @@ def test_the_combination_shows_the_segments_of_both_directions_without_a_click(
 def test_a_pair_card_has_three_google_flights_buttons_for_its_combination(
     page: Page, app_url: str
 ):
-    """Design note P4: a pair card shows one combination of its date pair;
+    """A pair card shows one combination of its date pair;
     ``Outbound`` and ``Return`` open the one-way tickets of its two flights,
-    ``Round trip`` asks the run's ``/booking`` for both, by their ids
-    (LOG-DECISION-81, LOG-DECISION-88)."""
+    ``Round trip`` asks the run's ``/booking`` for both, by their ids."""
     search(page, app_url)
     cards = page.locator("#pairs .trip")
     expect(cards.first).to_be_visible(timeout=2000)
@@ -146,8 +145,8 @@ def test_on_a_narrow_screen_the_directions_stack_and_all_buttons_fit(
 
 
 def test_a_pair_card_counts_the_stops_the_sort_bar_sorts_by(page: Page, app_url: str):
-    """LOG-DECISION-107: the card names the size the sort bar calls
-    ``Stops``, the stops of the combination it shows (design note P4), as
+    """The card names the size the sort bar calls
+    ``Stops``, the stops of the combination it shows, as
     ``1 stop`` or ``n stops``."""
     search(page, app_url)
     cards = page.locator("#pairs .trip")

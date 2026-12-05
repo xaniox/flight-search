@@ -1,10 +1,9 @@
-"""Detail view and JSON of PR 3, commit C3: segments and connections.
+"""Detail view and JSON: segments and connections.
 
 The ``--verbose`` block shows one line per leg with its date, flight and times,
 a ``connection`` line with airport and time between two legs, marks an
 overnight connection, a different operating airline and a self-transfer; the
-JSON of each direction carries its segment count and its connections
-(PRTHREE-CRITERION-14 to -19).
+JSON of each direction carries its segment count and its connections.
 
 The render functions run directly on hand-built itineraries, because the fake
 of ``fake_flights.py`` only makes direct flights.
@@ -126,7 +125,7 @@ def assert_in_order(line, *parts):
     assert positions == sorted(positions), (parts, line)
 
 
-# --- PRTHREE-CRITERION-14 ---------------------------------------------------
+# --- One line per leg --------------------------------------------------------
 
 
 def test_verbose_shows_one_line_per_leg_with_date_flight_and_times():
@@ -220,7 +219,7 @@ def test_verbose_terminal_reuses_result_colors_and_labels_booking_links():
     assert "https://" not in plain
 
 
-# --- PRTHREE-CRITERION-15 ---------------------------------------------------
+# --- Connection lines --------------------------------------------------------
 
 
 def test_a_connection_line_stands_between_two_legs():
@@ -262,7 +261,7 @@ def test_a_direct_flight_has_no_connection_line():
     assert "LH 2" in line_with(block, "PMI → FRA", "20:05 – 22:07")
 
 
-# --- PRTHREE-CRITERION-16 ---------------------------------------------------
+# --- Overnight connections ---------------------------------------------------
 
 
 def test_an_overnight_connection_is_marked():
@@ -275,7 +274,7 @@ def test_an_overnight_connection_is_marked():
     ]
 
 
-# --- PRTHREE-CRITERION-17 ---------------------------------------------------
+# --- Operating airline at its leg --------------------------------------------
 
 
 def test_a_different_operating_airline_is_named_at_its_leg():
@@ -288,7 +287,7 @@ def test_a_different_operating_airline_is_named_at_its_leg():
     assert others == [operated]
 
 
-# --- PRTHREE-CRITERION-18 ---------------------------------------------------
+# --- Self-transfers ----------------------------------------------------------
 
 
 @pytest.mark.parametrize("direction", ["out", "ret"])
@@ -317,7 +316,7 @@ def test_no_self_transfer_adds_no_note():
     assert line_with(detail_block(text), "A3 902", "ATH → LCA", "11:05 – 13:00")
 
 
-# --- PRTHREE-CRITERION-19 ---------------------------------------------------
+# --- Segments in the itinerary dict ------------------------------------------
 
 
 def test_itinerary_dict_carries_segments_and_layovers_per_direction():

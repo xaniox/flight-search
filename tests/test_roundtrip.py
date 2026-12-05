@@ -69,7 +69,7 @@ def test_prepare_roundtrip_resolves_structured_search():
     assert plan.request.allow_codeshare is True
     assert plan.request.batch_size == 1
     assert plan.request.max_candidates == 3
-    # LOG-DECISION-99: LIS is fetched alone and reused, no confirmation fetch.
+    # LIS is fetched alone and reused, no confirmation fetch.
     assert plan.estimated_requests == 4
 
 

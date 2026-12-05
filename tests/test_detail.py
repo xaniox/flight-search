@@ -20,7 +20,7 @@ def test_confirm_options_progress_hint_matches_run_discovery():
     assert detail_hint == discover_hint
 
 
-# Characterization of the cached fetch flow of fetch_options (slice K1).
+# Characterization of the cached fetch flow of fetch_options.
 
 DAY = date(2027, 3, 5)
 

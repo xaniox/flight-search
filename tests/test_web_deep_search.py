@@ -294,8 +294,7 @@ def test_roundtrip_pair_check_rejects_a_pair_the_date_rules_exclude(monkeypatch)
     assert LISBON not in client.get(path).get_json()["result"].get("actions", {})
 
 
-# --- Review fixes of slice 8: error paths (LOG-DECISION-127), a failing job
-# keeps what it fetched (LOG-DECISION-129), a late cancel (LOG-DECISION-130) ---
+# --- Error paths, a failing job keeps what it fetched, a late cancel -------
 
 
 def finished_roundtrip(monkeypatch, transport=fake_detail_results):
@@ -334,7 +333,7 @@ def lisbon_fetches(fail_at=None, block_at=None):
 
 
 def test_deep_search_start_answers_202_with_its_status_and_total(monkeypatch):
-    # Guard (LOG-DECISION-127): the 202 body carries the server's total.
+    # The 202 body carries the server's total.
     client, path, _ = finished_roundtrip(monkeypatch)
     estimate = client.get(deep_url(path, LISBON)).get_json()["choices"]
     requests = {item["kind"]: item["requests"] for item in estimate}
@@ -347,7 +346,7 @@ def test_deep_search_start_answers_202_with_its_status_and_total(monkeypatch):
 
 
 def test_cancel_without_a_running_deep_search_answers_409(monkeypatch):
-    # Guard (LOG-DECISION-127).
+    # Guard.
     client, path, _ = finished_roundtrip(monkeypatch)
     cancel_url = f"{deep_url(path, LISBON)}/cancel"
 
@@ -363,7 +362,7 @@ def test_cancel_without_a_running_deep_search_answers_409(monkeypatch):
 
 
 def test_deep_search_of_an_unknown_search_or_city_answers_404(monkeypatch):
-    # Guard (LOG-DECISION-127).
+    # Guard.
     client, path, _ = finished_roundtrip(monkeypatch)
     unknown_search = "/api/searches/unknown"
     unknown_city = "city:XX:nowhere"
@@ -385,7 +384,7 @@ def test_deep_search_of_an_unknown_search_or_city_answers_404(monkeypatch):
 
 
 def test_deep_search_with_a_missing_or_unknown_kind_answers_400(monkeypatch):
-    # Guard (LOG-DECISION-127).
+    # Guard.
     client, path, _ = finished_roundtrip(monkeypatch)
     url = deep_url(path, LISBON)
 
@@ -404,7 +403,7 @@ def test_deep_search_with_a_missing_or_unknown_kind_answers_400(monkeypatch):
 
 
 def test_roundtrip_cancel_keeps_the_pairs_fetched_so_far(monkeypatch):
-    # Guard (LOG-DECISION-127): cancel of hin & zurück, not only of one-way.
+    # The round trip cancels too, not only one-way.
     transport, state, blocked, release = lisbon_fetches(block_at=3)
     client, path, before = finished_roundtrip(monkeypatch, transport)
     state["armed"] = True
@@ -424,7 +423,7 @@ def test_roundtrip_cancel_keeps_the_pairs_fetched_so_far(monkeypatch):
 
 
 def test_failing_roundtrip_deep_search_keeps_what_it_fetched(monkeypatch):
-    # LOG-DECISION-129: like a cancel, an error merges the fetches before it.
+    # Like a cancel, an error merges the fetches before it.
     transport, state, _, _ = lisbon_fetches(fail_at=4)
     client, path, before = finished_roundtrip(monkeypatch, transport)
     state["armed"] = True
@@ -440,7 +439,7 @@ def test_failing_roundtrip_deep_search_keeps_what_it_fetched(monkeypatch):
 
 
 def test_cancel_after_the_last_fetch_reports_the_job_done(monkeypatch):
-    # LOG-DECISION-130 (F7b): nothing was skipped, so the job is complete.
+    # Nothing was skipped, so the job is complete.
     from flight_search import web
 
     client, path, before = finished_roundtrip(monkeypatch)
@@ -491,7 +490,7 @@ BATCH = ("BCN", "LIS", "PMI")
 
 
 def test_failing_oneway_deep_search_goes_on_and_ends_done(monkeypatch):
-    # Review fix F-c4715f1a (LOG-DECISION-127, -135): the search failed on
+    # The search failed on
     # the first two days; the deep search repairs the first and fails again
     # on the second.
     client, path, initial = finished_oneway(
@@ -513,7 +512,7 @@ def test_failing_oneway_deep_search_goes_on_and_ends_done(monkeypatch):
 def test_oneway_deep_searches_that_repair_every_failure_end_its_warning(
     monkeypatch,
 ):
-    # Review fix F-0011e711: the warning follows the failures of the merged
+    # The warning follows the failures of the merged
     # result.
     client, path, initial = finished_oneway(
         monkeypatch, lambda days: {(BATCH, days[0])}

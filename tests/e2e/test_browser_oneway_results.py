@@ -184,7 +184,7 @@ SPLIT_WIDTH = """(line) => {
 def test_a_one_way_card_marks_an_arrival_on_the_next_day(
     page: Page, overnight_flight: date
 ):
-    """LOG-DECISION-24: 24-hour clock with ``+1`` for an arrival on the next
+    """24-hour clock with ``+1`` for an arrival on the next
     day, ``24 Mar 2027``, ``€41`` and ``3h 15m``. On a narrow screen ``+1``
     never wraps away from the arrival time it belongs to."""
     card = page.locator("#oneway .trip").first

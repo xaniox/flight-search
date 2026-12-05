@@ -1,8 +1,8 @@
-"""``--add-dest`` and the exclusive ``--dest`` of roundtrip and weekend (K4).
+"""``--add-dest`` and the exclusive ``--dest`` of roundtrip and weekend.
 
-LOG-DECISION-42: ``--add-dest`` unites airports with the region or the
-countries; ``--dest`` stays exclusive. LOG-DECISION-49: ``--dest`` together
-with ``--region`` or ``--countries`` aborts with an error naming ``--add-dest``.
+``--add-dest`` unites airports with the region or the countries; ``--dest``
+stays exclusive: together with ``--region`` or ``--countries`` it aborts
+with an error naming ``--add-dest``.
 Calls without explicit airports keep their fetches (project rule: the
 maintainer's request count does not change unnoticed).
 """
@@ -56,7 +56,7 @@ def _codes(request) -> set[str]:
     return {a.iata for a in request.destinations}
 
 
-# --- LOG-DECISION-42: --add-dest ----------------------------------------------
+# --- --add-dest unites -----------------------------------------------------
 
 
 @pytest.mark.parametrize("command", COMMANDS)
@@ -153,7 +153,7 @@ def test_dry_run_estimate_counts_the_single_fetches(offline, capsys):
     assert f"up to ~{6 * (1 + 1) + 2 * 60} requests" in capsys.readouterr().out
 
 
-# --- LOG-DECISION-49: --dest stays exclusive -----------------------------------
+# --- --dest stays exclusive --------------------------------------------------
 
 
 @pytest.mark.parametrize("command", COMMANDS)

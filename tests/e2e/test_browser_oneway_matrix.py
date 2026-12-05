@@ -118,10 +118,9 @@ def token(page: Page, name: str) -> str:
 
 def assert_picker_looks_like_a_field(page: Page, name: str) -> None:
     """A single picker of the matrix is a field of the app like the form's
-    pickers (LOG-DECISION-21)."""
+    pickers."""
     # The field looks like the form's picker fields
-    # and shows the combobox arrow, centred vertically (LOG-REQUIREMENT-38 of
-    # the Vue track).
+    # and shows the combobox arrow, centred vertically.
     matrix_field = field(page, name)
     form_field = field(page, "Home airports")
     expect(matrix_field).to_have_css("border-radius", "6px")
@@ -266,7 +265,7 @@ def tick_stands_out(checkbox) -> bool:
 
 
 def test_checkboxes_show_their_state_in_forced_colors(page: Page, app_url: str):
-    """review:F-d99c2ba5: a contrast theme still tells checked from unchecked."""
+    """A contrast theme still tells checked from unchecked."""
     page.emulate_media(forced_colors="active")
     page.route(
         re.compile(r".*/api/searches/[^/]+$"), lambda route: add_destinations(route, 16)

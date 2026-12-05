@@ -1,4 +1,4 @@
-"""Folds of the result area keep their state per city (LOG-DECISION-65).
+"""Folds of the result area keep their state per city.
 
 When a city's deep search confirms more pairs, its ``n more`` fold opens; a
 fold the user opened in another city stays open instead of closing with a full
@@ -21,7 +21,7 @@ from test_browser_search import (
 def test_loading_more_keeps_the_open_fold_of_another_city_open(
     page: Page, app_url: str
 ):
-    # One card per date pair (design note P4): each city's second date pair
+    # One card per date pair: each city's second date pair
     # waits in its fold.
     show_one_card_per_city(page)
     search(page, app_url)

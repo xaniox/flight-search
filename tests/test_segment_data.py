@@ -1,9 +1,9 @@
-"""Segment data of PR 3, commit C1: operating airline and self-transfer.
+"""Segment data: operating airline and self-transfer.
 
 Every leg records the airline that operates it (the selling one when fli
 reports none), every option whether it is a self-transfer; both travel through
-the cache and the JSON output, and cache entries written before PR 3 are
-misses in both search phases (PRTHREE-CRITERION-01 to -04).
+the cache and the JSON output, and cache entries written before segment data are
+misses in both search phases.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def _single_option(leg=None, *, self_transfer=MISSING) -> FlightOption:
     return options[0]
 
 
-# --- PRTHREE-CRITERION-01 ---------------------------------------------------
+# --- Operating airline of each leg -------------------------------------------
 
 
 def test_leg_records_operating_airline_reported_by_fli():
@@ -86,7 +86,7 @@ def test_every_leg_of_a_connection_records_its_own_operator():
     assert [leg.operating_airline for leg in option.legs] == ["OA", "A3"]
 
 
-# --- PRTHREE-CRITERION-02 ---------------------------------------------------
+# --- Self-transfer of each option --------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -100,7 +100,7 @@ def test_option_records_self_transfer(reported, expected):
     assert option.self_transfer is expected
 
 
-# --- PRTHREE-CRITERION-03 ---------------------------------------------------
+# --- Old keys survive the dicts ----------------------------------------------
 
 OLD_LEG_DICT = {
     "airline": "A3",
@@ -197,7 +197,7 @@ def test_roundtrip_json_carries_operating_airline_and_self_transfer(
                 assert leg["operating_airline"] == leg["airline"]
 
 
-# --- PRTHREE-CRITERION-04 ---------------------------------------------------
+# --- Entries without segment data are cache misses ---------------------------
 
 PRE_PR3_OPTION = {
     "price": 999.0,
@@ -224,7 +224,7 @@ PRE_PR3_OPTION = {
 
 
 def _without_operating_airline() -> dict:
-    """Written before PR 3: neither field."""
+    """Written before segment data: neither field."""
     return json.loads(json.dumps(PRE_PR3_OPTION))
 
 

@@ -1,4 +1,4 @@
-"""Default-region rule: the function itself (PRONE-CRITERION-04, -06)."""
+"""Default-region rule: the function itself."""
 
 import pytest
 from airport_factory import airport as _airport
@@ -35,7 +35,7 @@ def test_in_default_region_covers_all_north_african_countries(country):
     assert in_default_region(_airport("XXX", country, "AF")) is True
 
 
-# GR, CY, ES, PT completely (PRONE-CRITERION-06)
+# GR, CY, ES, PT completely.
 @pytest.mark.parametrize(
     ("iata", "country", "continent"),
     [

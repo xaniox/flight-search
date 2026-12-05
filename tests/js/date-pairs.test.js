@@ -2,15 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { datePairRows } from '../../src/flight_search/web_assets/view-model.js';
 
-// Design note P4 §5.1: one row of `Complete pairs` per date pair of a city,
-// over all its airports (LOG-DECISION-89), with every combination of an
+// One row of `Complete pairs` per date pair of a city, over all its airports,
+// with every combination of an
 // outbound flight of the departure day and a return flight of the return day
-// that the run lists in `outbound_choices` (LOG-REQUIREMENT-22,
-// LOG-DECISION-88). A combination is named `outboundId:returnId`
-// (LOG-REQUIREMENT-26, LOG-DECISION-81). The card shows the first combination
-// of the current sort (LOG-DECISION-90); combinations of the same price go
-// by fewer stops, then shorter travel, then earlier outbound and return
-// (LOG-DECISION-91).
+// that the run lists in `outbound_choices`. A combination is named
+// `outboundId:returnId`. The card shows the first combination of the current
+// sort; combinations of the same price go
+// by fewer stops, then shorter travel, then earlier outbound and return.
 const PRICE = { key: 'price', ascending: true };
 const PRICE_DOWN = { key: 'price', ascending: false };
 const TRAVEL = { key: 'travel', ascending: true };
@@ -19,8 +17,7 @@ function option(departure, price, { stops = 0, duration = 150 } = {}) {
   return { departure, price, stops, duration, legs: [], layovers: [] };
 }
 
-// The date pair 24–28 Mar 2027 of the design note's pictures, plus a second
-// return day, 29 Mar, of the same departure day.
+// One outbound date, 24 Mar 2027, with two return dates, 28 and 29 Mar.
 const options = {
   'out-1020': option('2027-03-24T10:20', 232, { stops: 1, duration: 315 }),
   'out-1105': option('2027-03-24T11:05', 236),
@@ -214,7 +211,7 @@ test('the combinations follow the price sort and the row takes the keys of the f
 // The head of a city says `from €…` and the fold `n more · €… – €…` from the
 // price of each row, so the price is the cheapest combination of the date pair
 // under any sort; the keys, which order the cards, stay those of the first
-// combination (LOG-DECISION-90).
+// combination.
 test('under the travel sort the fastest combination comes first and gives the row its keys', () => {
   const [row] = datePairRows([athens], choices, TRAVEL);
 
@@ -256,7 +253,7 @@ test('a row takes its keys from its first combination, not from the pair of the 
   assert.equal(row.rank, 3);
 });
 
-// Combinations of the same price (LOG-QUESTION-01, LOG-DECISION-91): fewer
+// Combinations of the same price: fewer
 // stops first, then shorter travel, then the earlier outbound, then the
 // earlier return, by the local departure. The keys are set
 // by hand, as the backend sends them.
@@ -347,7 +344,7 @@ test('the order of the same price holds when the price sort turns around', () =>
 });
 
 test('a confirmed pair without combinations stays as the only combination of its row', () => {
-  // Design note P4 §5.2: never drop a confirmed pair silently. Its id and
+  // Never drop a confirmed pair silently. Its id and
   // links stay open.
   // No outbound group of Lisbon lists these flights.
   const lisbon = pair(

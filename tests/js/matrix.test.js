@@ -14,8 +14,7 @@ import {
 } from '../../src/flight_search/web_assets/matrix.js';
 
 // The pure core both matrices share, the price matrix and the combination
-// matrix of a complete-pair card, tested once for both (design note P4 §6,
-// LOG-REQUIREMENT-38, LOG-DECISION-96).
+// matrix of a complete-pair card, tested once for both.
 
 // The price matrix rows, pages and overview cells.
 function marchDay(day) {
@@ -211,7 +210,7 @@ test('date pairs show every departure day without a price filter', () => {
   );
 });
 
-// Design note P4 §5.1, §6: matrixRow and cellLabel serve both matrices, so
+// Both matrices use matrixRow and cellLabel, so
 // each case runs with a row of the price matrix and a row of combinations.
 // A combination cell has the form of a price cell plus its combination:
 // ['found', price, combination], and ['empty'] where two flights do not
@@ -283,8 +282,7 @@ for (const [caller, scenario, cell, label] of [
   });
 }
 
-// Design note P4 §3, §10, LOG-REQUIREMENT-25, LOG-DECISION-94: a column in
-// which every cell is excluded is a day no departure can take; it leaves the
+// A column in which every cell is excluded is a day no departure can take; it leaves the
 // price matrix, in both views and in one-way searches alike.
 test('date pairs drop the return days no departure day can reach', () => {
   const data = roundtripMatrix();
@@ -402,11 +400,10 @@ test('the pages of the matrix run over the possible days only', () => {
   );
 });
 
-// Design note P4 §5.1, §5.3: the combinations of one date pair as a grid,
+// The combinations of one date pair as a grid,
 // outbound flights in rows and return flights in columns, each by its
-// departure time. The example is the date pair 24–28 Mar 2027 of the design
-// note's pictures. Only the number of `outbounds` and `returns` is read,
-// not their form.
+// departure time, for the date pair 24–28 Mar 2027. Only the number of
+// `outbounds` and `returns` is read, not their form.
 const OUTBOUNDS = {
   early: ['out-1020', '2027-03-24T10:20', 232, 1],
   middle: ['out-1105', '2027-03-24T11:05', 236, 0],
@@ -496,7 +493,7 @@ test('the grid knows its cheapest price', () => {
   assert.equal(combinationGrid(athens()).minimum, 293);
 });
 
-// LOG-DECISION-92: the matrix up to 3 return flights and 6 outbound flights,
+// The matrix up to 3 return flights and 6 outbound flights,
 // beyond that and on a window of at most 820 px the list.
 function fullGrid(outbounds, returns) {
   const hour = (index) => String(6 + index).padStart(2, '0');

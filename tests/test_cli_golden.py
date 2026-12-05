@@ -1,10 +1,14 @@
-"""Approved output of the roundtrip command (PRTWO-CRITERION-04).
+"""Approved output of the roundtrip command.
 
-The safety net of the search-core refactoring: ``cli.main`` runs offline
+A safety net for refactoring the search core: ``cli.main`` runs offline
 against a fake ``fli_api._search_results``, a fixed airport list, a frozen
 "today" and a tmp cache, and its stdout, stderr and exit code must equal the
 approved files under ``tests/golden/`` (``<case>.txt`` and
-``<case>.stderr.txt``). Record them once with ``GOLDEN_UPDATE=1``.
+``<case>.stderr.txt``). The fakes make the output deterministic, so the files
+are committed and every change of the output shows as a diff in review. A run
+without ``GOLDEN_UPDATE=1`` only compares and fails on a missing file, so no
+test rewrites them by accident; record them with ``GOLDEN_UPDATE=1`` only for
+an intended output change and review the diff.
 """
 
 from __future__ import annotations
@@ -363,7 +367,7 @@ def test_cli_enforces_max_requests_before_fetching(
     fetch.assert_not_called()
 
 
-# The documented name roundtrip and its alias weekend (LOG-DECISION-04).
+# The documented name roundtrip and its alias weekend.
 
 
 def test_alias_json_matches_golden(offline, capsys):

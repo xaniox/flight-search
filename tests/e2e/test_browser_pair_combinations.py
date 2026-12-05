@@ -1,15 +1,13 @@
-"""Every combination of a date pair in its card of ``Complete pairs`` (design
-note P4, LOG-REQUIREMENT-22).
+"""Every combination of a date pair in its card of ``Complete pairs``.
 
-One card per date pair of a city, over all its airports (LOG-DECISION-89).
-Closed, it shows the first combination of the current sort
-(LOG-DECISION-90); ``details.combinations`` lists all of them, as a matrix of
+One card per date pair of a city, over all its airports.
+Closed, it shows the first combination of the current sort;
+``details.combinations`` lists all of them, as a matrix of
 outbound flights by return flights or, beyond 3 returns or 6 outbounds and on
-a window of at most 820 px, as a list (LOG-DECISION-92). Each combination is a
-``button[aria-pressed]`` (LOG-DECISION-79); a click shows it in the card, and
-its ``Round trip`` link names both flights (LOG-REQUIREMENT-26,
-LOG-DECISION-81, LOG-DECISION-88). The choice and the open list live in the
-view (LOG-DECISION-93).
+a window of at most 820 px, as a list. Each combination is a
+``button[aria-pressed]``; a click shows it in the card, and
+its ``Round trip`` link names both flights. The choice and the open list live in
+the view.
 
 The fake flights give every single-airport city two outbound flights
 (07:10, 18:40) and two return flights (10:15, 20:05) per date pair; Rome has
@@ -36,7 +34,7 @@ from test_browser_search import (
 )
 
 DESKTOP = {"width": 1280, "height": 900}
-# The phone Jens tests on, an iPhone Pro (LOG-DECISION-83).
+# An iPhone Pro, the phone the app is checked on.
 PHONE = {"width": 402, "height": 874}
 PRICE = r"€([\d,]+(?:\.\d{2})?)"
 TIME = r"\b\d{2}:\d{2}\b"
@@ -108,8 +106,8 @@ def combinations_of(data: dict, outbound_id: str, return_id: str) -> list[dict]:
 
 def order_key(data: dict, combination: dict, first: str, descending=False):
     """The order of the cards' combinations: the sort key, then the price,
-    then fewer stops, shorter travel, earlier outbound and earlier return
-    (LOG-DECISION-91), by local departure."""
+    then fewer stops, shorter travel, earlier outbound and earlier return,
+    by local departure."""
     options = data["options"]
     sign = -1 if descending else 1
     return (
@@ -162,7 +160,7 @@ def test_a_card_counts_its_combinations_and_spans_their_prices(
         assert len(prices) == count == len(expected), summary
         assert span == [min(prices), max(prices)], summary
         assert sorted(prices) == sorted(c["price"] for c in expected)
-        # LOG-DECISION-91: the summary counts the cheapest only when they tie.
+        # The summary counts the cheapest only when they tie.
         assert cheapest == prices.count(min(prices))
         if cheapest > 1:
             assert re.search(rf"\b{cheapest} cheapest\b", summary), summary
@@ -270,7 +268,7 @@ def test_the_card_shows_the_first_combination_of_the_sort_until_one_is_chosen(
     )
     assert shown_ids(card) == first(descending=True)
     assert total(card.locator(".trip-heading")) == max(c["price"] for c in every)
-    # ``from €…`` stays a lower bound of the city (LOG-DECISION-90).
+    # ``from €…`` stays a lower bound of the city.
     head = city_group(page, "#pairs", "Lisbon").locator(".city-head .price")
     expect(head).to_have_text(
         re.compile(rf"^from €{min(c['price'] for c in every):g}$")
@@ -390,7 +388,7 @@ def test_matrix_heads_of_one_airport_name_no_airport(page: Page, app_url: str):
         assert not re.search(r"\b(FRA|LIS)\b", text), text
 
 
-# The boundary of LOG-DECISION-92 and a phone.
+# The 820-px boundary between matrix and list, and a phone.
 @ONE_PER_CITY
 @pytest.mark.parametrize(
     ("width", "layout"), [(820, "list"), (821, "table"), (390, "list")]
@@ -481,7 +479,7 @@ def test_a_clicked_cell_stays_in_place_when_the_card_above_it_grows(
     )
     search(page, app_url)
     # Without the browser's scroll anchoring the page itself must keep the
-    # cell in place, as Safari needs it (design note P4 §3, §7).
+    # cell in place, as Safari needs it.
     page.add_style_tag(content="* { overflow-anchor: none !important; }")
     card = card_of(page, "Lisbon")
     open_combinations(card)
@@ -569,7 +567,7 @@ def shown_links(card: Locator) -> tuple[str, str, str]:
 def test_confirmed_pairs_without_combinations_stay_choosable_with_their_own_links(
     page: Page, app_url: str
 ):
-    """Never drop a confirmed pair silently (design note P4 §5.2). Rome confirms one pair per airport pair
+    """Never drop a confirmed pair silently. Rome confirms one pair per airport pair
     of its date pair; without combinations in ``outbound_choices`` each of
     them is listed and chosen with the links of its pair, no ``/booking``
     link. A single pair stays without a list."""
@@ -673,7 +671,7 @@ def differing(one: list[list[int]], other: list[list[int]]) -> int:
 def test_the_chosen_matrix_cell_keeps_its_frame_under_the_pointer(
     page: Page, app_url: str
 ):
-    """Design note P4 §5.3: the chosen cell has a 2-px
+    """The chosen cell has a 2-px
     frame, and the pointer over it does not paint it away. The oracle is the
     outer 2 px of the cell as drawn, not a CSS rule."""
     page.set_viewport_size(DESKTOP)
@@ -700,7 +698,7 @@ def test_the_chosen_matrix_cell_keeps_its_frame_under_the_pointer(
 
 
 def test_a_cell_of_mixed_airports_names_them(page: Page, app_url: str):
-    """Design note P4 §7 with LOG-DECISION-89: where an
+    """Where an
     axis mixes airports, the name of a cell and the announcement name the
     airports of that axis, so the four Rome cells of the same times differ
     for a screen reader."""
@@ -739,7 +737,7 @@ def test_a_cell_of_mixed_airports_names_them(page: Page, app_url: str):
 @ONE_PER_CITY
 def test_a_cell_of_one_airport_names_no_airport(page: Page, app_url: str):
     """Without mixed airports the name of a cell stays as it is, times and
-    price only (design note P4 §7)."""
+    price only."""
     page.set_viewport_size(DESKTOP)
     search(page, app_url)
     card = card_of(page, "Lisbon")
@@ -756,7 +754,7 @@ def test_a_cell_of_one_airport_names_no_airport(page: Page, app_url: str):
 def test_the_card_keeps_its_height_between_cheapest_and_a_surcharge(
     page: Page, app_url: str
 ):
-    """LOG-REQUIREMENT-39: choosing between the cheapest combination and one
+    """Choosing between the cheapest combination and one
     with a surcharge swaps `cheapest` and `+€n` below the price in the card's
     heading; the heading keeps its height and what follows it stays in place
     (0.5 px)."""

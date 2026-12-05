@@ -59,7 +59,7 @@ def test_invalid_json_in_success_answer_shows_english_fallback(
 
 
 def test_network_error_shows_english_fallback(page: Page, app_url: str):
-    """LOG-DECISION-106: a fetch that fails, for example because the local
+    """A fetch that fails, for example because the local
     server is gone, shows the English message instead of "Failed to fetch"."""
     page.goto(app_url)
     submit = page.get_by_role("button", name="Search flights")

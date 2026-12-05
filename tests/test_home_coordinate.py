@@ -1,4 +1,4 @@
-"""Distances are measured from a home coordinate (PRTWO-CRITERION-08).
+"""Distances are measured from a home coordinate.
 
 The new names are imported inside each test, so each test fails on its own
 until ``flight_search.config.Coordinate`` and ``airports.distance_km`` exist.

@@ -59,7 +59,7 @@ const answer = (requests) =>
   new Response(JSON.stringify({ requests, over_limit: false }));
 
 // An edit waits for 300 ms without further edits; only the last fields are
-// asked for (LOG-DECISION-47).
+// asked for.
 test('the estimate waits for 300 ms without edits and asks for the last fields', async () => {
   const sent = [];
   const store = createStore();

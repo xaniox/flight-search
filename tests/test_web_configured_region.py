@@ -1,4 +1,4 @@
-"""The configured destination is the region ``configured`` (LOG-DECISION-68).
+"""The configured destination is the region ``configured``.
 
 config.toml cannot name a region ``configured``, so the browser's form and its
 link use that name, without ``@``, for the configured destination; a region of
@@ -44,7 +44,7 @@ def catalogs(configured_regions):
 def test_configured_destination_is_the_region_configured():
     catalog = catalogs({"@configured": frozenset({"PT"})})
 
-    # LOG-DECISION-114: the label of the region sits beside the regions, not
+    # The label of the region sits beside the regions, not
     # among the defaults, which hold only fields of the request body.
     assert catalog["configured_destination"] == {
         "id": "configured",

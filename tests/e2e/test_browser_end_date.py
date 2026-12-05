@@ -1,6 +1,6 @@
-"""The End date starts at the chosen Start date (LOG-REQUIREMENT-34).
+"""The End date starts at the chosen Start date.
 
-LOG-DECISION-60: End gets the Start date as ``min``, so its calendar opens
+End gets the Start date as ``min``, so its calendar opens
 there and the days before Start are closed. Without a Start, or with a Start
 before the earliest day, End keeps its former ``min``. An End before Start
 shows the sentence of the core at the End field. Playwright cannot open the

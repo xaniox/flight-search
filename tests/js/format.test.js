@@ -4,7 +4,7 @@ import * as format from '../../src/flight_search/web_assets/format.js';
 import { dayOptions } from '../../src/flight_search/web_assets/store.js';
 
 // The English interface formats dates, times, prices and durations as en-GB
-// with month names (LOG-DECISION-24).
+// with month names.
 
 test('a day with its weekday reads like Wed 24 Mar', () => {
   assert.equal(format.dayLabel('2027-03-24'), 'Wed 24 Mar');
@@ -121,8 +121,7 @@ test('countries are named in English', () => {
   assert.equal(format.countryName('DE'), 'Germany');
 });
 
-// Design note P3 §5.1: the card raises the next-day mark, so the number of
-// days comes apart from the arrival time (LOG-DECISION-17).
+// The card raises the next-day mark, so the number of days comes apart from the arrival time.
 test('the days between a local departure and a local arrival are counted', () => {
   assert.equal(
     format.daysLater('2027-03-24T18:25:00', '2027-03-24T21:55:00'),

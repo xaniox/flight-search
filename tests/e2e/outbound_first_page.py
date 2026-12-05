@@ -1,11 +1,11 @@
-"""Reading the tab ``Outbound first`` in browser tests (design note P3).
+"""Reading the tab ``Outbound first`` in browser tests.
 
 Both columns show the same selectable card, a ``button.option`` with
-``aria-pressed`` (LOG-DECISION-79). The chosen return flight and the chosen
+``aria-pressed``. The chosen return flight and the chosen
 outbound flight form the combination ``#combination``; its ``Round trip`` link
-names the pair as ``outbound=<id>&return=<id>`` (LOG-DECISION-81). On a narrow
+names the pair as ``outbound=<id>&return=<id>``. On a narrow
 screen the return flights stand inside ``#outbounds``, right after the chosen
-outbound flight (LOG-DECISION-73), so the outbound cards leave out the cards
+outbound flight, so the outbound cards leave out the cards
 inside ``#returns``.
 """
 

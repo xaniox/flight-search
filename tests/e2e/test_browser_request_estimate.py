@@ -1,4 +1,4 @@
-"""Request prediction beside the search button (design note §6.2)."""
+"""Request prediction beside the search button."""
 
 import re
 
@@ -74,7 +74,7 @@ def test_partially_deleted_time_shows_its_error_at_the_field(page: Page, app_url
 
 
 def test_estimate_stays_dimmed_in_place_until_the_new_answer(page: Page, app_url: str):
-    """LOG-DECISION-47: the old count stays, dimmed, until the answer to the
+    """The old count stays, dimmed, until the answer to the
     edit comes; neither the estimate nor the form moves meanwhile."""
     held = []
 
@@ -141,9 +141,8 @@ def colour_of(page: Page, token: str) -> str:
 def test_failed_estimate_is_no_input_error_and_does_not_hold_back_the_search(
     page: Page, app_url: str
 ):
-    """A runtime failure of the estimate is no error of the form (design note
-    §5.2). Its message stands in the colour --muted in place of the estimate,
-    and the search can be sent."""
+    """A runtime failure of the estimate is no error of the form. Its message stands
+    in the colour --muted in place of the estimate, and the search can be sent."""
     page.route(
         ESTIMATE_URL,
         lambda route: route.fulfill(status=500, json={"error": "Internal boom"}),

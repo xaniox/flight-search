@@ -1,4 +1,4 @@
-"""Operating the picker combobox in browser tests (design note P1, §4.2).
+"""Operating the picker combobox in browser tests.
 
 A picker is found by the name of its combobox, the label above the field:
 ``Home airports``, ``Destinations``, ``Airlines``, ``Departure airport`` and

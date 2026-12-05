@@ -1,11 +1,8 @@
-"""The standalone one-way search core (slice K3).
+"""The standalone one-way search core.
 
-Specification: plan-oneway.md, sections "Bestätigtes Verhalten" (CLI, Ziele,
-Datumsvergleich), "Suchkern und Anfragebudget" and acceptance criteria 1 and 2;
-decisions LOG-DECISION-02, -05, -07, -35, -39 and -43 of the track
-2026-11-28-oneway-and-vue-frontend. The limit on origins and the regions
-follow LOG-DECISION-99: up to 13 origins, regions and countries united, and the
-region ``weekend`` selects the airports of the round-trip radius.
+Its destinations, date windows, request budget and ranking; up to 13 origins,
+regions and countries united, and the region ``weekend`` selects the airports
+of the round-trip radius.
 
 The module is imported inside each test, so each test fails on its own until
 ``flight_search.oneway`` exists. Every test is offline: the transport is a
@@ -359,8 +356,9 @@ def test_thirteen_origins_keep_every_recorded_request_within_fourteen_airports(
 
 
 def test_estimate_is_days_times_batches_plus_single_airports():
-    # The example of the specification: two origins, 50 destinations, five
-    # days, two of the destinations chosen explicitly.
+    # Two origins, 50 destinations in five batches, five days and two
+    # destinations chosen explicitly, each a request of its own per day:
+    # 5 days * (5 batches + 2 single airports) = 35 requests.
     catalogue = _many(50)
     plan = _prepare(catalogue, airports=(catalogue[0].iata, catalogue[1].iata))
 
@@ -445,7 +443,7 @@ def test_city_keeps_every_matching_flight_in_core_rank_order(monkeypatch, tmp_pa
     result = _run(monkeypatch, tmp_path, plan, Transport(rows))
 
     flights = _city(result, "Athens").flights
-    # Price, then stops, then duration, then departure (LOG-DECISION-43).
+    # Price, then stops, then duration, then departure.
     assert [
         (f.option.price, f.option.stops, f.option.departure[11:16]) for f in flights
     ] == [
@@ -708,7 +706,7 @@ def test_progress_counts_every_planned_fetch(monkeypatch, tmp_path):
     assert progress.stopped == 1
 
 
-# --- review B round 1: settings, failure series, origin order -----------------
+# --- Settings, failure series, origin order ----------------------------------
 
 
 @pytest.mark.parametrize(
@@ -818,8 +816,8 @@ def test_configured_destination_fetches_preset_codes_separately(
 def test_a_deep_search_refetches_only_the_days_no_single_fetch_brought(
     monkeypatch, tmp_path
 ):
-    # Review fix F-98097b25: a successful single fetch of the search counts
-    # (LOG-DECISION-135); a failed one and a batched one do not.
+    # A successful single fetch of the search counts; a failed one and a
+    # batched one do not.
     from flight_search.airports import build_city_groups
     from flight_search.deep_search import plan_deep_search
 

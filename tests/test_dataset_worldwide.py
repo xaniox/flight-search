@@ -1,4 +1,4 @@
-"""The shipped dataset is worldwide; its default region (PRONE-CRITERION-08)."""
+"""The shipped dataset is worldwide; its default region."""
 
 from flight_search.airports import (
     build_city_groups,

@@ -1,5 +1,5 @@
 """The picker as a combobox in the search form, in the price matrix and as a
-component of its own (design note P1, LOG-DECISION-32)."""
+component of its own."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def open_form(page: Page, url: str) -> None:
     expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
 
 
-# The combobox pattern (WAI-ARIA APG, LOG-DECISION-32).
+# The combobox pattern (WAI-ARIA APG).
 
 
 def test_combobox_opens_its_list_and_marks_options_without_moving_focus(
@@ -67,7 +67,7 @@ def test_empty_search_lists_groups_and_typing_lists_ranked_matches_with_their_ki
     groups = listbox(page, "Destinations")
     for heading in ("Regions", "Countries", "Airports"):
         expect(groups.get_by_text(heading, exact=True)).to_be_visible()
-    # The whole group is there to scroll, without Show more (LOG-DECISION-32).
+    # The whole group is there to scroll, without Show more.
     expect(options(page, "Destinations")).to_have_count(12)
     expect(page.get_by_role("button", name="Show more")).to_have_count(0)
 
@@ -106,7 +106,7 @@ def test_option_label_is_shown_as_text_not_as_markup(page: Page, app_url: str):
     expect(listbox(page, "Fixture").locator("b")).to_have_count(0)
 
 
-# Choosing by keyboard and by pointer (LOG-REQUIREMENT-11, -12).
+# Choosing by keyboard and by pointer.
 
 
 def test_enter_chooses_the_typed_match_clears_the_text_and_keeps_the_list_open(
@@ -193,7 +193,7 @@ def test_chosen_options_reach_the_request_and_survive_a_reload(
     assert sorted(request.value.post_data_json["airlines"]) == ["LH", "OA"]
 
 
-# Backspace removes chips one at a time (LOG-REQUIREMENT-13).
+# Backspace removes chips one at a time.
 
 
 def test_backspace_marks_the_last_chip_first_and_removes_it_on_the_second_press(
@@ -225,7 +225,8 @@ def test_backspace_marks_the_last_chip_first_and_removes_it_on_the_second_press(
 
 
 def test_arrow_left_walks_to_a_chip_that_delete_removes(page: Page, app_url: str):
-    """LOG-REQUIREMENT-44, LOG-DECISION-135."""
+    """ArrowLeft marks the chips from the right; Delete removes the marked one
+    and marks its left neighbour."""
     open_form(page, app_url)
     box = combobox(page, "Home airports")
     box.click(timeout=5000)
@@ -247,7 +248,7 @@ def test_arrow_left_walks_to_a_chip_that_delete_removes(page: Page, app_url: str
     expect(marked).to_have_text("FRA")
 
 
-# Escape, Tab and the pointer close the list (LOG-DECISION-32).
+# Escape, Tab and the pointer close the list.
 
 
 def test_a_click_on_a_chip_keeps_the_list_open_and_the_focus_in_the_search(
@@ -311,7 +312,7 @@ def test_leaving_the_field_closes_the_list(page: Page, app_url: str, leave: str)
     expect(chips(page, "Home airports")).to_have_text(["FRA"])
 
 
-# Many options: a growing window instead of Show more (LOG-DECISION-35).
+# Many options: a growing window instead of Show more.
 
 
 def test_a_long_list_shows_50_rows_and_grows_while_scrolling(page: Page, app_url: str):
@@ -344,7 +345,7 @@ def test_end_shows_the_last_option_and_scrolls_it_into_view(page: Page, app_url:
     expect(first).to_be_in_viewport()
 
 
-# The app checkbox in the rows (LOG-REQUIREMENT-01).
+# The app checkbox in the rows.
 
 
 def box_look(row) -> dict:
@@ -456,7 +457,7 @@ def test_a_picker_with_one_chip_stays_on_one_line_at_phone_width(
     assert abs(chip_middle - search_middle) <= 2, (chip, search)
 
 
-# The component on its own: a two-way v-model (LOG-DECISION-34).
+# The component on its own: a two-way v-model.
 
 
 def mount_fixture(page: Page, options_: list, selected: list) -> None:
@@ -531,7 +532,7 @@ def test_the_model_binds_both_ways_and_only_a_user_change_is_reported(
 
 
 def test_options_that_arrive_later_fill_the_list(page: Page, app_url: str):
-    # The catalogues load after the form (design note §4.2: options are null
+    # The catalogues load after the form (options are null
     # until they are there).
     page.goto(app_url)
     page.evaluate(
@@ -621,7 +622,7 @@ def test_typed_text_beside_chips_gets_room_to_be_read(page: Page, app_url: str):
     assert room["width"] >= room["eightCh"] or room["fits"], room
 
 
-# Single selection in the price matrix (LOG-DECISION-21).
+# Single selection in the price matrix.
 
 
 @pytest.mark.parametrize("app_url", [{"home": ("FRA", "BCN")}], indirect=True)

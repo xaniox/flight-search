@@ -373,9 +373,9 @@ def test_equal_flights_in_one_group_are_listed_once():
     assert len(projection["options"]) == 2
 
 
-# Sort keys and rank (slice 2, design note §4): every row the browser sorts
-# carries ``keys = {price, travel, stops}`` and ``rank``, the position in the
-# ranking of the search core that breaks ties (LOG-DECISION-43).
+# Sort keys and rank: every row the browser sorts carries
+# ``keys = {price, travel, stops}`` and ``rank``, the position in the ranking
+# of the search core that breaks ties.
 
 
 def flight(number, depart_at, arrive_at, route, *, price, duration, stops):
@@ -449,7 +449,7 @@ def test_pairs_carry_keys_summed_over_both_directions_and_the_core_rank():
 
 
 def test_outbound_keys_take_the_best_compatible_return_per_key():
-    """LOG-DECISION-19: stops of an ``Outbound first`` row are the outbound's
+    """Stops of an ``Outbound first`` row are the outbound's
     plus the fewest of its compatible returns, like the travel time, which
     takes the shortest compatible return, and the price, the cheapest one.
     A return that leaves before the outbound lands does not count."""
@@ -626,7 +626,7 @@ def test_search_state_sends_the_keys_and_rank_of_each_pair():
 
 
 def test_price_keys_round_to_cents_so_equal_prices_tie():
-    """LOG-DECISION-43: a tie in price is the price the card shows, so the
+    """A tie in price is the price the card shows, so the
     key is the sum rounded to cents (10.10 + 10.20 ties with 10.00 + 10.30)."""
     from flight_search.web_results import (
         confirmed_pairs,
@@ -717,9 +717,9 @@ def as_listed(listed: dict, flight: dict) -> bool:
 
 
 def test_every_confirmed_pair_is_a_combination_of_the_outbound_choices():
-    """Design note P4 §5.2, §10: the browser builds every combination of a
-    date pair from ``outbound_choices`` (LOG-DECISION-88), so each confirmed
-    pair, one per airport of a city (LOG-DECISION-89), is one of them, at the
+    """The browser builds every combination of a date pair from
+    ``outbound_choices``, so each confirmed pair, one per airport of a city,
+    is one of them, at the
     same total. The flights outside the time windows leave both alike."""
     from flight_search.web_results import (
         confirmed_pairs,

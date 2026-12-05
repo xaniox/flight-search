@@ -1,14 +1,14 @@
-"""The sort bar of the result area as a component (design note §7, level 4).
+"""The sort bar of the result area as a component.
 
 The test mounts ``/assets/results/sort-bar.js`` alone with
 ``createApp(SortBar).mount(div)``. The component reads and changes
 ``store.view.sort`` of the shared store in ``/assets/store.js``.
 
 The bar is a group named ``Sort results`` with one button per
-criterion, ``Price``, ``Travel time`` and ``Stops`` (LOG-REQUIREMENT-12,
-LOG-REQUIREMENT-15). The active one is ``aria-pressed="true"``. Each button
-shows an arrow, ``↑`` for ascending and ``↓`` for descending, hidden from
-assistive technology, and says the direction in words, `` ascending`` or
+criterion, ``Price``, ``Travel time`` and ``Stops``. The active one is
+``aria-pressed="true"``. Each button shows an arrow, ``↑`` for ascending
+and ``↓`` for descending, hidden from assistive
+technology, and says the direction in words, `` ascending`` or
 `` descending``, as part of its accessible name. A button that is not active
 shows ascending, the direction it starts with.
 """

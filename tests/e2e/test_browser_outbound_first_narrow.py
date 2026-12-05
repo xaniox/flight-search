@@ -1,12 +1,12 @@
-"""Outbound first on a phone (design note P3 §6, LOG-DECISION-73, -74, -83).
+"""Outbound first on a phone.
 
 At most 820 px wide the return flights and the combination stand right below
 the chosen outbound flight, as the one instance of the return choice: no
 return column, and ``#returns``, ``#combination`` and ``#selected-context``
-once each (LOG-DECISION-73). The panel there leaves out its segment lines but
-keeps the stops, the metrics and all three links (LOG-DECISION-74). On a
+once each. The panel there leaves out its segment lines but
+keeps the stops, the metrics and all three links. On a
 current iPhone Pro (402 px; tested at 390 px) no text runs out of its card
-and the page does not scroll sideways (LOG-DECISION-83).
+and the page does not scroll sideways.
 """
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ def test_on_a_phone_a_chosen_outbound_below_the_returns_stays_in_place(
     page: Page, app_url: str
 ):
     open_on_phone(page, app_url)
-    # Safari has no scroll anchoring (design note P3 §2), so the page must
+    # Safari has no scroll anchoring, so the page must
     # keep the card in place without the browser's help.
     page.add_style_tag(content="* { overflow-anchor: none !important; }")
     first = outbound_cards(page).first
@@ -207,7 +207,7 @@ def test_one_live_region_announces_the_combination_across_outbound_changes(
     outbound_cards(page).first.click()
     expect(return_cards(page).first).to_be_visible(timeout=2000)
     # The panel of `Outbound first` has one live region; the pair cards of the
-    # hidden panel `Complete pairs` keep their own (design note P4 §7).
+    # hidden panel `Complete pairs` keep their own.
     region = page.locator("#picker .sr-only[aria-live='polite']")
     expect(region).to_have_count(1)
     expect(page.locator("#selected-context")).not_to_have_attribute(
@@ -228,7 +228,7 @@ def test_one_live_region_announces_the_combination_across_outbound_changes(
     expect(region).not_to_have_text(second_text)
 
 
-# LOG-DECISION-86: on a phone the fold `n more` that holds the chosen outbound
+# On a phone the fold `n more` that holds the chosen outbound
 # flight opens on a choice, a change of the sort and a crossing of the
 # breakpoint, so that its return flights and the combination stay in sight.
 

@@ -1,4 +1,4 @@
-"""--dest with only unknown codes selects nothing (PRTWO-CRITERION-14).
+"""--dest with only unknown codes selects nothing.
 
 Without this rule an empty set of known codes would mean "no filter" and
 select every airport. The mixed known+unknown case is a guard.

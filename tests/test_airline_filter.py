@@ -1,4 +1,4 @@
-"""The airline filter per segment of PR 3, commit C5 (PRTHREE-CRITERION-23 to -29).
+"""The airline filter per segment.
 
 ``--airlines A3,OA`` keeps an itinerary only when every leg of both directions
 is sold and operated by a listed airline; ``--allow-codeshare`` checks the
@@ -213,7 +213,7 @@ def _leg_airlines(option: FlightOption) -> list[tuple[str, str]]:
     return [(leg.airline, leg.operating_airline) for leg in option.legs]
 
 
-# --- PRTHREE-CRITERION-23: the strict rule ------------------------------------------
+# --- The strict rule ---------------------------------------------------------
 
 
 def test_airlines_keeps_only_itineraries_whose_every_leg_is_listed(offline, capsys):
@@ -336,7 +336,7 @@ def test_an_airline_code_with_a_digit_is_accepted(monkeypatch, offline):
     assert request.airlines == frozenset({"3U", "A3"})
 
 
-# --- PRTHREE-CRITERION-24: --allow-codeshare ---------------------------------------
+# --- --allow-codeshare -------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -404,7 +404,7 @@ def test_allow_codeshare_without_airlines_changes_no_cli_result(offline, capsys)
     assert relaxed["results"] == unfiltered["results"]
 
 
-# --- PRTHREE-CRITERION-25: discovery prices only matching flights -----------------
+# --- Discovery prices only matching flights ----------------------------------
 
 DAY = date(2027, 3, 5)
 
@@ -555,7 +555,7 @@ def test_the_cli_with_airlines_sends_no_request_after_a_run_without(
     assert payload["query"]["airlines"] == ["FR"]
 
 
-# --- PRTHREE-CRITERION-26: phase 2 picks the cheapest matching flight --------------
+# --- Phase 2 picks the cheapest matching flight ------------------------------
 
 
 def test_itineraries_use_the_cheapest_matching_option(monkeypatch, tmp_path):
@@ -612,7 +612,7 @@ def test_the_default_request_has_no_airline_filter():
     assert request.allow_codeshare is False
 
 
-# --- PRTHREE-CRITERION-27: config file and help --------------------------------------
+# --- Config file and help ----------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -703,7 +703,7 @@ def test_help_describes_the_airline_filter(capsys, monkeypatch):
     assert "missing" in airlines_help
 
 
-# --- PRTHREE-CRITERION-28: the run names an active filter ---------------------------
+# --- The run names an active filter ------------------------------------------
 
 
 def test_the_header_names_the_strict_filter(offline, capsys):
@@ -752,7 +752,7 @@ def test_the_json_query_carries_the_filter(
     assert payload["query"]["allow_codeshare"] is allow_codeshare
 
 
-# --- PRTHREE-CRITERION-29: the README ----------------------------------------------
+# --- The README --------------------------------------------------------------
 
 
 def _readme_section(heading: str) -> str:
@@ -801,7 +801,7 @@ def test_no_confirmed_itineraries_names_the_airline_filter(
         # Discovery requests both destination airports at once. Confirmation
         # requests a single city, so its rows keep their original airlines.
         # A country choice, not --dest: explicit airports are fetched alone
-        # and their confirmation reuses discovery (LOG-DECISION-41).
+        # and their confirmation reuses discovery.
         if {"BCN", "PMI"} in (set(origins), set(destinations)):
             for row in rows:
                 for leg in row.legs:

@@ -1,4 +1,4 @@
-"""PR 3 C4: equally priced itineraries are ordered by their stops, none is dropped."""
+"""Equally priced itineraries are ordered by their stops, none is dropped."""
 
 from datetime import date
 

@@ -1,9 +1,9 @@
-"""The address mirrors the search form as a shareable link (design note P2, §5.3).
+"""The address mirrors the search form as a shareable link.
 
-LOG-REQUIREMENT-18: after searching, the address carries the search so it can
-be shared. LOG-DECISION-48: the address follows every saved edit through
-``history.replaceState``. LOG-DECISION-20: an opened link fills the form, the
-search starts only by a click. LOG-DECISION-62, -64, -65: link and saved form
+After searching, the address carries the search so it can
+be shared. The address follows every saved edit through
+``history.replaceState``. An opened link fills the form, the
+search starts only by a click. Link and saved form
 share one query, with the names of the CLI options, lists separated by commas
 and empty fields left out; a missing field is empty.
 """
@@ -182,7 +182,7 @@ def test_linked_past_start_date_stays_and_shows_its_error(page: Page, app_url: s
 def test_reload_keeps_the_mode_of_the_address_and_the_saved_entries(
     page: Page, app_url: str
 ):
-    """LOG-DECISION-56: a reload of the mirrored address takes its mode from
+    """A reload of the mirrored address takes its mode from
     the address; the entries still come from storage."""
     searches = watch_search_requests(page)
     open_form(page, app_url)
@@ -203,7 +203,7 @@ def test_reload_keeps_the_mode_of_the_address_and_the_saved_entries(
 
 
 def test_field_missing_in_a_link_stays_empty(page: Page, app_url: str):
-    """LOG-DECISION-62: the link gives the sender's form; the receiver's
+    """The link gives the sender's form; the receiver's
     defaults do not fill what it leaves out."""
     searches = watch_search_requests(page)
     open_form(page, app_url)

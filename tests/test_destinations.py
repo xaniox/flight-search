@@ -1,4 +1,4 @@
-"""Destination selection without argparse (PRTWO-CRITERION-07).
+"""Destination selection without argparse.
 
 The new names are imported inside each test, so each test fails on its own
 until ``flight_search.destinations`` exists.

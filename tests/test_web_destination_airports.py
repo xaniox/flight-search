@@ -1,10 +1,9 @@
 """Individual destination airports in the start request of both browser modes.
 
-LOG-DECISION-37: both web modes offer individual destination airports.
-LOG-DECISION-02: they join the regions and countries, each IATA code once.
-LOG-DECISION-05 / LOG-DECISION-41: they are fetched alone, per date (and
-direction), not in the batches.
-LOG-DECISION-90: ``add_dest`` of the config reaches the browser form.
+Both web modes offer individual destination airports. They join the regions
+and countries, each IATA code once, and are fetched alone, per date (and
+direction), not in the batches (ADR 0004). ``add_dest`` of the config reaches
+the browser form.
 """
 
 from collections import Counter
@@ -235,7 +234,7 @@ def test_start_and_estimate_reject_dest_that_is_no_list_of_codes(mode, dest):
 
 
 def test_request_without_dest_keeps_the_configured_added_airport():
-    """LOG-DECISION-142 (Vue track): a body without ``dest`` keeps the default."""
+    """A body without ``dest`` keeps the default."""
     configured = DestinationChoice(countries=frozenset({"ES"}), added_codes=("LIS",))
     runner = Mock(return_value=SimpleNamespace(itineraries=list))
     client = client_for(runner, configured)
@@ -267,7 +266,7 @@ def preset_fields(client, mode):
 
 
 def test_roundtrip_fetches_codes_of_a_configured_dest_preset_alone(monkeypatch):
-    """LOG-DECISION-138: the codes of a ``dest`` preset count as explicit."""
+    """The codes of a ``dest`` preset count as explicit."""
     runner = Mock(return_value=SimpleNamespace(itineraries=list))
     client = client_for(runner, DEST_PRESET)
     fields, start = preset_fields(client, "roundtrip")
@@ -309,7 +308,7 @@ def test_roundtrip_fetches_codes_of_a_configured_dest_preset_alone(monkeypatch):
 
 
 def test_oneway_fetches_codes_of_a_configured_dest_preset_alone(monkeypatch):
-    """LOG-DECISION-138, guard: one-way already fetches the preset codes alone."""
+    """One-way already fetches the preset codes alone."""
     client = client_for(Mock(), DEST_PRESET)
     fields, start = preset_fields(client, "oneway")
     fetch = Mock(side_effect=fake_detail_results)
