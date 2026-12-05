@@ -55,6 +55,7 @@ from flight_search.oneway import (
     prepare_oneway,
     run_oneway,
 )
+from flight_search.oneway import uncached_requests as oneway_uncached_requests
 from flight_search.refresh import refresh_airports
 from flight_search.render import (
     dump_json,
@@ -69,6 +70,7 @@ from flight_search.roundtrip import (
     RoundtripQuery,
     prepare_roundtrip,
     resolve_roundtrip_destinations,
+    uncached_requests,
 )
 from flight_search.search import run_search
 from flight_search.search_setup import (
@@ -953,7 +955,18 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
     settings = request.settings
     airlines = request.airlines
     batch_size = request.batch_size
-    estimated = plan.estimated_requests
+    try:
+        cache, budget = create_search_resources(
+            cache_dir=args.cache_dir,
+            cache_ttl=args.cache_ttl,
+            cache_enabled=args.cache,
+            request_limit=args.max_requests,
+        )
+    except (ValueError, OverflowError) as exc:
+        _print_cache_ttl_error(args.cache_ttl, exc, error_console)
+        return 2
+    # Like the browser: only the requests the cache cannot answer (ADR 0005).
+    estimated = uncached_requests(plan, cache)
     batches, single_codes = plan_batches(
         (a.iata for a in destinations), request.explicit, batch_size
     )
@@ -999,7 +1012,8 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
             console.print(_airline_line(airlines, args.allow_codeshare))
         console.print(
             f"{len(destinations)} destination airports in {len(cities)} cities · "
-            f"{len(pairs)} date pairs · up to ~{estimated} requests "
+            f"{len(pairs)} date pairs · up to "
+            f"{_requests_label(estimated, plan.estimated_requests)} "
             f"({len(depart_dates)} depart + {len(return_dates)} return dates × "
             f"{fetch_groups})"
         )
@@ -1013,16 +1027,8 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
             error_console.print(f"  … and {len(pairs) - 10} more date pairs")
         return 0
 
-    if _request_limit_exceeded(
-        plan.estimated_requests, args.max_requests, error_console
-    ):
+    if _request_limit_exceeded(estimated, args.max_requests, error_console):
         return 2
-    cache, budget = create_search_resources(
-        cache_dir=args.cache_dir,
-        cache_ttl=args.cache_ttl,
-        cache_enabled=args.cache,
-        request_limit=args.max_requests,
-    )
     logger.debug(
         "Cache: %s", f"enabled (TTL {args.cache_ttl})" if cache.active else "disabled"
     )
@@ -1223,7 +1229,14 @@ def _oneway_fetch_groups(plan: OnewayPlan) -> str:
     return parts[0] if len(parts) == 1 else f"({' + '.join(parts)})"
 
 
-def _print_oneway_header(plan: OnewayPlan, console: Console) -> None:
+def _requests_label(uncached: int, planned: int) -> str:
+    """The header count: the uncached requests, beside the plan when they differ."""
+    if uncached < planned:
+        return f"~{uncached} requests, {planned} planned, the rest cached"
+    return f"~{uncached} requests"
+
+
+def _print_oneway_header(plan: OnewayPlan, estimated: int, console: Console) -> None:
     days = len(plan.days)
     cities = build_city_groups(plan.destinations)
     weekdays = plan.depart_days
@@ -1244,10 +1257,19 @@ def _print_oneway_header(plan: OnewayPlan, console: Console) -> None:
     console.print(
         f"{len(plan.destinations)} destination airports in {len(cities)} {_cities(len(cities))} · "
         f"{days} departure {'day' if days == 1 else 'days'} · up to "
-        f"~{plan.estimated_requests} requests ({days} {'day' if days == 1 else 'days'}"
+        f"{_requests_label(estimated, plan.estimated_requests)} "
+        f"({days} {'day' if days == 1 else 'days'}"
         f" × {_oneway_fetch_groups(plan)})"
     )
     console.print()
+
+
+def _print_cache_ttl_error(cache_ttl, exc: Exception, error_console: Console) -> None:
+    error_console.print(
+        f"[bold red]Error:[/bold red] --cache-ttl {escape(repr(cache_ttl))}: "
+        f"{escape(str(exc))}",
+        soft_wrap=True,
+    )
 
 
 def _run_oneway(args, *, error_console: Console | None = None) -> int:
@@ -1277,6 +1299,19 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
         error_console.print(f"[bold red]Error:[/bold red] {exc}")
         return 2
 
+    try:
+        cache, budget = create_search_resources(
+            cache_dir=args.cache_dir,
+            cache_ttl=args.cache_ttl,
+            cache_enabled=args.cache,
+            request_limit=args.max_requests,
+        )
+    except (ValueError, OverflowError) as exc:
+        _print_cache_ttl_error(args.cache_ttl, exc, error_console)
+        return 2
+    # Like the browser: only the fetches the cache cannot answer (ADR 0005).
+    estimated = oneway_uncached_requests(plan, cache)
+
     for warning in plan.warnings:
         error_console.print(f"[yellow]warning:[/yellow] {warning}")
     logger.debug(
@@ -1290,15 +1325,15 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
         len(plan.destinations),
         len(plan.batches),
         len(plan.explicit),
-        plan.estimated_requests,
+        estimated,
         args.max_requests,
     )
     if args.format == "text":
-        _print_oneway_header(plan, console)
+        _print_oneway_header(plan, estimated, console)
 
     if args.dry_run:
         if args.format == "json":
-            dump_json({"estimated_requests": plan.estimated_requests}, console)
+            dump_json({"estimated_requests": estimated}, console)
         error_console.print("[bold]Dry run — no requests made.[/bold]")
         for day in plan.days[:10]:
             error_console.print(f"  {_date_label(day)}")
@@ -1306,23 +1341,7 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
             error_console.print(f"  … and {len(plan.days) - 10} more departure days")
         return 0
 
-    if _request_limit_exceeded(
-        plan.estimated_requests, args.max_requests, error_console
-    ):
-        return 2
-    try:
-        cache, budget = create_search_resources(
-            cache_dir=args.cache_dir,
-            cache_ttl=args.cache_ttl,
-            cache_enabled=args.cache,
-            request_limit=args.max_requests,
-        )
-    except (ValueError, OverflowError) as exc:
-        error_console.print(
-            f"[bold red]Error:[/bold red] --cache-ttl {escape(repr(args.cache_ttl))}: "
-            f"{escape(str(exc))}",
-            soft_wrap=True,
-        )
+    if _request_limit_exceeded(estimated, args.max_requests, error_console):
         return 2
 
     try:
@@ -1380,7 +1399,7 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
         "departure_days": len(plan.days),
         "batches": len(plan.batches),
         "single_airports": len(plan.explicit),
-        "estimated_requests": plan.estimated_requests,
+        "estimated_requests": estimated,
         "cities_found": len(result.cities),
         "requests": result.requests,
         "cache_hits": cache.stats.hits,

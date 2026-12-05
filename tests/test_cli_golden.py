@@ -475,3 +475,49 @@ def test_help_documents_roundtrip_alias(capsys, monkeypatch):
     assert exit_info.value.code == 0
     out = capsys.readouterr().out
     assert "roundtrip (weekend)" in out
+
+
+def _roundtrip_estimate(cache_dir, capsys) -> tuple[int, str]:
+    _, *shared_args = BASE_ARGS
+    assert (
+        cli.main(
+            ["roundtrip", *shared_args, "--cache-dir", str(cache_dir), "--dry-run"]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    return int(re.search(r"~(\d+) requests", out).group(1)), out
+
+
+def test_cli_budget_counts_only_the_requests_the_cache_cannot_answer(
+    offline, capsys, tmp_path
+):
+    """A warm cache lets a run pass a --max-requests its cold estimate exceeds.
+
+    Like the browser, the CLI checks the discovery requests not fresh in the
+    cache; the confirmations stay an upper bound. --no-cache and a cold cache
+    keep the full estimate and exit 2. A warm header names the planned count.
+    """
+    _, *shared_args = BASE_ARGS
+    cold, cold_out = _roundtrip_estimate(offline, capsys)
+    assert "planned" not in cold_out
+    assert cli.main(["roundtrip", *shared_args, "--cache-dir", str(offline)]) == 0
+    capsys.readouterr()
+    warm, warm_out = _roundtrip_estimate(offline, capsys)
+    assert warm < cold
+    assert f"~{warm} requests, {cold} planned, the rest cached (" in warm_out
+    limit = ("--max-requests", str(cold - 1))
+
+    def run(cache_dir, *extra):
+        code = cli.main(
+            ["roundtrip", *shared_args, "--cache-dir", str(cache_dir), *limit, *extra]
+        )
+        return code, capsys.readouterr().err
+
+    assert run(offline)[0] == 0
+    code, err = run(offline, "--no-cache")
+    assert code == 2
+    assert f"~{cold} requests" in err
+    code, err = run(tmp_path / "cold")
+    assert code == 2
+    assert f"~{cold} requests" in err

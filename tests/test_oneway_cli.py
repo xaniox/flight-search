@@ -375,12 +375,20 @@ def test_output_below_a_regular_file_reports_an_error(
     assert parent.read_text(encoding="utf-8") == "existing data"
 
 
-def test_overflowing_cache_ttl_reports_an_error(cache_dir, capsys, transport):
-    assert _run(cache_dir, "--dest", "PMI", "--cache-ttl", "1e100h") == 2
+ROUNDTRIP = ("roundtrip", *BASE[1:])
 
+
+@pytest.mark.parametrize("base", [BASE, ROUNDTRIP], ids=["oneway", "roundtrip"])
+@pytest.mark.parametrize("dry_run", [(), ("--dry-run",)], ids=["run", "dry-run"])
+@pytest.mark.parametrize("ttl", ["1e100h", "bogus"])
+def test_invalid_cache_ttl_reports_an_error(
+    cache_dir, capsys, transport, base, dry_run, ttl
+):
+    code = _run(cache_dir, "--dest", "PMI", "--cache-ttl", ttl, *dry_run, base=base)
+
+    assert code == 2
     err = capsys.readouterr().err
-    assert "--cache-ttl" in err
-    assert "1e100h" in err
+    assert f"Error: --cache-ttl '{ttl}'" in err
     assert transport.calls == []
 
 
@@ -1005,3 +1013,27 @@ def test_ctrl_c_cancels_the_queued_requests_and_exits_130(cache_dir, capsys, tra
     assert code == 130
     assert 1 <= len(transport.calls) <= 2
     assert "Cancelled" in capsys.readouterr().err
+
+
+def test_warm_cache_passes_a_budget_the_cold_estimate_exceeds(
+    cache_dir, capsys, transport, tmp_path
+):
+    """Like the browser, the CLI counts only the fetches the cache cannot answer."""
+    args = ("--countries", "IT,ES")
+    assert _run(cache_dir, *args) == 0
+    capsys.readouterr()
+    transport.calls.clear()
+
+    assert _run(cache_dir, *args, "--dry-run") == 0
+    assert "~0 requests, 3 planned, the rest cached (" in capsys.readouterr().out
+    assert _json(cache_dir, capsys, *args, "--dry-run") == {"estimated_requests": 0}
+    assert _json(cache_dir, capsys, *args)["stats"]["estimated_requests"] == 0
+    assert _run(cache_dir, *args, "--max-requests", "2") == 0
+    capsys.readouterr()
+    assert transport.calls == []
+
+    assert _run(cache_dir, *args, "--max-requests", "2", "--no-cache") == 2
+    assert "~3 requests" in capsys.readouterr().err
+    assert _run(tmp_path / "cold", *args, "--max-requests", "2") == 2
+    assert "~3 requests" in capsys.readouterr().err
+    assert transport.calls == []

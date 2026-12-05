@@ -58,7 +58,7 @@ The groups run from the adapters down to the data and describe responsibilities,
 
 1. `cli.main` picks the subcommand, loads `config.toml` only for commands it configures, and builds the parser with the file's keys as defaults (`settings_file.apply_defaults`). Destination conflicts exit 2 (`_dest_conflict`, [ADR 0004](adr/0004-broad-destinations-in-batches-named-airports-alone.md)).
 2. `roundtrip.prepare_roundtrip` validates (home-airport limit per [AGENTS.md](../AGENTS.md#hard-constraints); at most 100 000 date pairs), resolves destinations, plans batches and computes the estimate.
-3. With `--dry-run` the CLI prints the plan and returns 0 here, before any budget check. Otherwise an estimate above `--max-requests` exits 2 ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)).
+3. The CLI opens the cache and estimates the requests it cannot answer (`uncached_requests`). With `--dry-run` it prints the plan with that estimate and returns 0 here, before any budget check. Otherwise an estimate above `--max-requests` exits 2 ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)).
 4. `search_setup.create_search_resources` creates `Cache` and `RequestBudget`.
 5. `search.run_search` ([ADR 0003](adr/0003-two-phase-search-for-separate-one-way-tickets.md)):
    - **Discovery** `discover.run_discovery`: every date × (batches + single fetches) in a `ThreadPoolExecutor` (`--concurrency`, default 6). Each job goes through `leg_options.fetch_leg_options`, then local window and airline filters, keeping the cheapest per airport and day. Aborts with `DiscoveryAborted` when failures pile up (thresholds in [One-way flights](../README.md#one-way-flights), shared with one-way).
@@ -95,7 +95,7 @@ City-scoped follow-up on a finished browser search, planned from that run's quer
 
 ### Request estimate and cached pairs
 
-`discover.plan_batches` is the one planner for estimate, progress totals and run ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)). The CLI estimate ignores the cache (upper bound) and `RequestBudget` enforces `--max-requests` live. The browser estimate (`roundtrip.uncached_requests`, `oneway.uncached_requests`) counts only planned fetches whose key is not fresh in the cache: exact for one-way and for round-trip discovery; a round trip with at least one batch adds an upper bound of `max_candidates × 2` for confirmation, one with only explicit airports adds nothing. The browser only warns above `max_requests`; deep searches have no budget. After a run, pairs answerable from the cache are confirmed without requests through pure lookups (`detail.cached_options`, `oneway.cached_oneway`, `leg_options.cached_leg_options`).
+`discover.plan_batches` is the one planner for estimate, progress totals and run ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)). CLI and browser estimate the same way (`roundtrip.uncached_requests`, `oneway.uncached_requests`; with `--no-cache` the full estimate) and `RequestBudget` enforces `--max-requests` live. The estimate counts only planned fetches whose key is not fresh in the cache: exact for one-way and for round-trip discovery; a round trip with at least one batch adds an upper bound of `max_candidates × 2` for confirmation, one with only explicit airports adds nothing. The browser only warns above `max_requests`; deep searches have no budget. After a run, pairs answerable from the cache are confirmed without requests through pure lookups (`detail.cached_options`, `oneway.cached_oneway`, `leg_options.cached_leg_options`).
 
 ### Cancellation, threads, locks
 

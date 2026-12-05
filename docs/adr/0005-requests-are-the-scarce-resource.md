@@ -26,16 +26,17 @@ before the run and the progress matches it during the run. The options
    `max_requests` with `over_limit`, so the user can still start it after
    the warning (`web.py`). A deep search is unbudgeted: the user started it
    for one city on purpose.
-3. **Cached work costs nothing in the run, and the browser estimate knows
-   it.** Pairs already in the cache are confirmed without requests and
-   loaded into a new search. The browser estimate counts uncached fetches:
+3. **Cached work costs nothing in the run, and the estimate knows it.**
+   Pairs already in the cache are confirmed without requests and
+   loaded into a new search. CLI and browser estimate the same way and
+   count uncached fetches:
    for one-way every planned fetch not fresh in the cache
    (`oneway.uncached_requests`), for round trip the uncached discovery
    fetches plus the confirmation allowance as an upper bound, which stays
    even when the cache would answer it (`roundtrip.uncached_requests`).
-   The CLI checks `--max-requests` against the plan's cache-independent
-   `estimated_requests` before it opens the cache, so a warm repeat search
-   can still be refused there.
+   The CLI opens the cache before its budget check and checks
+   `--max-requests` against this uncached estimate, which `--dry-run` also
+   prints; with `--no-cache` the full estimate applies.
 
 ## Considered options
 
