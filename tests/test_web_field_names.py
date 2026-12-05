@@ -10,10 +10,9 @@ the sender's back.
 from unittest.mock import Mock
 
 import pytest
+from fake_flights import use_provider
 from test_web import app_for
 from test_web_destination_airports import DEST_PRESET, client_for
-
-from flight_search import fli_api
 
 OLD_NAMES = {
     "home": ["FRA"],
@@ -37,7 +36,7 @@ def rejected(client, fields):
 def fetch(monkeypatch):
     """A one-way search fetches through fli_api, not the runner: no flights."""
     fetch = Mock(side_effect=AssertionError("A rejected body must not fetch"))
-    monkeypatch.setattr(fli_api, "_search_results", fetch)
+    use_provider(monkeypatch, fetch)
     return fetch
 
 

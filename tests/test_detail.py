@@ -34,9 +34,7 @@ def _counting_transport(monkeypatch, calls, *, error=None):
             origins, destinations = list(home), list(codes)
         else:
             origins, destinations = list(codes), list(home)
-        return fli_api.options_from_results(
-            fake_detail_results(origins, destinations, day, restrictions, settings)
-        )
+        return fake_detail_results(origins, destinations, day, restrictions, settings)
 
     monkeypatch.setattr(fli_api, "fetch_leg", fake_fetch_leg)
 

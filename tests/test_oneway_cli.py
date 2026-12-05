@@ -8,7 +8,7 @@ hits; ``--top`` limits cities; ``--verbose`` shows further flights of the
 shown cities.
 
 Every test is offline: a recording fake stands behind
-``fli_api._search_results``, the airports are fixed and "today" is frozen.
+``fake_flights.use_provider``, the airports are fixed and "today" is frozen.
 Approved output lies under ``tests/golden/oneway_*``; record it once with
 ``GOLDEN_UPDATE=1``.
 """
@@ -18,24 +18,23 @@ from __future__ import annotations
 import _thread
 import json
 import time
+from dataclasses import replace
 from datetime import date, datetime
-from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 from airport_factory import airport
 from fake_flights import (
-    SegmentLeg,
-    SegmentResult,
     empty_detail_results,
     fake_detail_results,
+    flight_leg,
+    flight_option,
+    use_provider,
 )
 from test_cli_golden import AIRPORTS as ROUNDTRIP_AIRPORTS
 from test_cli_golden import BASE_ARGS as ROUNDTRIP_BASE
 from test_cli_golden import FrozenDate, _check_golden
 
-from flight_search import cli, fli_api
-from flight_search.fli_api import _search_results
+from flight_search import cli
 
 # The airports of the round-trip goldens plus a small Spanish airport, which
 # counts only with --include-small.
@@ -59,7 +58,7 @@ BASE = ("oneway", "--from", "FRA,STR", "--start", "2027-03-05", "--end", "2027-0
 
 
 class Transport:
-    """Records every call to ``fli_api._search_results`` and answers it."""
+    """Records every provider search (``fake_flights.use_provider``) and answers it."""
 
     def __init__(self, answer=fake_detail_results):
         self.answer = answer
@@ -85,7 +84,7 @@ class Transport:
 @pytest.fixture
 def transport(monkeypatch):
     recorder = Transport()
-    monkeypatch.setattr(fli_api, "_search_results", recorder)
+    use_provider(monkeypatch, recorder)
     return recorder
 
 
@@ -248,47 +247,6 @@ def test_the_shared_options_are_accepted(cache_dir, capsys, tmp_path, transport)
 
     assert code == 0, capsys.readouterr().err
     assert transport.calls == []
-
-
-@pytest.fixture
-def request_search(cache_dir, monkeypatch):
-    # Keep the real filter construction and replace only the network search.
-    search = Mock(return_value=_palma_flights(("FRA",), ("PMI",), FRI))
-    monkeypatch.setattr(fli_api, "_search_results", _search_results)
-    monkeypatch.setattr(
-        fli_api, "SearchFlights", lambda: SimpleNamespace(search=search)
-    )
-    return search
-
-
-def test_max_stops_two_plus_passes_real_request_validation(cache_dir, request_search):
-    assert _run(cache_dir, "--dest", "PMI", "--max-stops", "2+") == 0
-
-    assert request_search.called
-    for call in request_search.call_args_list:
-        assert call.args[0].stops.name == "TWO_OR_FEWER_STOPS"
-
-
-# The core checks the settings, the CLI reports its error.
-@pytest.mark.parametrize(
-    ("flag", "value", "name", "message"),
-    [
-        ("--max-stops", "many", "max_stops", "Invalid max_stops"),
-        ("--cabin", "sleeper", "cabin", "Invalid cabin_class"),
-        ("--adults", "-1", "adults", "greater than or equal to 0"),
-        ("--adults", "0", "adults", "Total passengers must be between 1 and 9"),
-        ("--adults", "10", "adults", "Total passengers must be between 1 and 9"),
-    ],
-)
-def test_invalid_request_settings_fail_before_any_request(
-    cache_dir, capsys, request_search, flag, value, name, message
-):
-    assert _run(cache_dir, "--dest", "PMI", flag, value) == 2
-
-    err = capsys.readouterr().err
-    assert name in err
-    assert message in err
-    request_search.assert_not_called()
 
 
 def test_json_keeps_the_envelope_of_roundtrip_with_one_way_hits(
@@ -866,23 +824,17 @@ def _palma_flights(origins, destinations, travel_date, *args, **kw):
     if "FRA" not in origins or "PMI" not in destinations or travel_date != FRI:
         return []
     at = datetime(2027, 3, 5)
+    vueling = ("VY", "Vueling")
     return [
-        SegmentResult(
+        flight_option([flight_leg("FRA", "PMI", at.replace(hour=7, minute=10))], 40.0),
+        flight_option(
             [
-                SegmentLeg(
-                    "FRA", "PMI", at.replace(hour=7, minute=10), ("LH", "Lufthansa")
-                )
-            ],
-            price=40.0,
-        ),
-        SegmentResult(
-            [
-                SegmentLeg("FRA", "BCN", at.replace(hour=9), ("VY", "Vueling")),
-                SegmentLeg(
-                    "BCN", "PMI", at.replace(hour=12, minute=30), ("VY", "Vueling")
+                flight_leg("FRA", "BCN", at.replace(hour=9), airline=vueling),
+                flight_leg(
+                    "BCN", "PMI", at.replace(hour=12, minute=30), airline=vueling
                 ),
             ],
-            price=60.0,
+            60.0,
         ),
     ]
 
@@ -911,9 +863,9 @@ def test_text_shows_previous_local_arrival_day(cache_dir, capsys, transport, fla
     def answer(origins, destinations, travel_date, *args, **kwargs):
         if travel_date != FRI:
             return []
-        leg = SegmentLeg("FRA", "PMI", datetime(2027, 3, 5, 1), ("LH", "Lufthansa"))
-        leg.arrival_datetime = datetime(2027, 3, 4, 23)
-        return [SegmentResult([leg])]
+        leg = flight_leg("FRA", "PMI", datetime(2027, 3, 5, 1))
+        leg = replace(leg, arrival=datetime(2027, 3, 4, 23).isoformat())
+        return [flight_option([leg])]
 
     transport.answer = answer
 

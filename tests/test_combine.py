@@ -9,7 +9,6 @@ from flight_search.combine import (
     filter_return_legs,
     reduce_best,
 )
-from flight_search.fli_api import options_from_results
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 
@@ -88,46 +87,6 @@ def test_combine_labels_open_jaw_and_sorts_by_total():
     assert "both" in labels  # SXB/BCN out, GRO/FKB back
     assert "" in labels  # same airports both ways
     assert all(a.total <= b.total for a, b in pairwise(itineraries))
-
-
-def test_options_from_results_skips_unpriced_and_tuple_rows():
-    class FakeAirport:
-        def __init__(self, name, value=None):
-            self.name = name
-            self.value = value or name
-
-    class FakeAirline:
-        name = "_XQ"
-        value = "SunExpress"
-
-    class FakeLeg:
-        airline = FakeAirline()
-        flight_number = "7152"
-        departure_airport = FakeAirport("SXB")
-        arrival_airport = FakeAirport("BCN")
-        departure_datetime = datetime(2026, 11, 13, 14, 45)
-        arrival_datetime = datetime(2026, 11, 13, 16, 35)
-        duration = 110
-        aircraft = "B737"
-
-    class FakeResult:
-        legs = (FakeLeg(),)
-        price = 88.0
-        currency = "EUR"
-        duration = 110
-        stops = 0
-
-    class Unpriced(FakeResult):
-        price = None
-
-    options = options_from_results(
-        [FakeResult(), Unpriced(), (FakeResult(), FakeResult())]
-    )
-    assert len(options) == 1
-    assert options[0].origin == "SXB"
-    assert options[0].destination == "BCN"
-    assert options[0].legs[0].airline == "XQ"  # underscore stripped
-    assert options[0].currency == "EUR"
 
 
 def test_exact_window_filters():

@@ -3,6 +3,10 @@
 The only module that imports ``fli``; its objects never leave it (ADR 0002).
 Results leave as ``FlightOption`` values, airports as IATA code strings and
 provider failures as ``ProviderError``.
+
+Tests fake the provider at the public functions (``detail_results``,
+``fetch_leg``, ``roundtrip_price``) with ``FlightOption`` values; only
+``tests/test_fli_api.py`` feeds provider rows through the conversion.
 """
 
 from __future__ import annotations

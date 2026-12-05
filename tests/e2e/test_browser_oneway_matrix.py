@@ -3,11 +3,9 @@
 import re
 
 import pytest
-from fake_flights import fake_detail_results
+from fake_flights import fake_detail_results, use_provider
 from picker_controls import combobox, field, pick_single
 from playwright.sync_api import Page, expect
-
-from flight_search import fli_api
 
 
 @pytest.mark.parametrize("app_url", [{"home": ("FRA", "BCN")}], indirect=True)
@@ -22,7 +20,7 @@ def test_oneway_matrix_pages_and_changes_origin_without_filtering_the_list(
             **kwargs,
         )
 
-    monkeypatch.setattr(fli_api, "_search_results", fetch)
+    use_provider(monkeypatch, fetch)
     page.goto(app_url)
     submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()

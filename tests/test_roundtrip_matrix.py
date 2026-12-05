@@ -4,10 +4,9 @@ from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 
 from airport_factory import airport
-from fake_flights import FakeResult
+from fake_flights import fake_option, use_provider
 from test_web import start_search, wait_for_final_state
 
-from flight_search import fli_api
 from flight_search.config import KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
@@ -38,14 +37,14 @@ def matrix_detail_results(
                 price = 80
             else:
                 price = 10 if travel_date.weekday() == 5 else 22
-            rows.append(FakeResult(origin, destination, price, when, 0))
+            rows.append(fake_option(origin, destination, price, when, 0))
     return rows
 
 
 def test_roundtrip_matrix_keeps_estimates_per_outbound_origin_and_prefers_checked_prices(
     monkeypatch,
 ):
-    monkeypatch.setattr(fli_api, "_search_results", matrix_detail_results)
+    use_provider(monkeypatch, matrix_detail_results)
     tomorrow = date.today() + timedelta(days=1)
     friday = tomorrow + timedelta(days=(4 - tomorrow.weekday()) % 7)
     saturday = friday + timedelta(days=1)

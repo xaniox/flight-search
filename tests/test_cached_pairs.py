@@ -1,7 +1,7 @@
 """A new search loads the pairs and legs whose fetches are all cached, without
 a request, and the estimates count only uncached fetches.
 
-Every test is offline: a transport behind ``fli_api._search_results`` records
+Every test is offline: a transport behind ``fake_flights.use_provider`` records
 each fetch that reaches it, and the cache lives in ``tmp_path``.
 """
 
@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 from threading import Event
 
 from airport_factory import airport
-from fake_flights import fake_detail_results
+from fake_flights import fake_detail_results, use_provider
 from test_cli_golden import BASE_ARGS, offline  # noqa: F401
 from test_confirm_more import (
     BARCELONA,
@@ -28,7 +28,7 @@ from test_search import _request
 from test_web import start_search, wait_for_final_state
 from test_web_deep_search import deep_url, launch_all, wait_for_completion
 
-from flight_search import cli, detail, fli_api, leg_options, roundtrip
+from flight_search import cli, detail, leg_options, roundtrip
 from flight_search.airports import build_city_groups
 from flight_search.cache import Cache
 from flight_search.config import KARLSRUHE, SearchSettings
@@ -45,7 +45,7 @@ FIFTH, SEVENTH, TWELFTH, FOURTEENTH = (date(2027, 3, day) for day in (5, 7, 12, 
 
 
 class Recorder:
-    """Stands in for ``fli_api._search_results`` and records every call."""
+    """Stands in for the provider (``fake_flights.use_provider``) and records every call."""
 
     def __init__(self, rows=fake_detail_results):
         self.rows = rows
@@ -58,7 +58,7 @@ class Recorder:
 
 def recording(monkeypatch, rows=fake_detail_results) -> Recorder:
     recorder = Recorder(rows)
-    monkeypatch.setattr(fli_api, "_search_results", recorder)
+    use_provider(monkeypatch, recorder)
     return recorder
 
 
@@ -161,7 +161,7 @@ def test_cached_oneway_matches_the_fetch_without_a_request(monkeypatch, tmp_path
     oneway = _oneway()
     plan = _prepare()
     transport = Transport()
-    monkeypatch.setattr(fli_api, "_search_results", transport)
+    use_provider(monkeypatch, transport)
     cache = Cache(directory=tmp_path, ttl=HOUR)
 
     assert oneway.cached_oneway(plan, FRI, ("ATH",), cache) is None

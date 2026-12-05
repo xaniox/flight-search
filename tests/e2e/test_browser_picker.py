@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from fake_flights import fake_detail_results
+from fake_flights import fake_detail_results, use_provider
 from picker_controls import (
     chip_remove,
     chips,
@@ -18,8 +18,6 @@ from picker_controls import (
 )
 from playwright.sync_api import Page, expect
 from test_browser_oneway_matrix import token
-
-from flight_search import fli_api
 
 
 def open_form(page: Page, url: str) -> None:
@@ -637,7 +635,7 @@ def test_matrix_departure_airport_is_a_single_picker_for_keyboard_and_pointer(
             **kwargs,
         )
 
-    monkeypatch.setattr(fli_api, "_search_results", fetch)
+    use_provider(monkeypatch, fetch)
     open_form(page, app_url)
     page.get_by_text("One-way", exact=True).click()
     page.get_by_role("button", name="Search flights").click()

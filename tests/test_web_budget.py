@@ -3,9 +3,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from fake_flights import use_provider
 from test_web import app_for, start_search, wait_for_final_state
 
-from flight_search import fli_api, web
+from flight_search import web
 
 
 @pytest.mark.parametrize(("extra_weeks", "requests"), [(0, 10), (2, 14)])
@@ -16,7 +17,7 @@ def test_estimate_plans_without_starting_a_search(monkeypatch, extra_weeks, requ
     end = web.date.fromisoformat(defaults["end"]) + timedelta(weeks=extra_weeks)
     fetch = Mock(side_effect=AssertionError("An estimate must not fetch flights"))
     thread = Mock(side_effect=AssertionError("An estimate must not start a job"))
-    monkeypatch.setattr(fli_api, "_search_results", fetch)
+    use_provider(monkeypatch, fetch)
     monkeypatch.setattr(web, "Thread", thread)
 
     response = client.post("/api/estimate", json={"end": end.isoformat()})

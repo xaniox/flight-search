@@ -1,14 +1,13 @@
 """One-way results rendered from the real offline search."""
 
 import re
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 
 import pytest
-from fake_flights import FakeLeg, FakeResult, SegmentResult
+from fake_flights import fake_option, flight_leg, flight_option, use_provider
 from playwright.sync_api import Page, expect
 from test_browser_search import ONE_PER_CITY, city_group, en_gb_date, money, sort_by
-
-from flight_search import fli_api
 
 
 @pytest.fixture
@@ -28,24 +27,22 @@ def oneway_results(monkeypatch, app_url: str, page: Page):
         rows = []
         if travel_date == first_day:
             if "CIA" in destinations:
-                rows.append(FakeResult("FRA", "CIA", 88, direct_departure, 0))
+                rows.append(fake_option("FRA", "CIA", 88, direct_departure, 0))
             if "LIS" in destinations:
-                rows.append(FakeResult("FRA", "LIS", 55, direct_departure, 0))
+                rows.append(fake_option("FRA", "LIS", 55, direct_departure, 0))
         elif travel_date == second_day and "CIA" in destinations:
             airline = ("LH", "Lufthansa")
             departure = datetime.combine(second_day, time(7, 10))
             legs = [
-                FakeLeg("FRA", "MUC", departure, 60, airline, "100"),
-                FakeLeg(
+                flight_leg("FRA", "MUC", departure, 60, airline, "100"),
+                flight_leg(
                     "MUC", "CIA", departure + timedelta(minutes=105), 90, airline, "101"
                 ),
             ]
-            option = SegmentResult(legs, price=41)
-            option.duration = 195
-            rows.append(option)
+            rows.append(replace(flight_option(legs, price=41), duration=195))
         return rows
 
-    monkeypatch.setattr(fli_api, "_search_results", detail)
+    use_provider(monkeypatch, detail)
     submit.click()
     return second_day
 
@@ -118,7 +115,7 @@ def test_oneway_sort_and_local_reveal_keep_the_city_minimum(
 def test_empty_oneway_search_shows_a_status_and_hides_results(
     monkeypatch, page: Page, app_url: str
 ):
-    monkeypatch.setattr(fli_api, "_search_results", lambda *args, **kwargs: [])
+    use_provider(monkeypatch, lambda *args, **kwargs: [])
     page.goto(app_url)
     page.get_by_text("One-way", exact=True).click()
     page.get_by_role("button", name="Search flights").click()
@@ -143,10 +140,10 @@ def overnight_flight(monkeypatch, app_url: str, page: Page) -> date:
         if travel_date != day or "CIA" not in destinations:
             return []
         departure = datetime.combine(day, time(22, 10))
-        leg = FakeLeg("FRA", "CIA", departure, 195, ("LH", "Lufthansa"), "200")
-        return [SegmentResult([leg], price=41)]
+        leg = flight_leg("FRA", "CIA", departure, 195, ("LH", "Lufthansa"), "200")
+        return [flight_option([leg], price=41)]
 
-    monkeypatch.setattr(fli_api, "_search_results", detail)
+    use_provider(monkeypatch, detail)
     submit.click()
     expect(page.locator("#results")).to_be_visible(timeout=15_000)
     return day

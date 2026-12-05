@@ -13,10 +13,9 @@ from dataclasses import replace
 from datetime import date, timedelta
 
 from airport_factory import airport
-from fake_flights import fake_detail_results
+from fake_flights import fake_detail_results, use_provider
 from test_search import DESTINATIONS, HOME, PAIRS, _count_leg_fetches, _request
 
-from flight_search import fli_api
 from flight_search.airports import AirportInfo
 from flight_search.cache import Cache
 from flight_search.candidates import request_estimate
@@ -31,7 +30,7 @@ DATES = 4  # distinct departure plus return dates of PAIRS
 def _search(monkeypatch, tmp_path, *, progress=None, **changes):
     from flight_search.search import run_search
 
-    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
+    use_provider(monkeypatch, fake_detail_results)
     budget = RequestBudget(1000)
     # ttl 0: the disk cache is off, every fetch costs one request.
     cache = Cache(directory=tmp_path, ttl=timedelta(0))
@@ -159,7 +158,7 @@ def test_confirmation_fetches_an_explicit_airport_whose_single_fetch_failed(
     fetches = _count_leg_fetches(monkeypatch)
     from flight_search.search import run_search
 
-    monkeypatch.setattr(fli_api, "_search_results", detail_results)
+    use_provider(monkeypatch, detail_results)
     result = run_search(
         _request(explicit=frozenset({"GRO"})),
         cache=Cache(directory=tmp_path, ttl=timedelta(0)),

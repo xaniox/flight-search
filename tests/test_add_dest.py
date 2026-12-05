@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from fake_flights import fake_detail_results
+from fake_flights import fake_detail_results, use_provider
 from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
 
 from flight_search import cli, fli_api
@@ -26,7 +26,7 @@ class _Stop(Exception):
 
 @pytest.fixture
 def offline(monkeypatch, tmp_path, xdg_config_home):
-    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
+    use_provider(monkeypatch, fake_detail_results)
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")

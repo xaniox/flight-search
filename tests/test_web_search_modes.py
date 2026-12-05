@@ -5,10 +5,10 @@ from threading import Event
 from unittest.mock import Mock
 
 import pytest
-from fake_flights import fake_detail_results, fake_leg_transport
+from fake_flights import fake_detail_results, fake_leg_transport, use_provider
 from test_web import AIRPORTS, app_for, start_search, wait_for_final_state
 
-from flight_search import fli_api, web
+from flight_search import web
 from flight_search.config import KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.leg_options import SearchCancelled
@@ -38,7 +38,7 @@ def test_oneway_estimate_and_job_use_the_same_days_and_warn_without_a_budget(
         "airlines": [],
     }
     fetch = Mock(side_effect=fake_detail_results)
-    monkeypatch.setattr(fli_api, "_search_results", fetch)
+    use_provider(monkeypatch, fetch)
 
     estimate = client.post("/api/estimate", json=fields)
 

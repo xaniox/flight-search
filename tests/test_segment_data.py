@@ -12,16 +12,21 @@ import json
 from datetime import date, datetime, time, timedelta
 
 import pytest
-from fake_flights import MISSING, SegmentLeg, SegmentResult, fake_detail_results
+from fake_flights import (
+    fake_detail_results,
+    flight_leg,
+    flight_option,
+    use_provider,
+)
 from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
 
-from flight_search import cli, fli_api
+from flight_search import cli
 from flight_search.cache import Cache
 from flight_search.combine import FlightOption, LegInfo
 from flight_search.config import SearchSettings
 from flight_search.detail import _detail_key, fetch_options
 from flight_search.discover import batch_key, run_discovery
-from flight_search.fli_api import RequestBudget, options_from_results
+from flight_search.fli_api import RequestBudget
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 DAY = date(2026, 11, 13)
@@ -31,73 +36,9 @@ def _when(hour: int = 10) -> datetime:
     return datetime(2026, 11, 13, hour, 0)
 
 
-def _single_option(leg=None, *, self_transfer=MISSING) -> FlightOption:
-    leg = leg or SegmentLeg("MUC", "ATH", _when(), ("A3", "Aegean"))
-    options = options_from_results([SegmentResult([leg], self_transfer=self_transfer)])
-    assert len(options) == 1
-    return options[0]
-
-
-# --- Operating airline of each leg -------------------------------------------
-
-
-def test_leg_records_operating_airline_reported_by_fli():
-    leg = SegmentLeg(
-        "MUC", "ATH", _when(), ("A3", "Aegean"), operating=("OA", "Olympic Air")
-    )
-
-    info = _single_option(leg).legs[0]
-
-    assert info.airline == "A3"
-    assert info.operating_airline == "OA"
-
-
-def test_operating_airline_code_is_cleaned_like_airline():
-    leg = SegmentLeg(
-        "CTU", "ATH", _when(), ("_3U", "Sichuan"), operating=("_3U", "Sichuan")
-    )
-
-    info = _single_option(leg).legs[0]
-
-    assert info.airline == "3U"
-    assert info.operating_airline == "3U"
-
-
-@pytest.mark.parametrize("operating", [None, MISSING], ids=["none", "missing"])
-def test_leg_without_operator_records_selling_airline(operating):
-    leg = SegmentLeg("MUC", "ATH", _when(), ("A3", "Aegean"), operating=operating)
-
-    info = _single_option(leg).legs[0]
-
-    assert info.airline == "A3"
-    assert info.operating_airline == "A3"
-
-
-def test_every_leg_of_a_connection_records_its_own_operator():
-    legs = [
-        SegmentLeg(
-            "MUC", "ATH", _when(8), ("A3", "Aegean"), operating=("OA", "Olympic Air")
-        ),
-        SegmentLeg("ATH", "LCA", _when(12), ("A3", "Aegean"), operating=None),
-    ]
-
-    option = options_from_results([SegmentResult(legs)])[0]
-
-    assert [leg.operating_airline for leg in option.legs] == ["OA", "A3"]
-
-
-# --- Self-transfer of each option --------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("reported", "expected"),
-    [(True, True), (False, False), (None, False), (MISSING, False)],
-    ids=["true", "false", "none", "missing"],
-)
-def test_option_records_self_transfer(reported, expected):
-    option = _single_option(self_transfer=reported)
-
-    assert option.self_transfer is expected
+def _single_option(leg=None, *, self_transfer=False) -> FlightOption:
+    leg = leg or flight_leg("MUC", "ATH", _when(), airline=("A3", "Aegean"))
+    return flight_option([leg], self_transfer=self_transfer)
 
 
 # --- Old keys survive the dicts ----------------------------------------------
@@ -125,8 +66,8 @@ OLD_OPTION_KEYS = {
 
 
 def _operated_option(self_transfer=True) -> FlightOption:
-    leg = SegmentLeg(
-        "MUC", "ATH", _when(), ("A3", "Aegean"), operating=("OA", "Olympic Air")
+    leg = flight_leg(
+        "MUC", "ATH", _when(), airline=("A3", "Aegean"), operating=("OA", "Olympic Air")
     )
     return _single_option(leg, self_transfer=self_transfer)
 
@@ -165,7 +106,7 @@ def test_dicts_keep_every_old_key_with_its_value():
 @pytest.fixture
 def offline_roundtrip(monkeypatch, tmp_path):
     """The offline setup of the golden-master test of ``roundtrip``."""
-    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
+    use_provider(monkeypatch, fake_detail_results)
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")
@@ -262,10 +203,8 @@ def _fresh_fetch(calls):
     ):
         calls.append((tuple(origins), tuple(destinations), travel_date))
         when = datetime.combine(travel_date, time(17, 15))
-        leg = SegmentLeg(
-            origins[0], destinations[0], when, ("LH", "Lufthansa"), operating=None
-        )
-        return [SegmentResult([leg], price=50.0, self_transfer=False)]
+        leg = flight_leg(origins[0], destinations[0], when)
+        return [flight_option([leg], price=50.0)]
 
     return fake_detail
 
@@ -283,7 +222,7 @@ def test_discovery_treats_entry_without_segment_data_as_miss(
     stale, monkeypatch, tmp_path
 ):
     calls = []
-    monkeypatch.setattr(fli_api, "_search_results", _fresh_fetch(calls))
+    use_provider(monkeypatch, _fresh_fetch(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     window = DepartureWindow()
     key = batch_key(
@@ -317,7 +256,7 @@ def test_detail_fetch_treats_entry_without_segment_data_as_miss(
     stale, monkeypatch, tmp_path
 ):
     calls = []
-    monkeypatch.setattr(fli_api, "_search_results", _fresh_fetch(calls))
+    use_provider(monkeypatch, _fresh_fetch(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(10)
     key = _detail_key(("FRA",), ("BCN",), DAY, "out", SearchSettings(), None)
