@@ -1,6 +1,6 @@
 // The pure core of the matrices: the price matrix and the combination
 // matrices of the complete-pair cards share rows of cells with their
-// cheapest price and the labels of those cells (design note P4 §6).
+// cheapest price and the labels of those cells.
 
 import { money } from './format.js';
 
@@ -134,8 +134,7 @@ export function combinationGrid(combinations) {
   return { outbounds, returns, rows, minimum };
 }
 
-// The most return and outbound flights the matrix of a card holds
-// (LOG-DECISION-92).
+// The most return and outbound flights the matrix of a card holds.
 const MATRIX_MAX_RETURNS = 3;
 const MATRIX_MAX_OUTBOUNDS = 6;
 

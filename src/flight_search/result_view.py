@@ -158,6 +158,8 @@ def build_roundtrip_matrix(
     matrix = {}
     excluded = ("excluded",)
     date_columns = {day: index for index, day in enumerate(days)}
+    # Return columns per outbound day, once, and sparse city rows: a full
+    # day-by-day matrix per city and origin grows large over long ranges.
     return_columns: list[list[int]] = [[] for _ in days]
     for pair in request.pairs:
         return_columns[date_columns[pair.depart]].append(date_columns[pair.ret])

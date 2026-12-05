@@ -38,8 +38,8 @@ class DestinationChoice:
 class BrowserDestinationChoice:
     """The union of selected regions, countries and airports in the browser.
 
-    ``codes`` are the individually chosen airports (LOG-DECISION-37), each
-    fetched alone (LOG-DECISION-41).
+    ``codes`` are the individually chosen airports, each fetched alone
+    (ADR 0004).
     """
 
     regions: tuple[str, ...] = ()
@@ -82,11 +82,10 @@ def _destination_pool(
 def explicit_codes(
     choice: DestinationChoice | BrowserDestinationChoice,
 ) -> frozenset[str]:
-    """The codes a choice names one by one, fetched alone (LOG-DECISION-41).
+    """The codes a choice names one by one, fetched alone (ADR 0004).
 
-    Codes of ``--dest`` count like those of ``--add-dest`` (LOG-DECISION-99);
-    a browser choice names its individually chosen airports and those of its
-    configured preset (LOG-DECISION-138).
+    Codes of ``--dest`` count like those of ``--add-dest``; a browser choice
+    names its individually chosen airports and those of its configured preset.
     """
     if isinstance(choice, BrowserDestinationChoice):
         preset = choice.configured_default

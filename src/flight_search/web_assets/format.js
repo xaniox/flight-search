@@ -1,5 +1,5 @@
 // Every date, time, price, duration and country name of the interface is
-// formatted here, as en-GB with month names (LOG-DECISION-24).
+// formatted here, as en-GB with month names (ADR 0012).
 const locale = 'en-GB';
 
 const countryNames = new Intl.DisplayNames([locale], { type: 'region' });

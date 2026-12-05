@@ -31,8 +31,8 @@ export const timeFields = [
 export const dayValues = dayOptions.map(([code]) => code);
 const timeNames = timeFields.map(({ name }) => name);
 // The form, the request body, the defaults of /api/catalogs and the link share
-// the names of the fields (LOG-DECISION-112). The destination is three lists,
-// in the order of the link and of the destination picker (LOG-DECISION-113).
+// the names of the fields (ADR 0007). The destination is three lists, in the
+// order of the link and of the destination picker.
 const destinationFields = ['region', 'countries', 'dest'];
 const pickerFields = ['from', ...destinationFields, 'airlines'];
 const textFields = ['start', 'end', 'min_nights', 'max_nights'];
@@ -90,8 +90,8 @@ function days(values) {
 }
 
 // The entries of the query stored for `mode`, or null. A stored form without
-// its `mode`, such as one in the former format, is not read
-// (LOG-REQUIREMENT-36).
+// its `mode`, such as one in the former format, is not read: old formats are
+// replaced, not migrated (ADR 0007).
 function readSaved(mode) {
   try {
     const linked = linkedForm(localStorage.getItem(formKeys[mode]) ?? '');
@@ -118,7 +118,7 @@ function restoredForm(mode, defaults, choices, saved, source) {
       ? saved.getAll(name).filter((value) => offered.has(value))
       : [...defaults[name]];
   }
-  // A field the saved entries leave out is empty (LOG-DECISION-62).
+  // A field the saved entries leave out is empty.
   for (const name of textFields)
     form[name] = text(saved ? saved.get(name) : defaults[name]);
   for (const name of timeNames)
@@ -190,13 +190,13 @@ export function saveForm(store) {
   showLink(store);
 }
 
-// The saved form and the shareable link share one query (LOG-DECISION-64,
-// -65, design note P2 §5.3): `mode` and the fields under the names of the CLI
+// The saved form and the shareable link share one query (ADR 0007):
+// `mode` and the fields under the names of the CLI
 // options in snake_case, lists separated by commas, empty fields left out. A
-// field the query leaves out is empty, not the default (LOG-DECISION-62).
+// field the query leaves out is empty, not the default.
 // A region keeps its name: the configured destination of config.toml is the
 // region `configured` in the form and in the query, a name config.toml cannot
-// give a region (LOG-DECISION-66, -68).
+// give a region (ADR 0007).
 
 // The query of `form` in `mode` as a link, `?mode=…&from=…`. Commas and
 // colons stay unescaped, so that the address reads like the CLI.
@@ -207,7 +207,7 @@ export function formLink(form, mode) {
     const values = [form[name]].flat().map(String).filter(Boolean);
     if (values.length) params.push([name, values.join(',')]);
   }
-  // Codeshares are `allow_codeshare=true` while allowed (LOG-DECISION-70).
+  // Codeshares are `allow_codeshare=true` while allowed.
   if (form.allow_codeshare) params.push(['allow_codeshare', 'true']);
   const query = new URLSearchParams(params).toString();
   return `?${query.replaceAll('%2C', ',').replaceAll('%3A', ':')}`;
@@ -230,12 +230,12 @@ export function linkedForm(search) {
   return { mode, entries };
 }
 
-// Mirror the current form in the address without a new history entry
-// (LOG-DECISION-48). The entry is marked as mirrored, so that a reload, which
+// Mirror the current form in the address without a new history entry.
+// The entry is marked as mirrored, so that a reload, which
 // keeps it, opens no link: it takes the mode from the address and the entries
-// from the saved forms (LOG-DECISION-56).
+// from the saved forms.
 // Safari refuses more than 100 calls in 10 s; a refused call is repeated with
-// the form of then until the address holds it (LOG-DECISION-127).
+// the form of then until the address holds it.
 export const mirrored = { formLink: 'mirrored' };
 const LINK_RETRY_MS = 1000;
 const linkRetries = new WeakMap();
@@ -258,11 +258,13 @@ function showLink(store) {
 
 // The destination picker shows the three destination lists as one list of
 // `<field>:<code>` values, so that a region named like a country code stays
-// apart from it (design note R §5).
+// apart from it.
 export function destinationValue(name, code) {
   return `${name}:${code}`;
 }
 
+// The field order is the order of the chips by kind, and so decides which
+// chip Backspace marks first.
 export function destinationPick(form) {
   return destinationFields.flatMap((name) =>
     form[name].map((code) => destinationValue(name, code)),
@@ -381,7 +383,7 @@ function answerOf(fields, error, searched = false) {
 }
 
 // Estimate `fields` after 300 ms without edits. The last count stays while the
-// new one is pending (LOG-DECISION-47); an invalid form gets no estimate, and
+// new one is pending, so the count keeps its place; an invalid form gets no estimate, and
 // the stale answer of the server goes.
 export function updateEstimate(store, fields, invalid = false) {
   cancelEstimates.get(store)?.();
@@ -431,7 +433,9 @@ export function showRun(store, url, data, mode = store.mode, submitted = null) {
   // By city key: `loading` while a deep search starts, `errors` when it could
   // not start, `actions` its deep searches, local starts merged with what the
   // server reports, `dismissed` once its finished notice was closed, and
-  // `estimates` the ways of its deep search as estimated ahead.
+  // `estimates` the ways of its deep search as estimated ahead. They belong
+  // to the run, so a start that answers late clears `loading` only in the run
+  // it began in, not in a replacement that starts the same city.
   store.runs[mode] = {
     url,
     data,
@@ -511,7 +515,7 @@ const activeSearches = new WeakMap();
 
 export async function submitSearch(store, fields, confirmCancellation) {
   const mode = store.mode;
-  // After Search flights the address holds the search (LOG-DECISION-48, -127).
+  // After Search flights the address holds the search.
   showLink(store);
   const previous = activeSearches.get(store);
   if (store.switchingSearch || previous?.mode === mode) return;
@@ -585,6 +589,8 @@ export async function submitSearch(store, fields, confirmCancellation) {
 }
 
 const watchers = new WeakMap();
+// Three failed polls in a row (about a second at the poll interval) bridge a
+// short hiccup before a deep search shows as failed.
 const FAILED_POLLS_UNTIL_ERROR = 3;
 
 // A run that `showRun` replaces is no longer watched, and its running deep

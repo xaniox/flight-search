@@ -4,7 +4,7 @@ import { countLabel } from '../format.js';
 
 // The request count beside the search button. It keeps its place: the last
 // count stays, dimmed, until the answer to an edit comes, and a form with
-// errors shows `No estimate` (LOG-DECISION-47). A `failure` of the estimate
+// errors shows `No estimate`. A `failure` of the estimate
 // itself shows its message, muted like the count.
 export default {
   name: 'RequestEstimate',

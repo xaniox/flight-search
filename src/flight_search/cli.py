@@ -457,9 +457,9 @@ def _add_run_options(parser: argparse.ArgumentParser, *, verbose_help: str) -> N
     )
 
 
-# oneway takes only these keys of config.toml as defaults (LOG-DECISION-39,
-# -99 and -103), named regions only through --region NAME, and the region
-# weekend with the radius and home of roundtrip. Origins, destinations and
+# oneway takes only these keys of config.toml as defaults (ADR 0007), named
+# regions only through --region NAME, and the region weekend with the radius
+# and home of roundtrip. Origins, destinations and
 # every other key stay with roundtrip.
 ONEWAY_CONFIG_KEYS = (
     "airlines",
@@ -762,7 +762,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         )
     roundtrip.set_defaults(airlines_config_path=settings.path)
     apply_defaults(settings, {"roundtrip": roundtrip, "airports": airports})
-    # LOG-DECISION-99: the region weekend of oneway is the radius of roundtrip.
+    # The region weekend of oneway is the radius of roundtrip.
     oneway.set_defaults(
         center=roundtrip.get_default("center"),
         max_distance_km=roundtrip.get_default("max_distance_km"),
@@ -789,7 +789,7 @@ def _drop_file_selection(args) -> None:
 
 
 def _dest_conflict(args) -> bool:
-    """``dest`` together with another selection (LOG-DECISION-49, -102).
+    """``dest`` together with another selection; a conflict exits 2 (ADR 0004).
 
     On the command line, ``--dest`` conflicts with any other selection option
     given, even an empty one, and an empty ``--dest`` with any of them. A
@@ -1503,6 +1503,9 @@ def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
         parser.error("--port must be between 1 and 65535")
 
     today = date.today()
+    # The form's defaults come from parsing a synthetic roundtrip command, so
+    # config.toml and the CLI defaults apply exactly as on the command line
+    # (ADR 0007); the dates are today plus two weeks and roll daily.
     defaults = parser.parse_args(
         [
             "roundtrip",
@@ -1523,6 +1526,7 @@ def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
         rolling_dates=True,
     )
     Console().print(f"Open http://127.0.0.1:{port} in your browser.")
+    # Loopback only: a personal tool with the user's config and cache (ADR 0009).
     serve(app, host="127.0.0.1", port=port)
     return 0
 
@@ -1530,7 +1534,7 @@ def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     # The subcommand is the first word that is not an option; the config file
-    # is read only for the commands it configures (LOG-DECISION-41), so
+    # is read only for the commands it configures (ADR 0007), so
     # --help, --version and refresh-airports work with a broken file.
     command = next((arg for arg in argv if not arg.startswith("-")), None)
     try:

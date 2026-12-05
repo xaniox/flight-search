@@ -1,4 +1,4 @@
-"""City-scoped deep searches of a finished browser search (design note §6.3, §6.4).
+"""City-scoped deep searches of a finished browser search (ADR 0009).
 
 A job is planned against the current result, fetches without holding any lock
 and is merged into whatever result is current when it ends, so deep searches
@@ -111,6 +111,10 @@ class OnewayDeepSearch:
             )
             if outcome.skipped:
                 break
+            # A failed fetch does not end the job, unlike a round trip, whose
+            # pairs need both legs. The city's cell for that day shows the
+            # failure unless another of its airports found a flight (ADR 0010),
+            # and nothing fetched is dropped.
             outcomes.append((day, code, outcome))
             progress(done)
         return outcomes

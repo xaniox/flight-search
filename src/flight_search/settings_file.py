@@ -18,7 +18,7 @@ from flight_search.config import Coordinate
 
 BUILT_IN_REGIONS = ("europe", "weekend")
 # The browser's name for the configured destination, in its form and its link
-# (LOG-DECISION-66, -68); config.toml cannot name a region so.
+# (ADR 0007); config.toml cannot name a region so.
 CONFIGURED_REGION = "configured"
 
 
@@ -60,6 +60,9 @@ def apply_defaults(settings: Settings, parsers: Mapping[str, argparse.ArgumentPa
     A key no parser has, a key of a required option, or a value of the wrong
     type raises ``ConfigError``.
     """
+    # Config keys are exactly the option names (ADR 0007), so the parsers'
+    # actions are the schema. ``_actions`` is private argparse API and may
+    # change with a Python release; the tests cover this lookup.
     actions = {
         name: {
             a.dest: a

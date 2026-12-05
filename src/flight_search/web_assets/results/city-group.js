@@ -10,7 +10,7 @@ import { currencyOf, lowestPrice, shownPerCity } from '../view-model.js';
 import { countryName, money, priceRange } from '../format.js';
 
 // A city's result rows, the fold or button that shows more of them and the
-// deep search of the city (design note §6.3). The `row` slot renders one row.
+// deep search of the city. The `row` slot renders one row.
 export default {
   name: 'CityGroup',
   props: {
