@@ -518,15 +518,15 @@ def run_oneway(
         with ThreadPoolExecutor(
             max_workers=plan.concurrency, thread_name_prefix="oneway"
         ) as pool:
-            futures = [pool.submit(fetch, day, codes) for day, codes in fetches]
             try:
+                futures = [pool.submit(fetch, day, codes) for day, codes in fetches]
                 for done, _ in enumerate(as_completed(futures), start=1):
                     if update:
                         update(done)
             except BaseException:
-                # Ctrl-C: drop the queued fetches; running ones end on their own.
-                for future in futures:
-                    future.cancel()
+                # Ctrl-C, also while submitting: drop the queued fetches;
+                # running ones end on their own.
+                pool.shutdown(cancel_futures=True)
                 raise
         outcomes = [future.result() for future in futures]
     finally:

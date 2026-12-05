@@ -261,6 +261,34 @@ def test_debug_logs_confirmation_roundtrip_and_upstream_to_stderr(
     assert re.search(r"Round-trip +\| .* · cache in \d+ ms", warm.err)
 
 
+def _interrupt(*args, **kwargs):
+    raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        pytest.param("run_search", id="discovery"),
+        pytest.param("add_roundtrip_comparison", id="round-trip comparison"),
+    ],
+)
+def test_roundtrip_ctrl_c_prints_cancelled_and_exits_130(
+    offline, capsys, monkeypatch, step
+):
+    """Ctrl-C during the search or the round-trip pricing ends the run cleanly."""
+    monkeypatch.setattr(cli, step, _interrupt)
+
+    try:
+        code = cli.main(
+            [*BASE_ARGS, "--cache-dir", str(offline), "--compare-roundtrip"]
+        )
+    except KeyboardInterrupt:
+        code = "KeyboardInterrupt escaped cli.main"
+
+    assert code == 130
+    assert "Cancelled." in capsys.readouterr().err
+
+
 def test_too_many_date_pairs_exit_2_without_expanding_them(
     offline, capsys, monkeypatch
 ):

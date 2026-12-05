@@ -1,8 +1,12 @@
 import json
 import logging
 from datetime import date, datetime, time, timedelta
+from threading import Lock
 
-from flight_search import fli_api
+import pytest
+from gated_pool import Gate
+
+from flight_search import discover, fli_api
 from flight_search.cache import Cache
 from flight_search.combine import options_from_results
 from flight_search.config import SearchSettings
@@ -459,3 +463,75 @@ def test_discovery_transport_error_is_counted_and_reported(
         and record.getMessage().endswith(" ms · RuntimeError: boom")
         for record in caplog.records
     )
+
+
+def _interrupted_discovery(monkeypatch, tmp_path, gate, transport, progress=None):
+    monkeypatch.setattr(discover, "ThreadPoolExecutor", gate.pool())
+    depart_dates = [date(2026, 11, 2) + timedelta(days=n) for n in range(12)]
+    with pytest.raises(KeyboardInterrupt):
+        run_discovery(
+            destinations=("BCN",),
+            home=("FRA",),
+            depart_dates=depart_dates,
+            return_dates=[],
+            depart_window=DepartureWindow(),
+            return_window=ReturnWindow(),
+            settings=SearchSettings(),
+            cache=Cache(directory=tmp_path, ttl=timedelta(0)),
+            budget=RequestBudget(None),
+            concurrency=2,
+            progress=progress,
+            transport=transport,
+        )
+
+
+def test_ctrl_c_during_parallel_discovery_cancels_the_queued_requests(
+    monkeypatch, tmp_path
+):
+    """Ctrl-C while two workers price destinations sends no queued request.
+
+    Ctrl-C reaches the main thread while it records the first answer. Every
+    later request is held until the pool is shut down, so at most the two
+    requests running by then end, while the queued ones are dropped.
+    """
+    gate = Gate()
+    lock = Lock()
+    calls = []
+
+    def transport(home, codes, day, direction, restrictions, settings):
+        with lock:
+            calls.append((direction, day))
+            first = len(calls) == 1
+        if not first:
+            gate.hold()
+        return []
+
+    def ctrl_c(done):
+        raise KeyboardInterrupt
+
+    _interrupted_discovery(monkeypatch, tmp_path, gate, transport, ctrl_c)
+
+    assert 1 <= len(calls) <= 3
+
+
+def test_ctrl_c_while_the_discovery_submits_its_jobs_cancels_the_queued_ones(
+    monkeypatch, tmp_path
+):
+    """Ctrl-C before every job is submitted still drops the queued requests.
+
+    Two workers hold the first two requests, the third waits in the queue,
+    and Ctrl-C arrives at the fourth submit: only the two running requests run.
+    """
+    gate = Gate(interrupt_at=4, running=2)
+    lock = Lock()
+    calls = []
+
+    def transport(home, codes, day, direction, restrictions, settings):
+        with lock:
+            calls.append((direction, day))
+        gate.hold()
+        return []
+
+    _interrupted_discovery(monkeypatch, tmp_path, gate, transport)
+
+    assert len(calls) == 2

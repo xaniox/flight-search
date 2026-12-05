@@ -1029,6 +1029,10 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
 
     try:
         result = run_search(request, cache=cache, budget=budget, progress=reporter)
+    except KeyboardInterrupt:
+        # run_discovery cancelled the queued requests; running ones have ended.
+        error_console.print("[bold red]Cancelled.[/bold red]")
+        return 130
     except DiscoveryAborted as exc:
         error_console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         return 2
@@ -1080,6 +1084,9 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
                 budget=budget,
             )
             update(len(displayed))
+        except KeyboardInterrupt:
+            error_console.print("[bold red]Cancelled.[/bold red]")
+            return 130
         finally:
             reporter.stop()
 

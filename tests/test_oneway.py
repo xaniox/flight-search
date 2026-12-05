@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from airport_factory import airport
 from fake_flights import SegmentLeg, SegmentResult
+from gated_pool import Gate
 
 from flight_search import fli_api
 from flight_search.cache import Cache
@@ -639,6 +640,24 @@ def test_cancel_lets_running_fetches_end_and_starts_no_other(
         _run(monkeypatch, tmp_path, plan, transport, cancel=cancel)
     assert 1 <= len(transport.calls) <= concurrency
     assert len(transport.calls) < plan.estimated_requests
+
+
+def test_ctrl_c_while_the_jobs_are_submitted_drops_the_queued_ones(
+    monkeypatch, tmp_path
+):
+    """Ctrl-C before every fetch is submitted still drops the queued fetches.
+
+    Two workers hold the first two requests, the third waits in the queue,
+    and Ctrl-C arrives at the fourth submit: only the two running requests run.
+    """
+    gate = Gate(interrupt_at=4, running=2)
+    monkeypatch.setattr(_oneway(), "ThreadPoolExecutor", gate.pool())
+    transport = Transport(on_call=lambda _: gate.hold())
+    plan = _prepare(airports=("BEY", "SKG"), concurrency=2)
+
+    with pytest.raises(KeyboardInterrupt):
+        _run(monkeypatch, tmp_path, plan, transport)
+    assert len(transport.calls) == 2
 
 
 def test_cancel_with_concurrency_one_sends_exactly_one_request(monkeypatch, tmp_path):
