@@ -115,7 +115,7 @@ def test_parallel_oneway_jobs_keep_both_city_updates_when_one_is_cancelled(monke
                 row.price -= 25
         return rows
 
-    monkeypatch.setattr(fli_api, "detail_results", transport)
+    monkeypatch.setattr(fli_api, "_search_results", transport)
     path = start_search(
         client, type="oneway", end=(start + timedelta(days=3)).isoformat()
     )
@@ -178,7 +178,7 @@ def test_roundtrip_search_all_days_finds_a_pair_that_discovery_did_not_see(monke
             destinations = tuple(code for code in destinations if code != "LIS")
         return fake_detail_results(origins, destinations, travel_date, *args, **kwargs)
 
-    monkeypatch.setattr(fli_api, "detail_results", transport)
+    monkeypatch.setattr(fli_api, "_search_results", transport)
     path = start_search(client, type="roundtrip")
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
@@ -217,7 +217,7 @@ def test_roundtrip_pair_check_estimates_two_requests_and_confirms_the_pair(
     monkeypatch,
 ):
     client, start = browser_client()
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
     path = start_search(client, type="roundtrip")
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
@@ -264,7 +264,7 @@ def test_roundtrip_pair_check_rejects_a_pair_the_date_rules_exclude(monkeypatch)
         fetches.append(args[:3])
         return fake_detail_results(*args, **kwargs)
 
-    monkeypatch.setattr(fli_api, "detail_results", transport)
+    monkeypatch.setattr(fli_api, "_search_results", transport)
     path = start_search(client, type="roundtrip")
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
@@ -300,7 +300,7 @@ def test_roundtrip_pair_check_rejects_a_pair_the_date_rules_exclude(monkeypatch)
 
 def finished_roundtrip(monkeypatch, transport=fake_detail_results):
     client, _ = browser_client()
-    monkeypatch.setattr(fli_api, "detail_results", transport)
+    monkeypatch.setattr(fli_api, "_search_results", transport)
     path = start_search(client, type="roundtrip")
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
@@ -480,7 +480,7 @@ def finished_oneway(monkeypatch, failing):
             raise RuntimeError("fake outage")
         return fake_detail_results(origins, destinations, travel_date, *args, **kwargs)
 
-    monkeypatch.setattr(fli_api, "detail_results", transport)
+    monkeypatch.setattr(fli_api, "_search_results", transport)
     path = start_search(client, type="oneway", end=days[-1].isoformat())
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"

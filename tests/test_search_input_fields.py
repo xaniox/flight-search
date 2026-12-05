@@ -72,6 +72,11 @@ def field_and_text(error) -> tuple:
             "A latest departure of 00:00 is not meaningful.",
         ),
         (
+            {"depart_before": "00:30"},
+            "depart_before",
+            "A latest departure before 01:00 is not supported.",
+        ),
+        (
             {"depart_after": "18:00", "depart_before": "10:00"},
             "depart_before",
             EMPTY_WINDOW,
@@ -88,6 +93,11 @@ def field_and_text(error) -> tuple:
                 "A latest arrival of 00:00 is not meaningful; "
                 "use 23:59 for 'before midnight'."
             ),
+        ),
+        (
+            {"return_arrive_before": "00:30"},
+            "return_arrive_before",
+            "A latest arrival before 01:00 is not supported.",
         ),
         ({"home": ()}, "home", "At least one home airport is required."),
         (
@@ -138,9 +148,11 @@ def field_and_text(error) -> tuple:
         "max-below-min-nights",
         "bad-depart-after",
         "depart-before-midnight",
+        "depart-before-one",
         "depart-window-empty",
         "bad-return-depart-after",
         "arrive-before-midnight",
+        "arrive-before-one",
         "no-home",
         "too-many-homes",
         "unknown-home",

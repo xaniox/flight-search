@@ -138,62 +138,6 @@ def options_from_cache(cached: Any) -> list[FlightOption] | None:
         return None
 
 
-def _clean_code(value: str) -> str:
-    return value.removeprefix("_")
-
-
-def _operating_code(leg: Any) -> str:
-    """The operator's cleaned code, or "" when fli reports none."""
-    operator = getattr(leg, "operating_airline", None)
-    return _clean_code(operator.name) if operator is not None else ""
-
-
-def _option_from_result(result: Any) -> FlightOption | None:
-    if result is None or isinstance(result, tuple):
-        return None
-    if getattr(result, "price", None) is None:
-        return None
-    legs = getattr(result, "legs", None) or []
-    if not legs:
-        return None
-    leg_infos: list[LegInfo] = []
-    for leg in legs:
-        leg_infos.append(
-            LegInfo(
-                airline=_clean_code(leg.airline.name),
-                airline_name=leg.airline.value,
-                flight_number=str(leg.flight_number),
-                origin=leg.departure_airport.name,
-                destination=leg.arrival_airport.name,
-                departure=leg.departure_datetime.isoformat(),
-                arrival=leg.arrival_datetime.isoformat(),
-                duration=int(leg.duration),
-                aircraft=getattr(leg, "aircraft", None),
-                overnight=bool(getattr(leg, "overnight", False)),
-                operating_airline=_operating_code(leg),
-            )
-        )
-    return FlightOption(
-        price=float(result.price),
-        currency=result.currency or "EUR",
-        departure=leg_infos[0].departure,
-        arrival=leg_infos[-1].arrival,
-        stops=int(result.stops),
-        duration=int(result.duration),
-        legs=tuple(leg_infos),
-        self_transfer=bool(getattr(result, "self_transfer", False)),
-    )
-
-
-def options_from_results(results: Iterable[Any]) -> list[FlightOption]:
-    options: list[FlightOption] = []
-    for result in results:
-        option = _option_from_result(result)
-        if option is not None:
-            options.append(option)
-    return options
-
-
 def filter_departures(
     options: Iterable[FlightOption], window: DepartureWindow
 ) -> list[FlightOption]:

@@ -11,7 +11,7 @@ hits; ``--top`` limits cities; ``--verbose`` shows further flights of the
 shown cities.
 
 Every test is offline: a recording fake stands behind
-``fli_api.detail_results``, the airports are fixed and "today" is frozen.
+``fli_api._search_results``, the airports are fixed and "today" is frozen.
 Approved output lies under ``tests/golden/oneway_*``; record it once with
 ``GOLDEN_UPDATE=1``.
 """
@@ -33,13 +33,12 @@ from fake_flights import (
     empty_detail_results,
     fake_detail_results,
 )
-from fli.models import MaxStops
 from test_cli_golden import AIRPORTS as ROUNDTRIP_AIRPORTS
 from test_cli_golden import BASE_ARGS as ROUNDTRIP_BASE
 from test_cli_golden import FrozenDate, _check_golden
 
 from flight_search import cli, fli_api
-from flight_search.fli_api import detail_results
+from flight_search.fli_api import _search_results
 
 # The airports of the round-trip goldens plus a small Spanish airport, which
 # counts only with --include-small.
@@ -63,7 +62,7 @@ BASE = ("oneway", "--from", "FRA,STR", "--start", "2027-03-05", "--end", "2027-0
 
 
 class Transport:
-    """Records every call to ``fli_api.detail_results`` and answers it."""
+    """Records every call to ``fli_api._search_results`` and answers it."""
 
     def __init__(self, answer=fake_detail_results):
         self.answer = answer
@@ -89,7 +88,7 @@ class Transport:
 @pytest.fixture
 def transport(monkeypatch):
     recorder = Transport()
-    monkeypatch.setattr(fli_api, "detail_results", recorder)
+    monkeypatch.setattr(fli_api, "_search_results", recorder)
     return recorder
 
 
@@ -258,7 +257,7 @@ def test_the_shared_options_are_accepted(cache_dir, capsys, tmp_path, transport)
 def request_search(cache_dir, monkeypatch):
     # Keep the real filter construction and replace only the network search.
     search = Mock(return_value=_palma_flights(("FRA",), ("PMI",), FRI))
-    monkeypatch.setattr(fli_api, "detail_results", detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", _search_results)
     monkeypatch.setattr(
         fli_api, "SearchFlights", lambda: SimpleNamespace(search=search)
     )
@@ -270,7 +269,7 @@ def test_max_stops_two_plus_passes_real_request_validation(cache_dir, request_se
 
     assert request_search.called
     for call in request_search.call_args_list:
-        assert call.args[0].stops == MaxStops.TWO_OR_FEWER_STOPS
+        assert call.args[0].stops.name == "TWO_OR_FEWER_STOPS"
 
 
 # LOG-DECISION-172: the core checks the settings, the CLI reports its error.

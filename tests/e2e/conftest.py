@@ -97,7 +97,7 @@ def app_url(monkeypatch, request, flight_gates):
         return fake_detail_results(origins, destinations, *args, **kwargs)
 
     monkeypatch.setattr(web, "Thread", tracked_thread)
-    monkeypatch.setattr(fli_api, "detail_results", gated_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", gated_detail_results)
     app = create_app(
         _defaults(**getattr(request, "param", {})),
         configured_regions={},

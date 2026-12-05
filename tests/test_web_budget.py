@@ -16,7 +16,7 @@ def test_estimate_plans_without_starting_a_search(monkeypatch, extra_weeks, requ
     end = web.date.fromisoformat(defaults["end"]) + timedelta(weeks=extra_weeks)
     fetch = Mock(side_effect=AssertionError("An estimate must not fetch flights"))
     thread = Mock(side_effect=AssertionError("An estimate must not start a job"))
-    monkeypatch.setattr(fli_api, "detail_results", fetch)
+    monkeypatch.setattr(fli_api, "_search_results", fetch)
     monkeypatch.setattr(web, "Thread", thread)
 
     response = client.post("/api/estimate", json={"end": end.isoformat()})

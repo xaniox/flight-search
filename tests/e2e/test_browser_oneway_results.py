@@ -45,7 +45,7 @@ def oneway_results(monkeypatch, app_url: str, page: Page):
             rows.append(option)
         return rows
 
-    monkeypatch.setattr(fli_api, "detail_results", detail)
+    monkeypatch.setattr(fli_api, "_search_results", detail)
     submit.click()
     return second_day
 
@@ -118,7 +118,7 @@ def test_oneway_sort_and_local_reveal_keep_the_city_minimum(
 def test_empty_oneway_search_shows_a_status_and_hides_results(
     monkeypatch, page: Page, app_url: str
 ):
-    monkeypatch.setattr(fli_api, "detail_results", lambda *args, **kwargs: [])
+    monkeypatch.setattr(fli_api, "_search_results", lambda *args, **kwargs: [])
     page.goto(app_url)
     page.get_by_text("One-way", exact=True).click()
     page.get_by_role("button", name="Search flights").click()
@@ -146,7 +146,7 @@ def overnight_flight(monkeypatch, app_url: str, page: Page) -> date:
         leg = FakeLeg("FRA", "CIA", departure, 195, ("LH", "Lufthansa"), "200")
         return [SegmentResult([leg], price=41)]
 
-    monkeypatch.setattr(fli_api, "detail_results", detail)
+    monkeypatch.setattr(fli_api, "_search_results", detail)
     submit.click()
     expect(page.locator("#results")).to_be_visible(timeout=15_000)
     return day

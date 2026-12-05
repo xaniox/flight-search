@@ -66,7 +66,7 @@ def test_body_error_drains_the_worker_before_provider_fake_exits(monkeypatch):
     fake_detail_results = browser_fixtures.fake_detail_results
 
     def record_provider(*args, **kwargs):
-        observed_transports.append(fli_api.detail_results)
+        observed_transports.append(fli_api._search_results)
         return fake_detail_results(*args, **kwargs)
 
     def track_worker(*args, **kwargs):
@@ -88,7 +88,7 @@ def test_body_error_drains_the_worker_before_provider_fake_exits(monkeypatch):
     with pytest.MonkeyPatch.context() as fake_lifetime:
         try:
             with pytest.raises(BodyError), running_app(fake_lifetime, gates) as url:
-                installed_transport = fli_api.detail_results
+                installed_transport = fli_api._search_results
                 start_search(url)
                 assert gate.entered.wait(5), (
                     "app worker never entered the fake provider"

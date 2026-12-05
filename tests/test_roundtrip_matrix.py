@@ -45,7 +45,7 @@ def matrix_detail_results(
 def test_roundtrip_matrix_keeps_estimates_per_outbound_origin_and_prefers_checked_prices(
     monkeypatch,
 ):
-    monkeypatch.setattr(fli_api, "detail_results", matrix_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", matrix_detail_results)
     tomorrow = date.today() + timedelta(days=1)
     friday = tomorrow + timedelta(days=(4 - tomorrow.weekday()) % 7)
     saturday = friday + timedelta(days=1)

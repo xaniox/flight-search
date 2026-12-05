@@ -9,7 +9,7 @@ region ``weekend`` selects the airports of the round-trip radius.
 
 The module is imported inside each test, so each test fails on its own until
 ``flight_search.oneway`` exists. Every test is offline: the transport is a
-recording fake behind ``fli_api.detail_results``.
+recording fake behind ``fli_api._search_results``.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ def _result(origin: str, destination: str, day: date, row: Row) -> SegmentResult
 
 
 class Transport:
-    """Stands in for ``fli_api.detail_results`` and records every call.
+    """Stands in for ``fli_api._search_results`` and records every call.
 
     ``rows`` maps (destination, day) to its rows; every other pair has one
     direct 09:00 Lufthansa flight for 100. A destination in ``failing`` makes
@@ -159,7 +159,7 @@ class Transport:
 
 
 def _run(monkeypatch, tmp_path, plan, transport, *, cache=None, budget=None, **kw):
-    monkeypatch.setattr(fli_api, "detail_results", transport)
+    monkeypatch.setattr(fli_api, "_search_results", transport)
     cache = cache or Cache(directory=tmp_path / "cache", ttl=timedelta(0))
     budget = budget or RequestBudget(10_000)
     return _oneway().run_oneway(plan, cache=cache, budget=budget, **kw)
@@ -412,7 +412,7 @@ def test_invalid_input_raises(changes):
 
 def test_preparation_sends_no_request(monkeypatch):
     transport = Transport()
-    monkeypatch.setattr(fli_api, "detail_results", transport)
+    monkeypatch.setattr(fli_api, "_search_results", transport)
 
     _prepare(airports=("BEY",))
 
@@ -723,7 +723,7 @@ def test_progress_counts_every_planned_fetch(monkeypatch, tmp_path):
 )
 def test_invalid_settings_raise_before_any_request(monkeypatch, name, value, message):
     transport = Transport()
-    monkeypatch.setattr(fli_api, "detail_results", transport)
+    monkeypatch.setattr(fli_api, "_search_results", transport)
 
     with pytest.raises(_oneway().OnewayError) as exc:
         _prepare(settings=SearchSettings(**{name: value}))

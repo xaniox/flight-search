@@ -1,4 +1,4 @@
-"""A deterministic, offline stand-in for ``fli_api.detail_results``.
+"""A deterministic, offline stand-in for ``fli_api._search_results``.
 
 The rows depend only on the origins, the destinations and the day (plus the
 return day of a round-trip search), never on the time restrictions: like
@@ -11,6 +11,8 @@ the cheap one. Every foreign -> home leg has a 10:15 and a 20:05 departure.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+
+from flight_search import fli_api
 
 # Cheapest one-way base price per foreign airport; unknown codes cost 90.
 BASE_PRICE = {
@@ -127,7 +129,7 @@ def fake_detail_results(
     return_date=None,
     top_n=1,
 ):
-    """Drop-in replacement for ``fli_api.detail_results``."""
+    """Drop-in replacement for ``fli_api._search_results``."""
     if return_date is not None:
         rows = []
         for origin in origins:
@@ -191,4 +193,6 @@ def empty_detail_results(*args, **kwargs):
 
 def fake_leg_transport(home, codes, day, direction, restrictions, settings):
     origins, destinations = (home, codes) if direction == "out" else (codes, home)
-    return fake_detail_results(origins, destinations, day, restrictions, settings)
+    return fli_api.options_from_results(
+        fake_detail_results(origins, destinations, day, restrictions, settings)
+    )

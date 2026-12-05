@@ -636,7 +636,7 @@ def test_matrix_departure_airport_is_a_single_picker_for_keyboard_and_pointer(
             **kwargs,
         )
 
-    monkeypatch.setattr(fli_api, "detail_results", fetch)
+    monkeypatch.setattr(fli_api, "_search_results", fetch)
     open_form(page, app_url)
     page.get_by_text("One-way", exact=True).click()
     page.get_by_role("button", name="Search flights").click()

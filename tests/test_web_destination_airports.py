@@ -86,7 +86,7 @@ def test_oneway_estimate_and_search_fetch_chosen_airports_alone_beside_countries
         "dest": ["BCN", "LIS"],
     }
     fetch = Mock(side_effect=fake_detail_results)
-    monkeypatch.setattr(fli_api, "detail_results", fetch)
+    monkeypatch.setattr(fli_api, "_search_results", fetch)
 
     estimate = client.post("/api/estimate", json=fields)
 
@@ -121,7 +121,7 @@ def test_oneway_fetches_configured_added_airports_only_when_kept(
     configured = DestinationChoice(countries=frozenset({"ES"}), added_codes=("LIS",))
     client = client_for(run_search, configured)
     fetch = Mock(side_effect=fake_detail_results)
-    monkeypatch.setattr(fli_api, "detail_results", fetch)
+    monkeypatch.setattr(fli_api, "_search_results", fetch)
 
     path = start_search(
         client, type="oneway", region=[], countries=["ES"], **airport_fields
@@ -141,7 +141,7 @@ def test_roundtrip_fetches_chosen_airports_alone_beside_countries(monkeypatch):
     )
     inbound = outbound + timedelta(days=2)
     fetch = Mock(side_effect=fake_detail_results)
-    monkeypatch.setattr(fli_api, "detail_results", fetch)
+    monkeypatch.setattr(fli_api, "_search_results", fetch)
 
     path = start_search(
         client,
@@ -279,7 +279,7 @@ def test_roundtrip_fetches_codes_of_a_configured_dest_preset_alone(monkeypatch):
 
     client = client_for(run_search, DEST_PRESET)
     fetch = Mock(side_effect=fake_detail_results)
-    monkeypatch.setattr(fli_api, "detail_results", fetch)
+    monkeypatch.setattr(fli_api, "_search_results", fetch)
     same_airports = {**fields, "region": [], "dest": ["BCN", "LIS"]}
     estimate = client.post("/api/estimate", json=fields)
     assert estimate.status_code == 200, estimate.get_json()
@@ -313,7 +313,7 @@ def test_oneway_fetches_codes_of_a_configured_dest_preset_alone(monkeypatch):
     client = client_for(Mock(), DEST_PRESET)
     fields, start = preset_fields(client, "oneway")
     fetch = Mock(side_effect=fake_detail_results)
-    monkeypatch.setattr(fli_api, "detail_results", fetch)
+    monkeypatch.setattr(fli_api, "_search_results", fetch)
 
     estimate = client.post("/api/estimate", json=fields)
 

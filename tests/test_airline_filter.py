@@ -45,7 +45,7 @@ README = Path(__file__).resolve().parent.parent / "README.md"
 @pytest.fixture
 def offline(monkeypatch, tmp_path):
     """The offline setup of the golden-master test of ``roundtrip``."""
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")
@@ -175,7 +175,7 @@ def _request(**changes) -> SearchRequest:
 
 
 def _search(monkeypatch, tmp_path, request=None, cache=None, budget=None):
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
     return run_search(
         request or _request(),
         cache=cache or Cache(directory=tmp_path, ttl=timedelta(0)),
@@ -442,7 +442,7 @@ def _discovery_fake(calls):
 
 
 def _discover(monkeypatch, cache, calls, **filter_args):
-    monkeypatch.setattr(fli_api, "detail_results", _discovery_fake(calls))
+    monkeypatch.setattr(fli_api, "_search_results", _discovery_fake(calls))
     return run_discovery(
         destinations=("ATH", "HER"),
         home=("FRA",),
@@ -547,7 +547,7 @@ def test_the_cli_with_airlines_sends_no_request_after_a_run_without(
         calls.append(args)
         return fake_detail_results(*args, **kwargs)
 
-    monkeypatch.setattr(fli_api, "detail_results", counting)
+    monkeypatch.setattr(fli_api, "_search_results", counting)
     payload = _json_payload(offline, capsys, "--airlines", "FR")
 
     assert calls == []
@@ -808,7 +808,7 @@ def test_no_confirmed_itineraries_names_the_airline_filter(
                     leg.airline = FakeAirline("A3", "Aegean Airlines")
         return rows
 
-    monkeypatch.setattr(fli_api, "detail_results", detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", detail_results)
 
     code, _, err = _roundtrip(
         offline, capsys, "--countries", "ES", "--exclude", "GRO", "--airlines", "A3"
@@ -869,7 +869,7 @@ def test_roundtrip_benchmark_identifies_its_unfiltered_airline_scope(
                 result.legs[0].airline = FakeAirline("A3", "Aegean Airlines")
         return rows
 
-    monkeypatch.setattr(fli_api, "detail_results", detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", detail_results)
     flags = (
         "--from",
         "FRA",

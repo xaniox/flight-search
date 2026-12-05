@@ -1,7 +1,7 @@
 """A new search loads the pairs and legs whose fetches are all cached, without
 a request, and the estimates count only uncached fetches (LOG-DECISION-136).
 
-Every test is offline: a transport behind ``fli_api.detail_results`` records
+Every test is offline: a transport behind ``fli_api._search_results`` records
 each fetch that reaches it, and the cache lives in ``tmp_path``.
 """
 
@@ -45,7 +45,7 @@ FIFTH, SEVENTH, TWELFTH, FOURTEENTH = (date(2027, 3, day) for day in (5, 7, 12, 
 
 
 class Recorder:
-    """Stands in for ``fli_api.detail_results`` and records every call."""
+    """Stands in for ``fli_api._search_results`` and records every call."""
 
     def __init__(self, rows=fake_detail_results):
         self.rows = rows
@@ -58,7 +58,7 @@ class Recorder:
 
 def recording(monkeypatch, rows=fake_detail_results) -> Recorder:
     recorder = Recorder(rows)
-    monkeypatch.setattr(fli_api, "detail_results", recorder)
+    monkeypatch.setattr(fli_api, "_search_results", recorder)
     return recorder
 
 
@@ -161,7 +161,7 @@ def test_cached_oneway_matches_the_fetch_without_a_request(monkeypatch, tmp_path
     oneway = _oneway()
     plan = _prepare()
     transport = Transport()
-    monkeypatch.setattr(fli_api, "detail_results", transport)
+    monkeypatch.setattr(fli_api, "_search_results", transport)
     cache = Cache(directory=tmp_path, ttl=HOUR)
 
     assert oneway.cached_oneway(plan, FRI, ("ATH",), cache) is None

@@ -30,7 +30,7 @@ from flight_search import fli_api
 def test_roundtrip_matrix_displays_return_alternatives_and_preserves_origin(
     page: Page, app_url: str, monkeypatch
 ):
-    monkeypatch.setattr(fli_api, "detail_results", matrix_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", matrix_detail_results)
     search(page, app_url)
     matrix = page.get_by_role("table", name="Price matrix")
     expect(matrix).to_be_visible(timeout=2_500)
@@ -72,7 +72,7 @@ def test_roundtrip_search_without_any_price_shows_a_status_and_hides_results(
 ):
     """LOG-DECISION-188: without a confirmed pair and without an estimate the
     result area stays hidden."""
-    monkeypatch.setattr(fli_api, "detail_results", lambda *args, **kwargs: [])
+    monkeypatch.setattr(fli_api, "_search_results", lambda *args, **kwargs: [])
     search_without_results(page, app_url)
 
     status = page.get_by_role("status")
@@ -186,7 +186,7 @@ def assert_roundtrip_controls_look_like_the_app(page: Page) -> None:
 def test_roundtrip_matrix_controls_look_like_the_app_in_both_themes(
     page: Page, app_url: str, monkeypatch
 ):
-    monkeypatch.setattr(fli_api, "detail_results", matrix_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", matrix_detail_results)
     search(page, app_url)
     expect(page.get_by_role("table", name="Price matrix")).to_be_visible(timeout=2_500)
     page.get_by_role("button", name="Outbound × return", exact=True).click()

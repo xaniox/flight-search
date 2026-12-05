@@ -13,10 +13,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
-from fli.core import format_validation_error, parse_cabin_class, parse_max_stops
-from fli.models import PassengerInfo
-from pydantic import ValidationError
-
+from flight_search import fli_api
 from flight_search.airports import (
     AirportInfo,
     CityGroup,
@@ -203,18 +200,10 @@ def _settings(settings: SearchSettings) -> SearchSettings:
     """
     if settings.max_stops == "2+":
         settings = replace(settings, max_stops="2")
-    for name, validator, value in (
-        ("max_stops", parse_max_stops, settings.max_stops),
-        ("cabin", parse_cabin_class, settings.cabin),
-    ):
-        try:
-            validator(value)
-        except ValueError as exc:
-            raise OnewayError(f"{name}: {exc}") from exc
     try:
-        PassengerInfo(adults=settings.adults)
-    except ValidationError as exc:
-        raise OnewayError(f"adults: {format_validation_error(exc)}") from exc
+        fli_api.validate_settings(settings)
+    except ValueError as exc:
+        raise OnewayError(str(exc)) from exc
     return settings
 
 

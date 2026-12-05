@@ -38,7 +38,7 @@ def test_oneway_estimate_and_job_use_the_same_days_and_warn_without_a_budget(
         "airlines": [],
     }
     fetch = Mock(side_effect=fake_detail_results)
-    monkeypatch.setattr(fli_api, "detail_results", fetch)
+    monkeypatch.setattr(fli_api, "_search_results", fetch)
 
     estimate = client.post("/api/estimate", json=fields)
 

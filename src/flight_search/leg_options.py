@@ -6,13 +6,12 @@ from collections.abc import Callable
 from datetime import date
 from threading import Event
 
-from fli.models import TimeRestrictions
-
 from flight_search import fli_api
 from flight_search.cache import Cache
-from flight_search.combine import FlightOption, options_from_cache, options_from_results
+from flight_search.combine import FlightOption, options_from_cache
 from flight_search.config import SearchSettings
 from flight_search.fli_api import RequestBudget
+from flight_search.windows import HourBounds
 
 LegTransport = Callable[
     [
@@ -20,10 +19,10 @@ LegTransport = Callable[
         tuple[str, ...],
         date,
         str,
-        TimeRestrictions | None,
+        HourBounds | None,
         SearchSettings,
     ],
-    list,
+    list[FlightOption],
 ]
 
 
@@ -77,7 +76,6 @@ def fetch_leg_options(
     if before_request:
         before_request()
     fetch = transport if transport is not None else fli_api.fetch_leg
-    results = fetch(home, codes, day, direction, restrictions, settings)
-    options = options_from_results(results)
+    options = fetch(home, codes, day, direction, restrictions, settings)
     cache.put(key, [option.to_dict() for option in options])
     return options

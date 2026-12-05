@@ -17,11 +17,11 @@ from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
 
 from flight_search import cli, fli_api
 from flight_search.cache import Cache
-from flight_search.combine import FlightOption, LegInfo, options_from_results
+from flight_search.combine import FlightOption, LegInfo
 from flight_search.config import SearchSettings
 from flight_search.detail import _detail_key, fetch_options
 from flight_search.discover import batch_key, run_discovery
-from flight_search.fli_api import RequestBudget
+from flight_search.fli_api import RequestBudget, options_from_results
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 DAY = date(2026, 11, 13)
@@ -165,7 +165,7 @@ def test_dicts_keep_every_old_key_with_its_value():
 @pytest.fixture
 def offline_roundtrip(monkeypatch, tmp_path):
     """The offline setup of the golden-master test of ``roundtrip``."""
-    monkeypatch.setattr(fli_api, "detail_results", fake_detail_results)
+    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")
@@ -283,7 +283,7 @@ def test_discovery_treats_entry_without_segment_data_as_miss(
     stale, monkeypatch, tmp_path
 ):
     calls = []
-    monkeypatch.setattr(fli_api, "detail_results", _fresh_fetch(calls))
+    monkeypatch.setattr(fli_api, "_search_results", _fresh_fetch(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     window = DepartureWindow()
     key = batch_key(
@@ -317,7 +317,7 @@ def test_detail_fetch_treats_entry_without_segment_data_as_miss(
     stale, monkeypatch, tmp_path
 ):
     calls = []
-    monkeypatch.setattr(fli_api, "detail_results", _fresh_fetch(calls))
+    monkeypatch.setattr(fli_api, "_search_results", _fresh_fetch(calls))
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(10)
     key = _detail_key(("FRA",), ("BCN",), DAY, "out", SearchSettings(), None)
