@@ -53,10 +53,10 @@ test('the answer of the server marks the field it names', () => {
   assert.deepEqual(
     fieldErrors([], {
       error: 'At least one home airport is required.',
-      field: 'home',
+      field: 'from',
     }),
     {
-      byField: { home: 'At least one home airport is required.' },
+      byField: { from: 'At least one home airport is required.' },
       form: null,
     },
   );
@@ -83,7 +83,7 @@ test('browser findings go before the answer of the server', () => {
       [{ name: 'start', type: 'date', validity: { valueMissing: true } }],
       {
         error: 'x',
-        field: 'home',
+        field: 'from',
       },
     ),
     { byField: { start: 'Choose a date.' }, form: null },

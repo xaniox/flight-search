@@ -132,8 +132,8 @@ def test_web_serves_form_and_local_catalogs():
     airlines = {item["code"]: item["name"] for item in catalogs["airlines"]}
     assert airlines["LH"]
     assert len(airlines) > 1
-    assert catalogs["defaults"]["home"] == ["FRA"]
-    assert catalogs["defaults"]["airline_codes"] == ["LH"]
+    assert catalogs["defaults"]["from"] == ["FRA"]
+    assert catalogs["defaults"]["airlines"] == ["LH"]
 
 
 def test_web_command_uses_waitress_on_loopback(monkeypatch):
@@ -179,7 +179,7 @@ def test_search_reports_both_phases_then_returns_confirmed_pairs(tmp_path):
         runner, cache_dir=cache_dir, cache_ttl="30m", cache_enabled=False
     ).test_client()
     path = start_search(
-        client, regions=[], countries=["PT"], airline_codes=["TP"], depart_after="17"
+        client, region=[], countries=["PT"], airlines=["TP"], depart_after="17"
     )
 
     try:
@@ -219,12 +219,12 @@ def test_searches_keep_separate_outcomes_and_reject_bad_inputs_before_running():
     )
     client = app_for(runner).test_client()
 
-    first = start_search(client, regions=["europe"])
+    first = start_search(client, region=["europe"])
     first_state = wait_for_final_state(client, first)
     assert first_state["status"] == "done"
     assert first_state["result"]["pairs"] == []
 
-    followup = start_search(client, regions=["europe"])
+    followup = start_search(client, region=["europe"])
     assert first != followup
     error_state = wait_for_final_state(client, followup)
     assert error_state["status"] == "error"
@@ -232,8 +232,8 @@ def test_searches_keep_separate_outcomes_and_reject_bad_inputs_before_running():
     assert client.get(first).get_json() == first_state
 
     for invalid in (
-        {"start": "not a date", "regions": ["europe"]},
-        {"regions": ["unknown-region"]},
+        {"start": "not a date", "region": ["europe"]},
+        {"region": ["unknown-region"]},
     ):
         response = client.post("/api/searches", json=invalid)
         assert response.status_code == 400

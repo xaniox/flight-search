@@ -97,7 +97,7 @@ def test_web_search_logs_phases_and_actual_city_load_requests(
         "return_days": ["sun"],
         "min_nights": 2,
         "max_nights": 2,
-        "regions": [],
+        "region": [],
         "countries": ["PT"],
     }
     search_logs = []

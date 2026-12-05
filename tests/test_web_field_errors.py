@@ -1,9 +1,10 @@
 """A rejected search names the form field it concerns (design note §5.1).
 
 LOG-DECISION-43: web.py maps the query field of the core error to the name of
-the form field (``origins`` → ``home``; ``regions``, ``countries`` and
-``airports`` → ``destination``) and sends it as ``field`` beside ``error``;
-without a field the answer has none. Estimate and start answer alike.
+the form field and sends it as ``field`` beside ``error``; without a field the
+answer has none. Estimate and start answer alike. LOG-DECISION-115: ``home``
+and ``origins`` → ``from``, ``regions`` → ``destination``; the one field
+``destination`` stands for the whole destination picker.
 """
 
 from datetime import date, timedelta
@@ -25,16 +26,16 @@ def answers(fields):
 
 
 @pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
-def test_missing_home_airport_is_reported_at_the_home_field(mode):
-    assert answers({"type": mode, "home": []}) == {
+def test_missing_home_airport_is_reported_at_the_from_field(mode):
+    assert answers({"type": mode, "from": []}) == {
         "error": "At least one home airport is required.",
-        "field": "home",
+        "field": "from",
     }
 
 
 @pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
 def test_missing_destination_is_reported_at_the_destination_field(mode):
-    answer = answers({"type": mode, "regions": [], "countries": [], "airports": []})
+    answer = answers({"type": mode, "region": [], "countries": [], "dest": []})
     assert answer == {
         "error": "No destination airports selected.",
         "field": "destination",

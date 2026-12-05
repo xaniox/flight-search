@@ -54,9 +54,9 @@ def search_with_destinations(
     assert response.status == 202, response.text()
     body = response.request.post_data_json
     assert body["type"] == mode
-    assert body["regions"] == []
+    assert body["region"] == []
     assert body["countries"] == countries
-    assert body["airports"] == airports
+    assert body["dest"] == airports
 
     url = f"{response.url}/{response.json()['id']}"
     deadline = monotonic() + 5

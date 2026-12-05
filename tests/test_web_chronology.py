@@ -33,7 +33,7 @@ def test_browser_pairs_and_booking_reject_return_before_arrival():
         return_days=["fri"],
         min_nights=0,
         max_nights=0,
-        regions=["europe"],
+        region=["europe"],
     )
     state = wait_for_final_state(client, path)
     assert state["status"] == "done", state

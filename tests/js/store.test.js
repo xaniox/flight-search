@@ -4,10 +4,13 @@ import {
   applyAnswer,
   bookingLink,
   createStore,
+  destinationPick,
   formLink,
   linkedForm,
   openFolds,
+  pickedDestination,
   restoreForm,
+  searchFields,
   showRun,
   toggleSort,
 } from '../../src/flight_search/web_assets/store.js';
@@ -160,12 +163,17 @@ test('toggling the active sort key reverses it and a different key starts ascend
 // LOG-DECISION-48, -62, -64, -65, design note P2 §5.3): `?mode=<mode>&` plus
 // the fields under the names of the CLI options in snake_case, lists separated
 // by commas, empty fields left out; a missing field is empty. Opening a link
-// restores the same form through restoreForm.
+// restores the same form through restoreForm. The form, the request body and
+// the defaults of /api/catalogs use the names of the link, and the form holds
+// the destination as the three lists region, countries and dest
+// (LOG-DECISION-112, -113).
 
 const DEFAULTS = {
-  home: ['FRA'],
-  destination: ['region:europe'],
-  airline_codes: [],
+  from: ['FRA'],
+  region: ['europe'],
+  countries: [],
+  dest: [],
+  airlines: [],
   start: '2027-03-19',
   end: '2027-04-04',
   min_nights: 2,
@@ -179,15 +187,11 @@ const DEFAULTS = {
   allow_codeshare: true,
 };
 const CHOICES = {
-  home: ['BCN', 'FRA', 'MUC'],
-  destination: [
-    'region:europe',
-    'region:weekend',
-    'country:GR',
-    'country:IT',
-    'airport:ATH',
-  ],
-  airline_codes: ['A3', 'LH', 'OA'],
+  from: ['BCN', 'FRA', 'MUC'],
+  region: ['europe', 'weekend'],
+  countries: ['GR', 'IT'],
+  dest: ['ATH'],
+  airlines: ['A3', 'LH', 'OA'],
 };
 const EDITED =
   'from=MUC,FRA&start=2027-03-20&end=2027-03-31&countries=GR&dest=ATH' +
@@ -226,6 +230,34 @@ function shown(form, mode) {
 
 const params = (link) => [...new URLSearchParams(link)];
 
+test('the request body sends the destination only once it changed', () => {
+  const link =
+    '?mode=roundtrip&from=FRA&start=2027-03-19&end=2027-04-04&region=europe' +
+    '&depart_days=fri&return_days=sun&min_nights=2&max_nights=2' +
+    '&depart_after=06:00&allow_codeshare=true';
+
+  assert.deepEqual(searchFields(opened(link)), {
+    start: '2027-03-19',
+    end: '2027-04-04',
+    from: ['FRA'],
+    depart_days: ['fri'],
+    return_days: ['sun'],
+    min_nights: 2,
+    max_nights: 2,
+    airlines: [],
+    allow_codeshare: true,
+    depart_after: '06:00',
+    depart_before: null,
+    return_depart_after: null,
+    return_arrive_before: null,
+  });
+  const changed = searchFields(opened(`${link}&countries=GR`));
+  assert.deepEqual(
+    [changed.region, changed.countries, changed.dest],
+    [['europe'], ['GR'], []],
+  );
+});
+
 for (const mode of ['roundtrip', 'oneway']) {
   test(`a ${mode} link restores the same form`, () => {
     const form = opened(`?mode=${mode}&${EDITED}`);
@@ -239,9 +271,11 @@ for (const mode of ['roundtrip', 'oneway']) {
 test('a link names the fields as the CLI and lists them with commas', () => {
   const form = opened(EXAMPLE);
 
-  assert.deepEqual(form.home, ['MUC']);
-  assert.deepEqual(form.destination, ['country:GR']);
-  assert.deepEqual(form.airline_codes, ['A3', 'OA']);
+  assert.deepEqual(form.from, ['MUC']);
+  assert.deepEqual(form.region, []);
+  assert.deepEqual(form.countries, ['GR']);
+  assert.deepEqual(form.dest, []);
+  assert.deepEqual(form.airlines, ['A3', 'OA']);
   assert.deepEqual(form.depart_days, ['thu', 'fri']);
   assert.deepEqual(form.return_days, ['mon', 'sun']);
   // The commas stand unescaped and the fields keep the order of
@@ -272,12 +306,9 @@ test('a link leaves out the empty fields', () => {
 
 test('a link names one parameter per kind of destination', () => {
   const form = opened(`?mode=roundtrip&${EDITED}`);
-  form.destination = [
-    'region:europe',
-    'country:GR',
-    'country:IT',
-    'airport:ATH',
-  ];
+  form.region = ['europe'];
+  form.countries = ['GR', 'IT'];
+  form.dest = ['ATH'];
   const link = params(formLink(form, 'roundtrip'));
 
   assert.deepEqual(
@@ -289,12 +320,11 @@ test('a link names one parameter per kind of destination', () => {
     ],
   );
   assert.ok(!link.some(([name]) => name === 'destination'));
-  assert.deepEqual(opened(formLink(form, 'roundtrip')).destination, [
-    'region:europe',
-    'country:GR',
-    'country:IT',
-    'airport:ATH',
-  ]);
+  const reopened = opened(formLink(form, 'roundtrip'));
+  assert.deepEqual(
+    [reopened.region, reopened.countries, reopened.dest],
+    [['europe'], ['GR', 'IT'], ['ATH']],
+  );
 });
 
 test('a field missing in a link is empty, not the default', () => {
@@ -302,11 +332,13 @@ test('a field missing in a link is empty, not the default', () => {
 
   assert.deepEqual(shown(form, 'roundtrip'), {
     allow_codeshare: false,
-    home: ['BCN'],
+    from: ['BCN'],
     start: '',
     end: '',
-    destination: [],
-    airline_codes: [],
+    region: [],
+    countries: [],
+    dest: [],
+    airlines: [],
     depart_days: [],
     return_days: [],
     min_nights: '',
@@ -328,9 +360,9 @@ test('a linked picker value the catalogs do not offer is dropped', () => {
     '?mode=oneway&from=XXX,BCN&countries=ZZ,GR&airlines=ZZ&start=2027-03-20&end=2027-03-31',
   );
 
-  assert.deepEqual(form.home, ['BCN']);
-  assert.deepEqual(form.destination, ['country:GR']);
-  assert.deepEqual(form.airline_codes, []);
+  assert.deepEqual(form.from, ['BCN']);
+  assert.deepEqual(form.countries, ['GR']);
+  assert.deepEqual(form.airlines, []);
   assert.equal(form.start, '2027-03-20');
 });
 
@@ -352,11 +384,8 @@ function regionTrip(region) {
   store.mode = 'oneway';
   const form = restoreForm(
     store,
-    { ...DEFAULTS, destination: ['region:configured'] },
-    {
-      ...CHOICES,
-      destination: REGIONS.map((name) => `region:${name}`),
-    },
+    { ...DEFAULTS, region: ['configured'] },
+    { ...CHOICES, region: REGIONS },
     linkedForm(`?mode=oneway&region=${encodeURIComponent(region)}`).entries,
   );
   return { form, link: formLink(form, 'oneway') };
@@ -365,7 +394,7 @@ function regionTrip(region) {
 test('region=configured is the configured destination there and back', () => {
   const { form, link } = regionTrip('configured');
 
-  assert.deepEqual(form.destination, ['region:configured']);
+  assert.deepEqual(form.region, ['configured']);
   assert.deepEqual(new URLSearchParams(link).getAll('region'), ['configured']);
   assert.equal(form.destinationChanged, false);
 });
@@ -374,7 +403,7 @@ for (const region of REGIONS.slice(1)) {
   test(`the region ${region} keeps its name there and back`, () => {
     const { form, link } = regionTrip(region);
 
-    assert.deepEqual(form.destination, [`region:${region}`]);
+    assert.deepEqual(form.region, [region]);
     assert.deepEqual(new URLSearchParams(link).getAll('region'), [region]);
   });
 }
@@ -410,3 +439,44 @@ for (const value of ['on', 'off', 'false', '1', '']) {
     );
   });
 }
+
+// The destination picker shows the three lists of the form in one list of
+// `<field>:<code>` values, and its choice sets the three lists again
+// (LOG-DECISION-113, design note R §5, §6.3).
+
+test('the destination pick lists region, countries and dest with their field names', () => {
+  assert.deepEqual(
+    destinationPick({
+      region: ['europe'],
+      countries: ['GR', 'IT'],
+      dest: ['ATH'],
+    }),
+    ['region:europe', 'countries:GR', 'countries:IT', 'dest:ATH'],
+  );
+});
+
+test('a picked destination sets the three lists of the form', () => {
+  assert.deepEqual(
+    pickedDestination(['dest:ATH', 'region:europe', 'countries:GR']),
+    { region: ['europe'], countries: ['GR'], dest: ['ATH'] },
+  );
+  assert.deepEqual(pickedDestination([]), {
+    region: [],
+    countries: [],
+    dest: [],
+  });
+});
+
+test('a region named like a country code stays a region there and back', () => {
+  const form = { region: ['GR', '@configured'], countries: ['GR'], dest: [] };
+
+  assert.deepEqual(pickedDestination(destinationPick(form)), form);
+});
+
+test('a picked value splits at its first colon only', () => {
+  assert.deepEqual(pickedDestination(['region:a:b']), {
+    region: ['a:b'],
+    countries: [],
+    dest: [],
+  });
+});

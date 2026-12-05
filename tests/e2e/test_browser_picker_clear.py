@@ -4,16 +4,18 @@ import pytest
 from picker_controls import chip_remove, chips, combobox, field, listbox, option
 from playwright.sync_api import Page, expect
 
+# The picker, the field of the request body that carries the removed value,
+# the value, the name of its remove button and whether the list opens first.
 PICKERS = (
-    ("Home airports", "home", "FRA", "Remove FRA", False),
+    ("Home airports", "from", "FRA", "Remove FRA", False),
     (
         "Destinations",
-        "destination",
-        "region:europe",
+        "region",
+        "europe",
         "Remove Europe and neighbouring countries",
         True,
     ),
-    ("Airlines", "airline_codes", "LH", "Remove LH", True),
+    ("Airlines", "airlines", "LH", "Remove LH", True),
 )
 
 
@@ -93,7 +95,7 @@ def test_selected_chip_remove_updates_option_request_and_reload(
     page.goto(app_url)
     chip = remove_name.removeprefix("Remove ")
     box = combobox(page, picker)
-    if field_name == "airline_codes":
+    if field_name == "airlines":
         box.click(timeout=5000)
         box.fill("LH")
         option(page, picker, "LH").click()
@@ -109,7 +111,7 @@ def test_selected_chip_remove_updates_option_request_and_reload(
     expect(remove).to_have_count(0)
     if initially_open:
         expect(listbox(page, picker)).to_be_visible()
-        box.fill(chip if field_name != "destination" else "Europe")
+        box.fill(chip if field_name != "region" else "Europe")
         expect(option(page, picker, chip)).to_have_attribute("aria-selected", "false")
         box.fill("")
         box.press("Escape")
@@ -126,15 +128,8 @@ def test_selected_chip_remove_updates_option_request_and_reload(
     with page.expect_request("**/api/searches") as request:
         page.get_by_role("button", name="Search flights").click()
     submitted = request.value.post_data_json
-    submitted_values = (
-        submitted[field_name]
-        if field_name in submitted
-        else (
-            [f"region:{region}" for region in submitted["regions"]]
-            + [f"country:{country}" for country in submitted["countries"]]
-        )
-    )
-    assert value not in submitted_values
+    # A removed destination changes it, so the body carries its three lists.
+    assert value not in submitted[field_name]
 
     page.reload()
     expect(page.get_by_role("button", name="Search flights")).to_be_enabled()

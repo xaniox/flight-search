@@ -194,7 +194,7 @@ def test_search_status_and_booking_reuse_confirmed_options():
 
     runner = Mock(side_effect=run)
     client = app_for(runner).test_client()
-    path = start_search(client, regions=["europe"])
+    path = start_search(client, region=["europe"])
     state = wait_for_final_state(client, path)
     assert state["status"] == "done", state
     assert client.get(path).get_json() == state
@@ -307,7 +307,7 @@ def test_search_state_carries_the_per_city_limit():
         )
 
     client = app_for(Mock(side_effect=run), per_city=2).test_client()
-    path = start_search(client, regions=["europe"])
+    path = start_search(client, region=["europe"])
     state = wait_for_final_state(client, path)
 
     assert state["status"] == "done", state
@@ -611,7 +611,7 @@ def test_search_state_sends_the_keys_and_rank_of_each_pair():
         )
 
     client = app_for(Mock(side_effect=run)).test_client()
-    path = start_search(client, regions=["europe"])
+    path = start_search(client, region=["europe"])
     state = wait_for_final_state(client, path)
 
     assert state["status"] == "done", state

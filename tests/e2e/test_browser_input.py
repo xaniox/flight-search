@@ -115,9 +115,9 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
     submit_button(page).click()
     expect(page.locator(".form-error")).to_have_text("Test answer")
     assert len(searches) == 2
-    assert searches[-1].post_data_json["home"] == ["BCN"]
-    assert searches[-1].post_data_json["airline_codes"] == ["LH"]
-    assert searches[-1].post_data_json["regions"] == []
+    assert searches[-1].post_data_json["from"] == ["BCN"]
+    assert searches[-1].post_data_json["airlines"] == ["LH"]
+    assert searches[-1].post_data_json["region"] == []
     assert searches[-1].post_data_json["countries"] == ["IT"]
 
 
