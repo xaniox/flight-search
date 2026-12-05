@@ -20,10 +20,10 @@ pytest.importorskip("playwright")
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
 from airport_factory import airport
-from fake_flights import fake_detail_results
+from fake_flights import fake_detail_results, use_provider
 from local_test_server import FlightGates, local_server
 
-from flight_search import fli_api, web
+from flight_search import web
 from flight_search.config import KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
@@ -97,7 +97,7 @@ def app_url(monkeypatch, request, flight_gates):
         return fake_detail_results(origins, destinations, *args, **kwargs)
 
     monkeypatch.setattr(web, "Thread", tracked_thread)
-    monkeypatch.setattr(fli_api, "_search_results", gated_detail_results)
+    use_provider(monkeypatch, gated_detail_results)
     app = create_app(
         _defaults(**getattr(request, "param", {})),
         configured_regions={},

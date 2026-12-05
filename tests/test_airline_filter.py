@@ -23,10 +23,16 @@ from pathlib import Path
 
 import pytest
 from airport_factory import airport
-from fake_flights import FakeAirline, SegmentLeg, SegmentResult, fake_detail_results
+from fake_flights import (
+    fake_detail_results,
+    flight_leg,
+    flight_option,
+    use_provider,
+    with_airline,
+)
 from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
 
-from flight_search import cli, fli_api
+from flight_search import cli
 from flight_search.cache import Cache
 from flight_search.combine import FlightOption, LegInfo
 from flight_search.config import SearchSettings
@@ -45,7 +51,7 @@ README = Path(__file__).resolve().parent.parent / "README.md"
 @pytest.fixture
 def offline(monkeypatch, tmp_path):
     """The offline setup of the golden-master test of ``roundtrip``."""
-    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
+    use_provider(monkeypatch, fake_detail_results)
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")
@@ -175,7 +181,7 @@ def _request(**changes) -> SearchRequest:
 
 
 def _search(monkeypatch, tmp_path, request=None, cache=None, budget=None):
-    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
+    use_provider(monkeypatch, fake_detail_results)
     return run_search(
         request or _request(),
         cache=cache or Cache(directory=tmp_path, ttl=timedelta(0)),
@@ -417,14 +423,14 @@ def _discovery_fake(calls):
         calls.append(tuple(destinations))
 
         def row(destination, hour, selling, price, operating=None):
-            leg = SegmentLeg(
+            leg = flight_leg(
                 "FRA",
                 destination,
                 datetime.combine(travel_date, time(hour)),
-                (selling, selling),
+                airline=(selling, selling),
                 operating=(operating, operating) if operating is not None else None,
             )
-            return SegmentResult([leg], price=price, self_transfer=False)
+            return flight_option([leg], price=price)
 
         rows = []
         if "ATH" in destinations:
@@ -442,7 +448,7 @@ def _discovery_fake(calls):
 
 
 def _discover(monkeypatch, cache, calls, **filter_args):
-    monkeypatch.setattr(fli_api, "_search_results", _discovery_fake(calls))
+    use_provider(monkeypatch, _discovery_fake(calls))
     return run_discovery(
         destinations=("ATH", "HER"),
         home=("FRA",),
@@ -547,7 +553,7 @@ def test_the_cli_with_airlines_sends_no_request_after_a_run_without(
         calls.append(args)
         return fake_detail_results(*args, **kwargs)
 
-    monkeypatch.setattr(fli_api, "_search_results", counting)
+    use_provider(monkeypatch, counting)
     payload = _json_payload(offline, capsys, "--airlines", "FR")
 
     assert calls == []
@@ -803,12 +809,10 @@ def test_no_confirmed_itineraries_names_the_airline_filter(
         # A country choice, not --dest: explicit airports are fetched alone
         # and their confirmation reuses discovery.
         if {"BCN", "PMI"} in (set(origins), set(destinations)):
-            for row in rows:
-                for leg in row.legs:
-                    leg.airline = FakeAirline("A3", "Aegean Airlines")
+            rows = [with_airline(row, "A3", "Aegean Airlines") for row in rows]
         return rows
 
-    monkeypatch.setattr(fli_api, "_search_results", detail_results)
+    use_provider(monkeypatch, detail_results)
 
     code, _, err = _roundtrip(
         offline, capsys, "--countries", "ES", "--exclude", "GRO", "--airlines", "A3"
@@ -857,19 +861,18 @@ def test_roundtrip_benchmark_identifies_its_unfiltered_airline_scope(
             origins, destinations, *args, return_date=return_date, **kwargs
         )
         if return_date is not None:
-            for pair in rows:
-                for result in pair:
-                    result.price = 70.0
-                    result.legs[0].airline = FakeAirline("FR", "Ryanair")
-        else:
-            for result in rows:
-                result.price = (
-                    60.0 if result.legs[0].departure_airport.name == "FRA" else 30.0
-                )
-                result.legs[0].airline = FakeAirline("A3", "Aegean Airlines")
-        return rows
+            return [with_airline(row, "FR", "Ryanair", price=70.0) for row in rows]
+        return [
+            with_airline(
+                row,
+                "A3",
+                "Aegean Airlines",
+                price=60.0 if row.origin == "FRA" else 30.0,
+            )
+            for row in rows
+        ]
 
-    monkeypatch.setattr(fli_api, "_search_results", detail_results)
+    use_provider(monkeypatch, detail_results)
     flags = (
         "--from",
         "FRA",

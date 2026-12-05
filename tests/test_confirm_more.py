@@ -12,12 +12,11 @@ from threading import Event
 
 import pytest
 from airport_factory import airport
-from fake_flights import fake_detail_results
+from fake_flights import fake_detail_results, use_provider
 from test_search import _request
 from test_web import start_search, wait_for_final_state
 from test_web_deep_search import current_revision, deep_url, wait_for_completion
 
-from flight_search import fli_api
 from flight_search.cache import Cache
 from flight_search.config import KARLSRUHE, SearchSettings
 from flight_search.dates import DatePair
@@ -47,7 +46,7 @@ def searched(monkeypatch, tmp_path):
     """A per_city=1 result plus the cache and budget that produced it."""
     from flight_search.search import run_search
 
-    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
+    use_provider(monkeypatch, fake_detail_results)
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(1000)
     result = run_search(
@@ -238,7 +237,7 @@ def real_app(*, extra_airports=(), **options):
 
 @pytest.fixture
 def finished(monkeypatch):
-    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
+    use_provider(monkeypatch, fake_detail_results)
     client = real_app().test_client()
     path = start_search(client)
     state = wait_for_final_state(client, path)
@@ -405,7 +404,7 @@ def searched_uncached(monkeypatch, tmp_path):
     """A per_city=1 result whose cache is off, so every fetch is a request."""
     from flight_search.search import run_search
 
-    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
+    use_provider(monkeypatch, fake_detail_results)
     cache = Cache(directory=tmp_path, ttl=timedelta(hours=1), enabled=False)
     budget = RequestBudget(1000)
     result = run_search(
@@ -433,7 +432,7 @@ SLASH_AIRPORT = airport(
 
 
 def test_deep_search_endpoint_works_for_a_city_key_with_a_slash(monkeypatch):
-    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
+    use_provider(monkeypatch, fake_detail_results)
     client = real_app(extra_airports=(SLASH_AIRPORT,)).test_client()
     path = start_search(client)
     state = wait_for_final_state(client, path)

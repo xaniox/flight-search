@@ -1,18 +1,25 @@
-"""A deterministic, offline stand-in for ``fli_api._search_results``.
+"""A deterministic, offline stand-in for the flight provider.
 
-The rows depend only on the origins, the destinations and the day (plus the
-return day of a round-trip search), never on the time restrictions: like
-Google's permissive whole-hour bound, the fake also returns rows that the
-local window filter must drop. Every home -> foreign leg has a cheap 07:10
+Tests fake the provider at the public functions of ``fli_api``:
+``use_provider`` answers ``fli_api.detail_results`` (and through it
+``fetch_leg``) and ``fli_api.roundtrip_price`` from one search callable that
+returns ``FlightOption`` values. Only ``test_fli_api`` sees provider rows.
+
+The fake options depend only on the origins, the destinations and the day
+(plus the return day of a round-trip search), never on the time restrictions:
+like Google's permissive whole-hour bound, the fake also returns options that
+the local window filter must drop. Every home -> foreign leg has a cheap 07:10
 departure and a dearer 18:40 departure, so ``--depart-after 15`` (or 17) drops
 the cheap one. Every foreign -> home leg has a 10:15 and a 20:05 departure.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from flight_search import fli_api
+from flight_search.combine import FlightOption, LegInfo
 
 # Cheapest one-way base price per foreign airport; unknown codes cost 90.
 BASE_PRICE = {
@@ -27,68 +34,94 @@ BASE_PRICE = {
 }
 HOME_OFFSET = {"FRA": 0.0, "STR": 6.0}
 AIRLINES = (("LH", "Lufthansa"), ("FR", "Ryanair"), ("VY", "Vueling"))
-MISSING = object()
 
 
-class FakeAirport:
-    def __init__(self, code: str) -> None:
-        self.name = code
-        self.value = code
+def use_provider(monkeypatch, search) -> None:
+    """Answer the public provider functions of ``fli_api`` from ``search``.
+
+    ``search(origins, destinations, day, restrictions, settings, *,
+    return_date=None, top_n=1)`` returns ``FlightOption`` values; for a
+    round trip each option's price is the whole trip's price.
+    """
+
+    def detail_results(origins, destinations, travel_date, restrictions, settings):
+        return list(search(origins, destinations, travel_date, restrictions, settings))
+
+    def roundtrip_price(origins, destinations, depart_date, return_date, settings):
+        options = search(
+            origins,
+            destinations,
+            depart_date,
+            None,
+            settings,
+            return_date=return_date,
+            top_n=1,
+        )
+        return min((float(option.price) for option in options), default=None)
+
+    monkeypatch.setattr(fli_api, "detail_results", detail_results)
+    monkeypatch.setattr(fli_api, "roundtrip_price", roundtrip_price)
 
 
-class FakeAirline:
-    def __init__(self, code: str, name: str) -> None:
-        self.name = code
-        self.value = name
+def flight_leg(
+    origin,
+    destination,
+    when: datetime,
+    minutes: int = 120,
+    airline=("LH", "Lufthansa"),
+    number: str = "100",
+    *,
+    operating=None,
+) -> LegInfo:
+    """One leg; ``operating`` is an ``(code, name)`` pair or None for the seller."""
+    return LegInfo(
+        airline=airline[0],
+        airline_name=airline[1],
+        flight_number=str(number),
+        origin=origin,
+        destination=destination,
+        departure=when.isoformat(),
+        arrival=(when + timedelta(minutes=minutes)).isoformat(),
+        duration=int(minutes),
+        operating_airline=operating[0] if operating else "",
+    )
 
 
-class FakeLeg:
-    def __init__(self, origin, destination, when, minutes, airline, number):
-        self.airline = FakeAirline(*airline)
-        self.flight_number = number
-        self.departure_airport = FakeAirport(origin)
-        self.arrival_airport = FakeAirport(destination)
-        self.departure_datetime = when
-        self.arrival_datetime = when + timedelta(minutes=minutes)
-        self.duration = minutes
-        self.aircraft = None
+def flight_option(
+    legs, price: float = 50.0, *, self_transfer: bool = False
+) -> FlightOption:
+    """An option over ``legs``, departing with the first and arriving with the last."""
+    legs = tuple(legs)
+    return FlightOption(
+        price=float(price),
+        currency="EUR",
+        departure=legs[0].departure,
+        arrival=legs[-1].arrival,
+        stops=len(legs) - 1,
+        duration=sum(leg.duration for leg in legs),
+        legs=legs,
+        self_transfer=self_transfer,
+    )
 
 
-class SegmentLeg(FakeLeg):
-    """A fli leg whose operator can be an airline, None or absent."""
-
-    def __init__(self, origin, destination, when, airline, operating=MISSING):
-        super().__init__(origin, destination, when, 120, airline, "100")
-        if operating is not MISSING:
-            self.operating_airline = (
-                None if operating is None else FakeAirline(*operating)
-            )
+def with_airline(option, code, name, *, price=None) -> FlightOption:
+    """``option`` sold and operated by another airline, at ``price`` if given."""
+    legs = tuple(
+        replace(leg, airline=code, airline_name=name, operating_airline=code)
+        for leg in option.legs
+    )
+    return replace(option, legs=legs, price=option.price if price is None else price)
 
 
-class SegmentResult:
-    """A fli result whose self-transfer flag can be a bool, None or absent."""
-
-    def __init__(self, legs, price=50.0, self_transfer=MISSING):
-        self.legs = legs
-        self.price = price
-        self.currency = "EUR"
-        self.duration = sum(leg.duration for leg in legs)
-        self.stops = len(legs) - 1
-        if self_transfer is not MISSING:
-            self.self_transfer = self_transfer
-
-
-class FakeResult:
-    def __init__(self, origin, destination, price, when, slot):
-        code_sum = sum(ord(ch) for ch in origin + destination)
-        airline = AIRLINES[code_sum % len(AIRLINES)]
-        minutes = 95 + code_sum % 60
-        number = str(100 + code_sum % 800 + slot)
-        self.legs = [FakeLeg(origin, destination, when, minutes, airline, number)]
-        self.price = price
-        self.currency = "EUR"
-        self.duration = minutes
-        self.stops = 0
+def fake_option(origin, destination, price, when, slot) -> FlightOption:
+    """A direct option whose airline, duration and number follow from the codes."""
+    code_sum = sum(ord(ch) for ch in origin + destination)
+    airline = AIRLINES[code_sum % len(AIRLINES)]
+    minutes = 95 + code_sum % 60
+    number = str(100 + code_sum % 800 + slot)
+    return flight_option(
+        [flight_leg(origin, destination, when, minutes, airline, number)], price
+    )
 
 
 def _at(day: date, hour: int, minute: int) -> datetime:
@@ -105,17 +138,17 @@ def one_way_price(origin: str, destination: str, day: date) -> float:
     return BASE_PRICE.get(foreign, 90.0) + HOME_OFFSET.get(home, 3.0) + swing
 
 
-def _leg_rows(origin: str, destination: str, day: date) -> list[FakeResult]:
+def _leg_rows(origin: str, destination: str, day: date) -> list[FlightOption]:
     price = one_way_price(origin, destination, day)
     if origin in HOME_OFFSET:
         # The cheap early outbound lies outside a "depart after 15/17" window.
         return [
-            FakeResult(origin, destination, price - 12.0, _at(day, 7, 10), 0),
-            FakeResult(origin, destination, price, _at(day, 18, 40), 1),
+            fake_option(origin, destination, price - 12.0, _at(day, 7, 10), 0),
+            fake_option(origin, destination, price, _at(day, 18, 40), 1),
         ]
     return [
-        FakeResult(origin, destination, price + 3.0, _at(day, 10, 15), 0),
-        FakeResult(origin, destination, price - 2.0, _at(day, 20, 5), 1),
+        fake_option(origin, destination, price + 3.0, _at(day, 10, 15), 0),
+        fake_option(origin, destination, price - 2.0, _at(day, 20, 5), 1),
     ]
 
 
@@ -129,7 +162,8 @@ def fake_detail_results(
     return_date=None,
     top_n=1,
 ):
-    """Drop-in replacement for ``fli_api._search_results``."""
+    """The search behind ``use_provider``: one-way options, or for a
+    ``return_date`` one option per pair priced for the whole round trip."""
     if return_date is not None:
         rows = []
         for origin in origins:
@@ -140,14 +174,7 @@ def fake_detail_results(
                     - 9.0
                 )
                 rows.append(
-                    (
-                        FakeResult(
-                            origin, destination, price, _at(travel_date, 9, 0), 2
-                        ),
-                        FakeResult(
-                            destination, origin, price, _at(return_date, 18, 0), 3
-                        ),
-                    )
+                    fake_option(origin, destination, price, _at(travel_date, 9, 0), 2)
                 )
         return rows
     rows = []
@@ -187,12 +214,10 @@ def failing_batch_detail_results(
 
 
 def empty_detail_results(*args, **kwargs):
-    """Google answers every request without a single row."""
+    """Google answers every request without a single flight."""
     return []
 
 
 def fake_leg_transport(home, codes, day, direction, restrictions, settings):
     origins, destinations = (home, codes) if direction == "out" else (codes, home)
-    return fli_api.options_from_results(
-        fake_detail_results(origins, destinations, day, restrictions, settings)
-    )
+    return fake_detail_results(origins, destinations, day, restrictions, settings)

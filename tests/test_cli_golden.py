@@ -1,7 +1,7 @@
 """Approved output of the roundtrip command.
 
 A safety net for refactoring the search core: ``cli.main`` runs offline
-against a fake ``fli_api._search_results``, a fixed airport list, a frozen
+against a fake provider (``fake_flights.use_provider``), a fixed airport list, a frozen
 "today" and a tmp cache, and its stdout, stderr and exit code must equal the
 approved files under ``tests/golden/`` (``<case>.txt`` and
 ``<case>.stderr.txt``). The fakes make the output deterministic, so the files
@@ -29,6 +29,7 @@ from fake_flights import (
     empty_detail_results,
     failing_batch_detail_results,
     fake_detail_results,
+    use_provider,
 )
 
 from flight_search import cli, fli_api
@@ -76,7 +77,7 @@ class FrozenDate(date):
 
 @pytest.fixture
 def offline(monkeypatch, tmp_path):
-    monkeypatch.setattr(fli_api, "_search_results", fake_detail_results)
+    use_provider(monkeypatch, fake_detail_results)
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
     # cli looks today up as ``date.today()`` on its module-level ``date``.
     monkeypatch.setattr(cli, "date", FrozenDate)
@@ -124,7 +125,7 @@ def _check_golden(filename: str, out: str) -> None:
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_roundtrip_output_matches_golden(case, offline, capsys, monkeypatch):
     if case in FAKES:
-        monkeypatch.setattr(fli_api, "_search_results", FAKES[case])
+        use_provider(monkeypatch, FAKES[case])
     code = cli.main([*BASE_ARGS, "--cache-dir", str(offline), *CASES[case]])
     captured = capsys.readouterr()
     assert code == EXPECTED_EXIT.get(case, 0)
@@ -239,7 +240,7 @@ def test_debug_logs_confirmation_roundtrip_and_upstream_to_stderr(
         logging.getLogger("fli.search._tfs").debug("fli debug marker")
         return fake_detail_results(*args, **kwargs)
 
-    monkeypatch.setattr(fli_api, "_search_results", log_detail_results)
+    use_provider(monkeypatch, log_detail_results)
     args = [
         *BASE_ARGS,
         "--cache-dir",
@@ -260,7 +261,7 @@ def test_debug_logs_confirmation_roundtrip_and_upstream_to_stderr(
     assert re.search(r"Round-trip +\| .* · Google in \d+ ms", cold.err)
 
     unexpected_request = Mock(side_effect=AssertionError("unexpected upstream request"))
-    monkeypatch.setattr(fli_api, "_search_results", unexpected_request)
+    use_provider(monkeypatch, unexpected_request)
     assert cli.main(args) == 0
     warm = capsys.readouterr()
     unexpected_request.assert_not_called()
@@ -342,7 +343,7 @@ def test_cli_enforces_max_requests_before_fetching(
     command, offline, capsys, monkeypatch
 ):
     fetch = Mock(side_effect=AssertionError("Over-budget CLI run must not fetch"))
-    monkeypatch.setattr(fli_api, "_search_results", fetch)
+    use_provider(monkeypatch, fetch)
     _, *shared_args = BASE_ARGS
 
     code = cli.main(
@@ -386,7 +387,7 @@ def _requests_of(command, offline, capsys, monkeypatch):
         calls.append((tuple(origins), tuple(destinations), travel_date))
         return fake_detail_results(origins, destinations, travel_date, *args, **kwargs)
 
-    monkeypatch.setattr(fli_api, "_search_results", counting)
+    use_provider(monkeypatch, counting)
     _, *rest = BASE_ARGS
     code = cli.main(
         [command, *rest, "--cache-dir", str(offline / command), "--compare-roundtrip"]

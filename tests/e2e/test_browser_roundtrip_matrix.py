@@ -5,13 +5,12 @@ the rest of the app in both themes."""
 import re
 
 import pytest
+from fake_flights import use_provider
 from picker_controls import combobox, pick_single
 from playwright.sync_api import Page, expect
 from test_browser_oneway_matrix import assert_picker_looks_like_a_field, token
 from test_browser_search import search
 from test_roundtrip_matrix import matrix_detail_results
-
-from flight_search import fli_api
 
 
 @pytest.mark.parametrize(
@@ -30,7 +29,7 @@ from flight_search import fli_api
 def test_roundtrip_matrix_displays_return_alternatives_and_preserves_origin(
     page: Page, app_url: str, monkeypatch
 ):
-    monkeypatch.setattr(fli_api, "_search_results", matrix_detail_results)
+    use_provider(monkeypatch, matrix_detail_results)
     search(page, app_url)
     matrix = page.get_by_role("table", name="Price matrix")
     expect(matrix).to_be_visible(timeout=2_500)
@@ -72,7 +71,7 @@ def test_roundtrip_search_without_any_price_shows_a_status_and_hides_results(
 ):
     """Without a confirmed pair and without an estimate the
     result area stays hidden."""
-    monkeypatch.setattr(fli_api, "_search_results", lambda *args, **kwargs: [])
+    use_provider(monkeypatch, lambda *args, **kwargs: [])
     search_without_results(page, app_url)
 
     status = page.get_by_role("status")
@@ -186,7 +185,7 @@ def assert_roundtrip_controls_look_like_the_app(page: Page) -> None:
 def test_roundtrip_matrix_controls_look_like_the_app_in_both_themes(
     page: Page, app_url: str, monkeypatch
 ):
-    monkeypatch.setattr(fli_api, "_search_results", matrix_detail_results)
+    use_provider(monkeypatch, matrix_detail_results)
     search(page, app_url)
     expect(page.get_by_role("table", name="Price matrix")).to_be_visible(timeout=2_500)
     page.get_by_role("button", name="Outbound × return", exact=True).click()

@@ -13,10 +13,9 @@ from unittest.mock import Mock
 
 import pytest
 from airport_factory import airport
-from fake_flights import fake_detail_results
+from fake_flights import fake_detail_results, use_provider
 from test_web import start_search, wait_for_final_state
 
-from flight_search import fli_api
 from flight_search.config import KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
@@ -85,7 +84,7 @@ def test_oneway_estimate_and_search_fetch_chosen_airports_alone_beside_countries
         "dest": ["BCN", "LIS"],
     }
     fetch = Mock(side_effect=fake_detail_results)
-    monkeypatch.setattr(fli_api, "_search_results", fetch)
+    use_provider(monkeypatch, fetch)
 
     estimate = client.post("/api/estimate", json=fields)
 
@@ -120,7 +119,7 @@ def test_oneway_fetches_configured_added_airports_only_when_kept(
     configured = DestinationChoice(countries=frozenset({"ES"}), added_codes=("LIS",))
     client = client_for(run_search, configured)
     fetch = Mock(side_effect=fake_detail_results)
-    monkeypatch.setattr(fli_api, "_search_results", fetch)
+    use_provider(monkeypatch, fetch)
 
     path = start_search(
         client, type="oneway", region=[], countries=["ES"], **airport_fields
@@ -140,7 +139,7 @@ def test_roundtrip_fetches_chosen_airports_alone_beside_countries(monkeypatch):
     )
     inbound = outbound + timedelta(days=2)
     fetch = Mock(side_effect=fake_detail_results)
-    monkeypatch.setattr(fli_api, "_search_results", fetch)
+    use_provider(monkeypatch, fetch)
 
     path = start_search(
         client,
@@ -278,7 +277,7 @@ def test_roundtrip_fetches_codes_of_a_configured_dest_preset_alone(monkeypatch):
 
     client = client_for(run_search, DEST_PRESET)
     fetch = Mock(side_effect=fake_detail_results)
-    monkeypatch.setattr(fli_api, "_search_results", fetch)
+    use_provider(monkeypatch, fetch)
     same_airports = {**fields, "region": [], "dest": ["BCN", "LIS"]}
     estimate = client.post("/api/estimate", json=fields)
     assert estimate.status_code == 200, estimate.get_json()
@@ -312,7 +311,7 @@ def test_oneway_fetches_codes_of_a_configured_dest_preset_alone(monkeypatch):
     client = client_for(Mock(), DEST_PRESET)
     fields, start = preset_fields(client, "oneway")
     fetch = Mock(side_effect=fake_detail_results)
-    monkeypatch.setattr(fli_api, "_search_results", fetch)
+    use_provider(monkeypatch, fetch)
 
     estimate = client.post("/api/estimate", json=fields)
 

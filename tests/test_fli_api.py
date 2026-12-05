@@ -1,14 +1,78 @@
+"""The adapter in front of fli: the one place where tests see provider rows.
+
+Every other test fakes the provider at the public functions of ``fli_api``
+(``fake_flights.use_provider``); the tests here check the conversion of
+provider rows into ``FlightOption`` values and the real request path.
+"""
+
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
-from fake_flights import SegmentLeg, SegmentResult
+from test_oneway_cli import _run, cache_dir, transport  # noqa: F401  (pytest fixtures)
 
 from flight_search import fli_api
 from flight_search.cache import Cache
 from flight_search.combine import FlightOption
 from flight_search.config import SearchSettings
 from flight_search.detail import fetch_options
-from flight_search.fli_api import RequestBudget
+from flight_search.fli_api import RequestBudget, options_from_results
+
+# The real provider functions, which other tests' fakes replace.
+DETAIL_RESULTS = fli_api.detail_results
+ROUNDTRIP_PRICE = fli_api.roundtrip_price
+
+MISSING = object()
+
+
+class FakeAirport:
+    def __init__(self, code: str) -> None:
+        self.name = code
+        self.value = code
+
+
+class FakeAirline:
+    def __init__(self, code: str, name: str) -> None:
+        self.name = code
+        self.value = name
+
+
+class FakeLeg:
+    def __init__(self, origin, destination, when, minutes, airline, number):
+        self.airline = FakeAirline(*airline)
+        self.flight_number = number
+        self.departure_airport = FakeAirport(origin)
+        self.arrival_airport = FakeAirport(destination)
+        self.departure_datetime = when
+        self.arrival_datetime = when + timedelta(minutes=minutes)
+        self.duration = minutes
+        self.aircraft = None
+
+
+class SegmentLeg(FakeLeg):
+    """A fli leg whose operator can be an airline, None or absent."""
+
+    def __init__(self, origin, destination, when, airline, operating=MISSING):
+        super().__init__(origin, destination, when, 120, airline, "100")
+        if operating is not MISSING:
+            self.operating_airline = (
+                None if operating is None else FakeAirline(*operating)
+            )
+
+
+class SegmentResult:
+    """A fli result whose self-transfer flag can be a bool, None or absent."""
+
+    def __init__(self, legs, price=50.0, self_transfer=MISSING):
+        self.legs = legs
+        self.price = price
+        self.currency = "EUR"
+        self.duration = sum(leg.duration for leg in legs)
+        self.stops = len(legs) - 1
+        if self_transfer is not MISSING:
+            self.self_transfer = self_transfer
+
 
 DAY = date(2026, 11, 13)
 ROW = SegmentResult(
@@ -169,3 +233,197 @@ def test_provider_failures_leave_as_provider_error(monkeypatch, call, status_cod
     assert caught.value.kind == (
         "SearchClientError" if status_code is None else "SearchHTTPError"
     )
+
+
+# --- Conversion of provider rows ---------------------------------------------
+
+
+def _when(hour: int = 10) -> datetime:
+    return datetime(2026, 11, 13, hour, 0)
+
+
+def _single_option(leg=None, *, self_transfer=MISSING) -> FlightOption:
+    leg = leg or SegmentLeg("MUC", "ATH", _when(), ("A3", "Aegean"))
+    options = options_from_results([SegmentResult([leg], self_transfer=self_transfer)])
+    assert len(options) == 1
+    return options[0]
+
+
+# --- Operating airline of each leg -------------------------------------------
+
+
+def test_leg_records_operating_airline_reported_by_fli():
+    leg = SegmentLeg(
+        "MUC", "ATH", _when(), ("A3", "Aegean"), operating=("OA", "Olympic Air")
+    )
+
+    info = _single_option(leg).legs[0]
+
+    assert info.airline == "A3"
+    assert info.operating_airline == "OA"
+
+
+def test_operating_airline_code_is_cleaned_like_airline():
+    leg = SegmentLeg(
+        "CTU", "ATH", _when(), ("_3U", "Sichuan"), operating=("_3U", "Sichuan")
+    )
+
+    info = _single_option(leg).legs[0]
+
+    assert info.airline == "3U"
+    assert info.operating_airline == "3U"
+
+
+@pytest.mark.parametrize("operating", [None, MISSING], ids=["none", "missing"])
+def test_leg_without_operator_records_selling_airline(operating):
+    leg = SegmentLeg("MUC", "ATH", _when(), ("A3", "Aegean"), operating=operating)
+
+    info = _single_option(leg).legs[0]
+
+    assert info.airline == "A3"
+    assert info.operating_airline == "A3"
+
+
+def test_every_leg_of_a_connection_records_its_own_operator():
+    legs = [
+        SegmentLeg(
+            "MUC", "ATH", _when(8), ("A3", "Aegean"), operating=("OA", "Olympic Air")
+        ),
+        SegmentLeg("ATH", "LCA", _when(12), ("A3", "Aegean"), operating=None),
+    ]
+
+    option = options_from_results([SegmentResult(legs)])[0]
+
+    assert [leg.operating_airline for leg in option.legs] == ["OA", "A3"]
+
+
+# --- Self-transfer of each option --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [(True, True), (False, False), (None, False), (MISSING, False)],
+    ids=["true", "false", "none", "missing"],
+)
+def test_option_records_self_transfer(reported, expected):
+    option = _single_option(self_transfer=reported)
+
+    assert option.self_transfer is expected
+
+
+def test_options_from_results_skips_unpriced_and_tuple_rows():
+    class FakeAirport:
+        def __init__(self, name, value=None):
+            self.name = name
+            self.value = value or name
+
+    class FakeAirline:
+        name = "_XQ"
+        value = "SunExpress"
+
+    class FakeLeg:
+        airline = FakeAirline()
+        flight_number = "7152"
+        departure_airport = FakeAirport("SXB")
+        arrival_airport = FakeAirport("BCN")
+        departure_datetime = datetime(2026, 11, 13, 14, 45)
+        arrival_datetime = datetime(2026, 11, 13, 16, 35)
+        duration = 110
+        aircraft = "B737"
+
+    class FakeResult:
+        legs = (FakeLeg(),)
+        price = 88.0
+        currency = "EUR"
+        duration = 110
+        stops = 0
+
+    class Unpriced(FakeResult):
+        price = None
+
+    options = options_from_results(
+        [FakeResult(), Unpriced(), (FakeResult(), FakeResult())]
+    )
+    assert len(options) == 1
+    assert options[0].origin == "SXB"
+    assert options[0].destination == "BCN"
+    assert options[0].legs[0].airline == "XQ"  # underscore stripped
+    assert options[0].currency == "EUR"
+
+
+# --- The real request path -------------------------------------------------
+
+
+def _palma_rows():
+    """Provider rows of a direct and a dearer connecting flight to Palma."""
+    at = datetime(2027, 3, 5)
+    return [
+        SegmentResult(
+            [
+                SegmentLeg(
+                    "FRA", "PMI", at.replace(hour=7, minute=10), ("LH", "Lufthansa")
+                )
+            ],
+            price=40.0,
+        ),
+        SegmentResult(
+            [
+                SegmentLeg("FRA", "BCN", at.replace(hour=9), ("VY", "Vueling")),
+                SegmentLeg(
+                    "BCN", "PMI", at.replace(hour=12, minute=30), ("VY", "Vueling")
+                ),
+            ],
+            price=60.0,
+        ),
+    ]
+
+
+@pytest.fixture
+def request_search(cache_dir, monkeypatch):  # noqa: F811
+    # Keep the real filter construction and replace only the network search.
+    search = Mock(return_value=_palma_rows())
+    monkeypatch.setattr(fli_api, "detail_results", DETAIL_RESULTS)
+    monkeypatch.setattr(fli_api, "roundtrip_price", ROUNDTRIP_PRICE)
+    monkeypatch.setattr(
+        fli_api, "SearchFlights", lambda: SimpleNamespace(search=search)
+    )
+    return search
+
+
+def test_max_stops_two_plus_passes_real_request_validation(
+    cache_dir,  # noqa: F811
+    request_search,
+):
+    assert _run(cache_dir, "--dest", "PMI", "--max-stops", "2+") == 0
+
+    assert request_search.called
+    for call in request_search.call_args_list:
+        assert call.args[0].stops.name == "TWO_OR_FEWER_STOPS"
+
+
+# The core checks the settings, the CLI reports its error.
+@pytest.mark.parametrize(
+    ("flag", "value", "name", "message"),
+    [
+        ("--max-stops", "many", "max_stops", "Invalid max_stops"),
+        ("--cabin", "sleeper", "cabin", "Invalid cabin_class"),
+        ("--adults", "-1", "adults", "greater than or equal to 0"),
+        ("--adults", "0", "adults", "Total passengers must be between 1 and 9"),
+        ("--adults", "10", "adults", "Total passengers must be between 1 and 9"),
+    ],
+)
+def test_invalid_request_settings_fail_before_any_request(
+    cache_dir,  # noqa: F811
+    capsys,
+    request_search,
+    flag,
+    value,
+    name,
+    message,
+):
+    assert _run(cache_dir, "--dest", "PMI", flag, value) == 2
+
+    err = capsys.readouterr().err
+    assert name in err
+    assert message in err
+    request_search.assert_not_called()

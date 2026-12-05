@@ -6,13 +6,13 @@ import re
 import sys
 
 import waitress
-from fake_flights import fake_detail_results
+from fake_flights import fake_detail_results, use_provider
 from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
 from test_confirm_more import LISBON
 from test_web import start_search, wait_for_final_state
 from test_web_deep_search import current_revision, deep_url, wait_for_completion
 
-from flight_search import cli, fli_api, web
+from flight_search import cli, web
 from flight_search.settings_file import config_path
 
 TRANSPORT_PROBE = "simulated transport attempt"
@@ -89,7 +89,7 @@ def test_web_search_logs_phases_and_actual_city_load_requests(
             logging.getLogger("fli.search._tfs").debug(TRANSPORT_PROBE)
         return fake_detail_results(*args, **kwargs)
 
-    monkeypatch.setattr(fli_api, "_search_results", offline_detail)
+    use_provider(monkeypatch, offline_detail)
     search_fields = {
         "start": "2027-03-05",
         "end": "2027-03-21",
