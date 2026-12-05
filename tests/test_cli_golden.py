@@ -126,7 +126,7 @@ def test_roundtrip_output_matches_golden(case, offline, capsys, monkeypatch):
     captured = capsys.readouterr()
     assert code == EXPECTED_EXIT.get(case, 0)
     if case == "no_destinations":
-        assert "no destination airports selected" in captured.err
+        assert "No destination airports selected." in captured.err
     _check_golden(f"{case}.txt", captured.out)
     _check_golden(f"{case}.stderr.txt", captured.err)
 

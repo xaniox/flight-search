@@ -1,5 +1,6 @@
 :root {
   color-scheme: dark;
+
   --bg: #0c1016;
   --surface: #111720;
   --raised: #161f2b;
@@ -9,6 +10,7 @@
   --blue: #76def0;
   --green: #72dc91;
   --amber: #f1bd66;
+  --red: #ff8f87;
   --primary-text: #09232b;
   --hover: #1b2a38;
   --selected: #172b37;
@@ -20,14 +22,17 @@
   --brand-glow: #72dc9170;
   --popover-shadow: #0007;
   --backdrop: #0009;
+
   font:
     15px/1.5 system-ui,
     sans-serif;
   background: var(--bg);
   color: var(--text);
 }
+
 :root[data-theme='light'] {
   color-scheme: light;
+
   --bg: #f0f5f7;
   --surface: #fff;
   --raised: #e5eef1;
@@ -37,6 +42,7 @@
   --blue: #006775;
   --green: #196137;
   --amber: #815000;
+  --red: #b3261e;
   --primary-text: #fff;
   --hover: #e0edf0;
   --selected: #d5eef0;
@@ -50,135 +56,49 @@
   --backdrop: #172d3980;
 }
 
-.price-matrix {
-  display: grid;
-  gap: 0.75rem;
-  margin-block: 1rem;
-  min-width: 0;
-}
-.price-matrix h3 {
-  margin: 0;
-}
-.matrix-controls,
-.matrix-pages {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-.matrix-controls {
-  align-items: end;
-  gap: 0.75rem 1rem;
-}
-.matrix-scroll {
-  overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-}
-.price-matrix table {
-  width: max-content;
-  min-width: 100%;
-  border-spacing: 0;
-  font-variant-numeric: tabular-nums;
-}
-.price-matrix th,
-.price-matrix td {
-  padding: 0.45rem 0.65rem;
-  border-inline-end: 1px solid var(--line);
-  border-block-end: 1px solid var(--line);
-  background: var(--surface);
-}
-.price-matrix th:not(:first-child),
-.price-matrix td {
-  width: 6.5rem;
-  min-width: 6.5rem;
-  text-align: center;
-  white-space: nowrap;
-}
-.price-matrix th:first-child {
-  position: sticky;
-  inset-inline-start: 0;
-  text-align: start;
-  background: var(--raised);
-}
-.price-matrix tr > :last-child {
-  border-inline-end: 0;
-}
-.price-matrix tbody tr:last-child > * {
-  border-block-end: 0;
-}
-.matrix-found {
-  color: var(--green);
-}
-.matrix-estimate {
-  color: var(--muted);
-}
-.price-matrix td small {
-  display: block;
-}
-.matrix-cell-button {
-  padding: 0;
-  border: 0;
-  color: inherit;
-  background: transparent;
-  font: inherit;
-}
-.matrix-cell-button:hover,
-.matrix-cell-button[aria-expanded='true'] {
-  text-decoration: underline;
-}
-.matrix-alternatives ul {
-  margin-block: 0.25rem 0;
-}
-.matrix-empty,
-.matrix-excluded {
-  color: var(--muted);
-}
-.matrix-failed {
-  color: var(--amber);
-}
-.price-matrix > button {
-  justify-self: start;
-}
-.matrix-pages button:disabled {
-  opacity: 0.65;
-  cursor: default;
-}
 * {
   box-sizing: border-box;
 }
+
 [hidden] {
   display: none !important;
 }
+
 body {
   margin: 0;
 }
+
 button,
-input,
-select {
+input {
   font: inherit;
   color: inherit;
 }
+
 button,
 summary {
   cursor: pointer;
 }
+
 a {
   color: var(--blue);
 }
+
 :focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 3px;
 }
+
 .shell {
   max-width: 1240px;
   margin: auto;
   padding: 0 clamp(16px, 4vw, 54px);
 }
+
 header {
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
+
 header .shell {
   min-height: 58px;
   display: flex;
@@ -186,12 +106,12 @@ header .shell {
   justify-content: space-between;
   gap: 12px;
 }
+
 .brand,
-.mono,
-.price,
-.route {
-  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+.price {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
+
 .brand {
   display: flex;
   align-items: center;
@@ -199,6 +119,7 @@ header .shell {
   font-weight: 700;
   letter-spacing: -0.035em;
 }
+
 .theme-switch {
   display: inline-flex;
   align-items: center;
@@ -211,6 +132,7 @@ header .shell {
   background: var(--bg);
   color: var(--muted);
 }
+
 .theme-switch svg {
   width: 34px;
   height: 34px;
@@ -218,17 +140,19 @@ header .shell {
   border: 1px solid transparent;
   border-radius: 50%;
   fill: none;
-  stroke: currentColor;
+  stroke: currentcolor;
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
 [data-theme='dark'] .theme-switch .moon,
 [data-theme='light'] .theme-switch .sun {
   border-color: var(--selected-border);
   background: var(--selected);
   color: var(--blue);
 }
+
 .brand-mark {
   display: block;
   position: relative;
@@ -241,6 +165,7 @@ header .shell {
   background: var(--brand-bg);
   box-shadow: inset 0 1px var(--brand-highlight);
 }
+
 .brand-mark::before {
   content: '';
   position: absolute;
@@ -248,6 +173,7 @@ header .shell {
   background: var(--blue);
   clip-path: polygon(0 42%, 100% 0, 62% 100%, 48% 57%, 26% 79%, 31% 54%);
 }
+
 .brand-mark::after {
   content: '';
   position: absolute;
@@ -259,36 +185,39 @@ header .shell {
   border-radius: 50%;
   box-shadow: 0 0 9px var(--brand-glow);
 }
-.demo,
+
 .muted,
 small {
   color: var(--muted);
 }
-.demo {
-  font-size: 0.82rem;
-}
+
 main.shell {
   padding-block: clamp(22px, 3vw, 36px) 56px;
 }
+
 h1,
 h2,
 h3,
 p {
   margin: 0;
 }
+
 h1 {
   font-size: clamp(1.85rem, 4vw, 2.7rem);
   letter-spacing: -0.045em;
   line-height: 1.15;
   margin-bottom: 16px;
 }
+
 h2 {
   font-size: 1.35rem;
   letter-spacing: -0.025em;
 }
+
 h3 {
   font-size: 1.03rem;
 }
+
 form,
 .trip,
 .list-panel,
@@ -297,22 +226,27 @@ form,
   border: 1px solid var(--line);
   border-radius: 12px;
 }
+
 form {
   padding: 20px;
   margin-bottom: 30px;
 }
-#search > .fields {
-  align-items: start;
-}
+
 .fields {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
 }
+
+#search > .fields {
+  align-items: start;
+}
+
 .advanced-fields {
   margin: 12px 0 3px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+
 label {
   display: grid;
   gap: 5px;
@@ -320,8 +254,8 @@ label {
   color: var(--muted);
   min-width: 0;
 }
-input,
-select {
+
+input {
   width: 100%;
   min-width: 0;
   background: var(--bg);
@@ -331,26 +265,7 @@ select {
   color: var(--text);
   min-height: 42px;
 }
-select {
-  appearance: none;
-  padding-right: 27px;
-  cursor: pointer;
-}
-label:has(> select) {
-  position: relative;
-}
-label:has(> select)::after {
-  content: '⌄';
-  position: absolute;
-  right: 9px;
-  bottom: 0;
-  height: 42px;
-  display: flex;
-  align-items: center;
-  font-size: 0.85rem;
-  color: var(--muted);
-  pointer-events: none;
-}
+
 .form-footer,
 .results-header,
 .trip-heading {
@@ -360,17 +275,51 @@ label:has(> select)::after {
   flex-wrap: wrap;
   gap: 10px;
 }
+
 .form-footer {
   margin-top: 14px;
 }
+
 .form-footer details {
   flex: 1 1 185px;
 }
+
+/* Open filters take the whole row, the buttons go below them, so the time
+   fields keep room for their clock beside "any". */
+.form-footer details[open] {
+  flex-basis: 100%;
+}
+
+.field,
+.time-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  align-content: start;
+}
+
+.field-error,
+.form-error,
+.error-mark {
+  color: var(--red);
+}
+
+.field-error {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.form-error {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+}
+
 .form-footer summary {
   color: var(--blue);
   font-size: 0.88rem;
   width: fit-content;
 }
+
 .form-actions {
   display: flex;
   flex-wrap: wrap;
@@ -379,48 +328,68 @@ label:has(> select)::after {
   gap: 10px;
   margin-inline-start: auto;
 }
+
+/* The estimate keeps its place and width while a count is pending. */
 .request-estimate {
   color: var(--muted);
   font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  min-inline-size: 8.5em;
+  text-align: end;
 }
+
+.request-estimate.pending {
+  opacity: 0.55;
+}
+
+.request-estimate.none {
+  font-style: italic;
+}
+
 .request-estimate.warning {
   color: var(--amber);
 }
+
 .primary,
 .outline,
-.tab,
-.matrix-pages button,
-.price-matrix > button {
+.tab {
   border: 1px solid var(--line);
   border-radius: 7px;
   padding: 8px 13px;
   background: var(--raised);
   font-weight: 650;
 }
+
 .primary {
   background: var(--blue);
   color: var(--primary-text);
   border-color: transparent;
 }
+
 .primary:disabled {
   opacity: 0.65;
   cursor: wait;
 }
-.outline:hover,
-.tab:hover,
-.option:hover,
-.matrix-pages button:enabled:hover,
-.price-matrix > button:hover {
+
+.outline:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.outline:not(:disabled):hover {
   background: var(--hover);
 }
+
 .results-header {
   align-items: end;
   margin-bottom: 14px;
 }
+
 .context {
   font-size: 0.85rem;
   margin-top: 4px;
 }
+
 .tabs {
   display: flex;
   gap: 4px;
@@ -429,21 +398,29 @@ label:has(> select)::after {
   border-radius: 10px;
   background: var(--surface);
 }
+
 .tab {
   font-size: 0.88rem;
   background: transparent;
   border-color: transparent;
 }
+
+.tab:hover {
+  background: var(--hover);
+}
+
 .tab[aria-selected='true'],
 .tab[aria-pressed='true'] {
   background: var(--raised);
   color: var(--blue);
   border-color: var(--line);
 }
+
 .mode-tabs {
   width: fit-content;
   margin-bottom: 16px;
 }
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -455,46 +432,51 @@ label:has(> select)::after {
   white-space: nowrap;
   border: 0;
 }
+
 #pairs,
 .options {
   display: grid;
   gap: 10px;
 }
+
 .trip {
   overflow: hidden;
   container-type: inline-size;
   padding: 14px 16px;
 }
+
 .trip-heading {
   margin-bottom: 9px;
   justify-content: flex-start;
 }
-.trip-heading strong:first-child {
-  color: var(--blue);
-  font-size: 1.12rem;
-}
-.trip-heading .price {
-  margin-left: auto;
-}
+
 .price {
   color: var(--green);
   font-size: 1.18rem;
   font-weight: 750;
 }
+
+.trip-heading .price {
+  margin-left: auto;
+}
+
 .trip-segments {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px 16px;
 }
+
 @container (min-width: 580px) {
   .trip-segments.two-directions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
 .trip-segments h3 {
   font-size: 0.9rem;
   color: var(--muted);
 }
+
 .trip-footer,
 .booking-links {
   display: flex;
@@ -502,48 +484,61 @@ label:has(> select)::after {
   flex-wrap: wrap;
   gap: 6px 12px;
 }
+
 .trip-footer {
   justify-content: space-between;
   margin-top: 8px;
 }
-.trip-footer .metrics {
-  margin: 0;
-}
+
 .booking-links {
   gap: 6px;
 }
+
 .booking-links a {
   padding: 4px 9px;
   font-size: 0.82rem;
   text-decoration: none;
 }
+
 .segments {
   margin: 7px 0 0;
   padding: 0;
   list-style: none;
 }
+
 .segments li {
   padding: 5px 0;
   font-size: 0.88rem;
+  overflow-wrap: anywhere;
 }
+
+/* An arrival time never wraps away from its `+1`. */
+.clock {
+  white-space: nowrap;
+}
+
 .connection {
   color: var(--muted);
   padding-left: 12px !important;
   border-left: 2px solid var(--line);
 }
+
 .status {
   padding: 16px;
   margin-bottom: 16px;
 }
+
 .status.error {
   border-color: var(--amber);
 }
+
 progress {
   display: block;
   width: 100%;
   margin-top: 8px;
   accent-color: var(--blue);
 }
+
 dialog {
   color: var(--text);
   background: var(--surface);
@@ -552,32 +547,40 @@ dialog {
   max-width: min(92vw, 410px);
   padding: 22px;
 }
+
 dialog::backdrop {
   background: var(--backdrop);
 }
+
 dialog p {
   margin: 8px 0 15px;
 }
-@media (max-width: 820px) {
+
+@media (width <= 820px) {
   .fields {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-@media (max-width: 540px) {
+
+@media (width <= 540px) {
   .fields,
   .advanced-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
   form {
     padding: 14px;
   }
+
   .trip-heading {
     gap: 7px;
   }
+
   .context {
     overflow-wrap: anywhere;
   }
 }
+
 .weekdays {
   border: 0;
   margin: 0;
@@ -585,26 +588,31 @@ dialog p {
   min-width: 0;
   grid-column: span 2;
 }
+
 .weekdays legend {
   color: var(--muted);
   font-size: 0.8rem;
   margin-bottom: 5px;
 }
+
 .day-options {
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
 }
+
 .day-options label {
   display: block;
   cursor: pointer;
 }
+
 .day-options span {
   display: block;
   padding: 5px 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+
 .day-options input {
   position: absolute;
   width: 1px;
@@ -612,131 +620,114 @@ dialog p {
   min-height: 0;
   opacity: 0;
 }
+
 .day-options input:checked + span {
   color: var(--blue);
   background: var(--selected);
   border-color: var(--selected-border);
 }
+
 .day-options input:focus-visible + span {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
+
 .picker-label {
   font-size: 0.8rem;
   color: var(--muted);
   display: block;
   margin-bottom: 5px;
 }
-.field-picker {
+
+.picker-field {
   position: relative;
   min-width: 0;
 }
-.field-picker[open] {
-  z-index: 3;
-}
-.field-picker summary {
+
+.combo-field {
   position: relative;
-  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 6px 27px 6px 9px;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 6px;
-  min-height: 42px;
-  padding: 7px 27px 7px 9px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
   font-size: 0.85rem;
-  -webkit-user-select: none;
-  user-select: none;
+  cursor: text;
 }
-.field-picker summary::-webkit-details-marker {
-  display: none;
-}
-.field-picker summary::after {
+
+.combo-field::after {
   content: '⌄';
   position: absolute;
   right: 9px;
   top: 50%;
   transform: translateY(-50%);
   color: var(--muted);
+  pointer-events: none;
 }
+
+.combo-field.has-text::after {
+  visibility: hidden;
+}
+
+.combo-field:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue);
+}
+
+/* An error keeps its colour on the border, also while focused. */
+.combo-field.invalid,
+input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+
+.combo-field input {
+  flex: 1 1 2ch;
+  width: auto;
+  min-width: 2ch;
+  min-height: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  outline: none;
+}
+
+/* Typed text gets room, on a line of its own if needed; a long chip leaves
+   the search its 2ch (see .selected-chip). */
+.has-text > input {
+  min-width: 8ch;
+}
+
+.combo-field input::placeholder {
+  color: var(--muted);
+}
+
 .selected-chip {
   border-radius: 4px;
   background: var(--selected);
   color: var(--blue);
   padding: 2px 5px;
-  max-width: 100%;
+  max-width: calc(100% - 2ch - 6px);
+
+  /* A long name wraps at its syllables (lang="en"); a word the browser does
+     not hyphenate breaks anywhere. */
+  hyphens: auto;
   overflow-wrap: anywhere;
-}
-.picker-popover {
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  padding: 9px;
-  margin-top: 5px;
-  position: absolute;
-  top: 100%;
-  left: 0;
-  width: max(100%, min(300px, 74vw));
-  box-shadow: 0 12px 30px var(--popover-shadow);
-}
-.picker-options {
-  overflow: auto;
-  max-height: 230px;
-  margin-top: 6px;
-}
-.picker-options fieldset {
-  border: 0;
-  min-width: 0;
-  padding: 6px 0;
-  margin: 0;
-}
-.picker-options fieldset + fieldset {
-  border-top: 1px solid var(--line);
-  margin-top: 6px;
-}
-.picker-options legend {
-  font-size: 0.78rem;
-  color: var(--muted);
-  padding: 0 4px;
-}
-.picker-options label {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px;
-  cursor: pointer;
-  color: var(--text);
+  gap: 4px;
+  cursor: default;
 }
-.picker-options label:hover {
-  background: var(--hover);
+
+.selected-chip.marked {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
 }
-.picker-options input {
-  width: auto;
-  min-height: 0;
-  accent-color: var(--blue);
-}
-.picker-empty {
-  padding: 5px;
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-@media (max-width: 540px) {
-  .destination-field .picker-popover {
-    left: auto;
-    right: 0;
-  }
-}
-.picker-filter {
-  position: relative;
-}
-.picker-filter input {
-  padding-right: 32px;
-}
-.picker-filter input::-webkit-search-cancel-button {
-  display: none;
-}
+
 .picker-search-clear,
 .chip-remove {
   display: grid;
@@ -746,20 +737,23 @@ dialog p {
   border-radius: 50%;
   background: transparent;
 }
+
 .picker-search-clear {
   position: absolute;
   right: 3px;
   top: 50%;
   transform: translateY(-50%);
-  width: 28px;
-  height: 32px;
+  width: 24px;
+  height: 28px;
 }
+
 .picker-search-clear::before,
 .chip-remove::before {
   content: '×';
   line-height: 1;
   font-weight: 700;
 }
+
 .picker-search-clear::before {
   display: grid;
   place-items: center;
@@ -769,45 +763,418 @@ dialog p {
   background: var(--muted);
   color: var(--bg);
 }
-.selected-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+
+.picker-search-clear:hover::before {
+  background: var(--text);
 }
+
 .chip-remove {
   flex: none;
   width: 18px;
   height: 20px;
   color: inherit;
 }
+
 .chip-remove:hover {
   background: var(--selected-hover);
 }
-@media (min-width: 821px) {
-  .airline-field .picker-popover {
+
+.listbox {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 3;
+  margin-top: 5px;
+  width: max(100%, min(340px, 86vw));
+  max-height: 300px;
+  overflow: auto;
+  padding: 6px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: 0 12px 30px var(--popover-shadow);
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+@media (width <= 540px) {
+  .destination-field .listbox {
     left: auto;
     right: 0;
   }
 }
-.field-picker:not([open]) .picker-popover {
-  display: none;
+
+@media (width >= 821px) {
+  .airline-field .listbox {
+    left: auto;
+    right: 0;
+  }
 }
-.picker-options .picker-more {
+
+.group-head {
+  font-size: 0.78rem;
+  color: var(--muted);
+  padding: 6px 6px 2px;
+}
+
+.group-head:not(:first-child) {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  padding-top: 8px;
+}
+
+.option-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.option-row:hover {
+  background: var(--hover);
+}
+
+.option-row.active {
+  background: var(--hover);
+  border-color: var(--blue);
+}
+
+.single .option-row {
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+}
+
+.option-text {
+  min-width: 0;
+}
+
+.option-label,
+.option-detail {
   display: block;
-  margin: 5px 0 0;
-  padding: 4px 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.option-detail {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.option-text mark {
+  background: none;
+  color: inherit;
+  font-weight: 700;
+}
+
+.option-kind {
+  font-size: 0.72rem;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+.option-tick {
+  color: var(--blue);
+  font-weight: 700;
+  visibility: hidden;
+}
+
+.option-row[aria-selected='true'] .option-tick {
+  visibility: visible;
+}
+
+.listbox-empty {
+  padding: 6px;
+  color: var(--muted);
+}
+
+.listbox-more {
+  height: 1px;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.27fr);
+  gap: 13px;
+  align-items: start;
+}
+
+.list-panel {
+  padding: 14px;
+}
+
+.list-panel h3 {
+  margin-bottom: 10px;
+}
+
+/* A selectable flight of `Outbound first`: the check box beside day and
+   price, route and ticket. */
+.option {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 3px 10px;
+  text-align: left;
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.option > :not(.check-box) {
+  grid-column: 2;
+}
+
+.option:hover {
+  background: var(--hover);
+}
+
+.option .route {
+  font-size: 0.9rem;
+}
+
+.option small {
+  display: block;
+  color: var(--muted);
   font-size: 0.8rem;
 }
-label.check,
-.matrix-controls label:has(> input[type='checkbox']) {
+
+.option .top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+  align-items: flex-start;
+}
+
+/* The time span never wraps (V-23); the price wraps below it instead. */
+.option .when {
+  white-space: nowrap;
+}
+
+.days {
+  margin-left: 2px;
+  font-size: 0.7em;
+  color: var(--amber);
+}
+
+.stop,
+.tag {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.tag {
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.stop {
+  border: 1px dashed var(--line);
+}
+
+/* The place of a connection, `SKG ⇢ ATH`, never breaks inside; its mark
+   `1h 20m` may wrap after it, so a narrow combination cell keeps the place
+   beside the time. A route line wraps the connection as a whole; only a
+   line narrower than it breaks it after the place. */
+.stop-place {
+  white-space: nowrap;
+}
+
+.route .stop-mark {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.stop.warn {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.col-note {
+  margin: -4px 0 10px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.list-panel .trip {
+  background: var(--bg);
+}
+
+.selected-context {
+  margin: -6px 0 6px;
+  font-size: 0.85rem;
+}
+
+.combination {
+  flex: none;
+  margin-top: 10px;
+  border: 2px solid var(--selected-border);
+}
+
+.list-panel .combination {
+  background: var(--surface);
+}
+
+.returns-col #returns {
+  gap: 8px;
+  align-content: start;
+}
+
+/* Beside the outbound flights the return column sticks in view; its list
+   scrolls inside, so the combination below it stays visible (V-21). The
+   width matches the one-column rule of .split and NARROW in
+   results/viewport.js. */
+@media (width > 820px) {
+  .returns-col {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100dvh - 24px);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .returns-col #returns {
+    flex: 0 1 auto;
+    min-height: 5.5rem;
+    overflow: auto;
+  }
+}
+
+/* A low window shows the combination without its segment lines (D3); so
+   does a narrow one, where the chosen cards right above show them (D2). */
+@media (height < 700px) {
+  .returns-col .combination .trip-segments {
+    display: none;
+  }
+}
+
+.nest .combination .trip-segments {
+  display: none;
+}
+
+/* On a narrow window the return flights hang below the chosen outbound. */
+.nest {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-left: 12px;
+  padding-left: 10px;
+  border-left: 3px solid var(--selected-border);
+}
+
+.nest > p {
+  margin: 0;
+}
+
+.nest .combination {
+  margin-top: 2px;
+}
+
+.results-controls {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 0.84rem;
+  margin: 7px 0 3px;
+  color: var(--muted);
+}
+
+.trip-footer .metrics {
+  margin: 0;
+}
+
+.metrics strong {
+  color: var(--text);
+}
+
+/* Keep in step with NARROW in results/viewport.js. */
+@media (width <= 820px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A time field is a .field (see there); the × shares the cell of the label,
+   beside it, not inside it, and an error goes below both. */
+.time-field > label,
+.time-field > .clear {
+  grid-area: 1 / 1;
+}
+
+.time-field > label {
+  position: relative;
+}
+
+.time-field input {
+  padding-right: 36px;
+}
+
+.time-field .clear {
+  /* Positioned like the label, so that it stays on top of the input. */
+  position: relative;
+  place-self: end end;
+  margin: 0 5px 7px 0;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.time-field .clear:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.time-field .any {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  color: var(--muted);
+  font-style: italic;
+  pointer-events: none;
+  display: none;
+}
+
+.time-field.empty input {
+  color: transparent;
+  border-style: dashed;
+}
+
+label.check {
   display: flex;
   align-items: center;
   align-self: end;
   min-height: 42px;
   gap: 8px;
 }
+
+/* The app check box, drawn also in the option rows of the pickers. It never
+   sits in a time field; no order satisfies both input rules. */
+/* stylelint-disable-next-line no-descending-specificity */
 label.check input,
-.matrix-controls input[type='checkbox'] {
+.check-box {
   appearance: none;
   flex: none;
   display: inline-grid;
@@ -820,8 +1187,19 @@ label.check input,
   border-radius: 4px;
   cursor: pointer;
 }
+
+.check-box {
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.option > .check-box {
+  grid-row: 1;
+  margin-top: 2px;
+}
+
 label.check input::before,
-.matrix-controls input[type='checkbox']::before {
+.check-box::before {
   content: '';
   width: 10px;
   height: 10px;
@@ -829,163 +1207,73 @@ label.check input::before,
   clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0, 43% 62%);
   transform: scale(0);
 }
+
 label.check input:hover,
-.matrix-controls input[type='checkbox']:hover {
+.option-row:hover .check-box,
+.option:hover .check-box,
+.combo-row:hover .check-box {
   border-color: var(--selected-border);
 }
+
 label.check input:checked,
-.matrix-controls input[type='checkbox']:checked {
+.option-row[aria-selected='true'] .check-box,
+.option[aria-pressed='true'] .check-box,
+.combo-cell[aria-pressed='true'] .check-box,
+.combo-row[aria-pressed='true'] .check-box {
   background: var(--blue);
   border-color: var(--blue);
 }
+
 label.check input:checked::before,
-.matrix-controls input[type='checkbox']:checked::before {
+.option-row[aria-selected='true'] .check-box::before,
+.option[aria-pressed='true'] .check-box::before,
+.combo-cell[aria-pressed='true'] .check-box::before,
+.combo-row[aria-pressed='true'] .check-box::before {
   transform: scale(1);
 }
+
 @media (forced-colors: active) {
   label.check input::before,
-  .matrix-controls input[type='checkbox']::before {
+  .check-box::before {
     forced-color-adjust: none;
     background: CanvasText;
   }
-}
-.segments li {
-  overflow-wrap: anywhere;
-}
-.split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.27fr);
-  gap: 13px;
-  align-items: start;
-}
-.list-panel {
-  padding: 14px;
-}
-.list-panel h3 {
-  margin-bottom: 10px;
-}
-.option {
-  display: block;
-  text-align: left;
-  width: 100%;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px;
-}
-.option[aria-pressed='true'] {
-  background: var(--selected);
-  border-color: var(--blue);
-}
-.option .route {
-  color: var(--blue);
-}
-.option small {
-  display: block;
-}
-.option .price {
-  font-size: 1rem;
-}
-.option .top {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
-.list-panel .trip {
-  background: var(--bg);
-}
-.selected-context {
-  margin-bottom: 12px;
-}
-.results-controls {
-  display: flex;
-  align-items: end;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 0.84rem;
-  margin: 7px 0 3px;
-  color: var(--muted);
-}
-.metrics strong {
-  color: var(--text);
-}
-.source-note {
-  max-width: 75ch;
-  margin: 8px 0;
-  color: var(--muted);
-  font-size: 0.82rem;
-}
-@media (max-width: 820px) {
-  .split {
-    grid-template-columns: minmax(0, 1fr);
+
+  /* A contrast theme drops the shadow and forces the colours, so focus and
+     the marked row show as an outline. */
+  .combo-field:focus-within {
+    outline: 2px solid Highlight;
+  }
+
+  .option-row.active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
-.time-field {
-  position: relative;
-}
-.time-field input {
-  padding-right: 36px;
-}
-.time-field .clear {
-  position: absolute;
-  right: 5px;
-  bottom: 7px;
-  width: 28px;
-  height: 28px;
-  min-height: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 1.05rem;
-  line-height: 1;
-}
-.time-field .clear:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-.time-field .any {
-  position: absolute;
-  left: 10px;
-  bottom: 10px;
-  color: var(--muted);
-  font-style: italic;
-  pointer-events: none;
-  display: none;
-}
-.time-field.empty input {
-  color: transparent;
-  border-style: dashed;
-}
+
 .time-field.empty input::-webkit-datetime-edit {
   color: transparent;
 }
+
 .time-field.empty .any {
   display: block;
 }
+
 .time-field.empty .clear {
   display: none;
 }
+
 #pairs {
   display: grid;
   gap: 12px;
 }
+
 .city-group {
   display: grid;
   gap: 8px;
   min-width: 0;
 }
-#pairs > .city-group {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 12px;
-}
+
 .city-head {
   display: flex;
   align-items: baseline;
@@ -993,56 +1281,80 @@ label.check input:checked::before,
   flex-wrap: wrap;
   padding: 2px 4px;
 }
+
 .city-head strong {
   color: var(--blue);
   font-size: 1.12rem;
 }
+
+.trip-heading strong:first-child {
+  color: var(--blue);
+  font-size: 1.12rem;
+}
+
 .city-head .price {
   margin-left: auto;
   font-size: 1rem;
 }
+
 .group-list {
   display: grid;
   gap: 8px;
   min-width: 0;
 }
+
 .more {
   border: 1px dashed var(--line);
   border-radius: 9px;
 }
+
 .more > summary {
   list-style: none;
   padding: 9px 12px;
   color: var(--blue);
   font-size: 0.9rem;
 }
+
 .more > summary::-webkit-details-marker {
   display: none;
 }
+
 .more > summary::before {
   content: '▸';
   display: inline-block;
   margin-right: 6px;
   transition: transform 0.15s;
 }
+
 .more[open] > summary::before {
   transform: rotate(90deg);
 }
+
 .more-list {
   display: grid;
   gap: 8px;
   min-width: 0;
   padding: 0 8px 8px;
 }
+
 #pairs .trip .trip-heading strong:first-child {
   color: var(--text);
   font-size: 1rem;
 }
+
 .list-panel .city-group + .city-group {
   border-top: 1px solid var(--line);
   padding-top: 10px;
   margin-top: 4px;
 }
+
+#pairs > .city-group {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+
 .more-btn {
   display: block;
   width: 100%;
@@ -1054,9 +1366,11 @@ label.check input:checked::before,
   color: var(--blue);
   font-size: 0.9rem;
 }
+
 .more-btn:hover {
   background: var(--hover);
 }
+
 .deep-btn {
   border: 1px dashed var(--line);
   border-radius: 9px;
@@ -1065,18 +1379,28 @@ label.check input:checked::before,
   color: var(--blue);
   font-size: 0.85rem;
 }
+
 .deep-btn:hover {
   background: var(--hover);
 }
+
 .deep-btn:disabled {
-  cursor: wait;
+  cursor: default;
   opacity: 0.6;
 }
+
+/* The wait cursor only while the city searches, not once it is fully
+   searched (LOG-REQUIREMENT-45). */
+.deep-btn[aria-busy='true'] {
+  cursor: wait;
+}
+
 .deep-choices {
   display: grid;
   gap: 8px;
   margin-bottom: 15px;
 }
+
 .deep-choices button,
 .deep-dialog > button,
 .toast button {
@@ -1086,10 +1410,12 @@ label.check input:checked::before,
   background: var(--raised);
   text-align: left;
 }
+
 .deep-dialog .error,
 .toast .error {
   color: var(--amber);
 }
+
 .toasts {
   position: fixed;
   inset-inline-end: 16px;
@@ -1099,6 +1425,7 @@ label.check input:checked::before,
   gap: 8px;
   max-width: min(92vw, 360px);
 }
+
 .toast {
   display: flex;
   flex-wrap: wrap;
@@ -1110,9 +1437,11 @@ label.check input:checked::before,
   background: var(--surface);
   box-shadow: 0 6px 20px var(--backdrop);
 }
+
 .toast progress {
   margin-top: 0;
 }
+
 .toast button.link {
   padding: 0;
   border: 0;
@@ -1120,22 +1449,361 @@ label.check input:checked::before,
   color: var(--blue);
   text-decoration: underline;
 }
+
 .pricebox {
+  display: grid;
+  justify-items: end;
   margin-left: auto;
-  text-align: right;
   line-height: 1.2;
+  white-space: nowrap;
 }
-.pricebox small {
-  display: block;
-  font-size: 0.76rem;
+
+.pricebox .total {
+  font-size: 1.05rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Both marks below a price take the same height, so a price box does not
+   change its height between `cheapest` and `+€4` (LOG-REQUIREMENT-39): one
+   line height for both, whatever their font size, and the border of
+   `cheapest` as padding of the surcharge. */
+.delta,
+.best {
+  margin-top: 2px;
+  line-height: 0.864rem;
+}
+
+.delta {
+  padding-block: 1px;
+  font-size: 0.78rem;
   color: var(--muted);
 }
-.delta {
-  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
-  font-weight: 750;
-  font-size: 1.08rem;
-  color: var(--text);
+
+.best {
+  padding: 0 6px;
+  border: 1px solid var(--green);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--green);
 }
-.option .top {
-  align-items: flex-start;
+
+/* One column as wide as the section, never as its content: in WebKit an auto
+   column grew to the table and widened the page (LOG-REQUIREMENT-40); the
+   matrix scrolls inside instead. */
+.price-matrix {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin-block: 1rem;
+  min-width: 0;
+}
+
+.price-matrix h3 {
+  margin: 0;
+}
+
+.matrix-controls,
+.matrix-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.matrix-controls {
+  align-items: end;
+  gap: 0.75rem 1rem;
+}
+
+.matrix-controls .picker-field {
+  width: 13rem;
+}
+
+/* As wide as the table, at most as wide as its container. */
+.matrix-scroll {
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+/* The frame both matrices share: the price matrix and the combinations of a
+   complete-pair card. */
+.matrix-table {
+  width: max-content;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.matrix-table th,
+.matrix-table td {
+  padding: 0.45rem 0.65rem;
+  border-inline-end: 1px solid var(--line);
+  border-block-end: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* The head of a row stays on top of the cells that scroll below it, also of
+   positioned ones like the cells of the combination matrix. */
+.matrix-table th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  text-align: start;
+  background: var(--raised);
+}
+
+.matrix-table tr > :last-child {
+  border-inline-end: 0;
+}
+
+.matrix-table tbody tr:last-child > * {
+  border-block-end: 0;
+}
+
+.price-matrix th:not(:first-child),
+.price-matrix td {
+  width: 6.5rem;
+  min-width: 6.5rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.matrix-found {
+  color: var(--green);
+}
+
+.matrix-estimate {
+  color: var(--muted);
+}
+
+.price-matrix td small {
+  display: block;
+}
+
+.matrix-cell-button {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+
+.matrix-cell-button:hover,
+.matrix-cell-button[aria-expanded='true'] {
+  text-decoration: underline;
+}
+
+.matrix-alternatives ul {
+  margin-block: 0.25rem 0;
+}
+
+.matrix-empty,
+.matrix-excluded {
+  color: var(--muted);
+}
+
+.matrix-failed {
+  color: var(--amber);
+}
+
+.matrix-toggle {
+  justify-self: start;
+}
+
+/* The card of a date pair and its combinations (design note P4 §5.3). */
+.trip-heading .pricebox .total {
+  font-size: 1.18rem;
+  color: var(--green);
+}
+
+.combinations {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.combinations > summary {
+  color: var(--blue);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.combinations[open] > summary {
+  margin-bottom: 6px;
+}
+
+/* Like .col-note; a class of its own, as the note of the return flights is
+   found by .col-note. */
+.combo-note {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.combo-matrix {
+  font-size: 0.86rem;
+}
+
+.combo-matrix th[scope] {
+  vertical-align: top;
+  text-align: start;
+  font-weight: 600;
+  background: var(--raised);
+}
+
+.combo-matrix th .airports,
+.combo-matrix th .when {
+  display: block;
+  white-space: nowrap;
+}
+
+.combo-matrix th .brief,
+.combo-matrix th small {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.combo-matrix th small,
+.combo-matrix th.corner,
+.combo-matrix th .airports {
+  color: var(--muted);
+}
+
+.combo-matrix th.corner {
+  vertical-align: bottom;
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+
+.combo-matrix th .airports {
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.combo-matrix td {
+  position: relative;
+  min-width: 7.5rem;
+  padding: 0;
+  vertical-align: middle;
+}
+
+.combo-matrix td.matrix-empty {
+  padding: 8px 12px;
+  text-align: center;
+}
+
+/* The whole cell is the button (review F-88501c95): its overlay covers the
+   cell, carries the frame of the chosen cell above everything and lets the
+   cell itself show the pointer. */
+.combo-matrix td:has(> .combo-cell:hover) {
+  background: var(--hover);
+}
+
+.combo-matrix td:has(> .combo-cell[aria-pressed='true']) {
+  background: var(--selected);
+}
+
+.combo-matrix td:has(> .combo-cell[aria-pressed='true']:hover) {
+  background: var(--selected-hover);
+}
+
+.combo-cell,
+.combo-row {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  width: 100%;
+  cursor: pointer;
+}
+
+.combo-cell {
+  grid-template-columns: 18px auto;
+  gap: 0 8px;
+  align-items: center;
+  justify-content: end;
+  padding: 8px 12px;
+}
+
+.combo-row {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: start;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.combo-cell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.combo-cell[aria-pressed='true']::after {
+  box-shadow: inset 0 0 0 2px var(--selected-border);
+}
+
+.combo-row:hover {
+  background: var(--hover);
+}
+
+.combo-cell:focus-visible,
+.combo-row:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.combo-cell:not([aria-pressed='true']) .check-box {
+  visibility: hidden;
+}
+
+.combo-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The chosen flight card and the chosen combination row look alike; after
+   their hover rules, so the choice keeps its look under the pointer. */
+.option[aria-pressed='true'],
+.combo-row[aria-pressed='true'] {
+  background: var(--selected);
+  border-color: var(--blue);
+  box-shadow: inset 3px 0 0 var(--blue);
+}
+
+/* The labels of the legs form one column; a time never wraps, a mark may
+   move to the next line. */
+.combo-row .legs {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: 0.86rem;
+}
+
+.combo-row .leg {
+  display: contents;
+}
+
+.combo-row .leg b {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.combo-row .clock {
+  white-space: nowrap;
+}
+
+.combo-row .pricebox .total {
+  font-size: 0.98rem;
 }

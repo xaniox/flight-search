@@ -673,7 +673,11 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         "--max-candidates",
         type=int,
         default=60,
-        help="City/date-pair candidates confirmed in phase 2 (default: %(default)s).",
+        help=(
+            "City/date-pair candidates confirmed with requests in phase 2 "
+            "(default: %(default)s); pairs known without a request, cached or from "
+            "airports fetched alone, are confirmed on top."
+        ),
     )
     roundtrip.add_argument(
         "--per-city",

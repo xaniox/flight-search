@@ -28,7 +28,7 @@ def test_estimate_plans_without_starting_a_search(monkeypatch, extra_weeks, requ
     thread.assert_not_called()
 
 
-@pytest.mark.parametrize("fields", [[], {"home": "FRA"}, {"home": []}])
+@pytest.mark.parametrize("fields", [[], {"from": "FRA"}, {"from": []}])
 def test_invalid_estimate_returns_the_search_validation_message(fields):
     runner = Mock()
     client = app_for(runner).test_client()
@@ -41,16 +41,13 @@ def test_invalid_estimate_returns_the_search_validation_message(fields):
     runner.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "legacy_fields", [{}, {"max_requests": 100}], ids=["current-tab", "old-tab"]
-)
-def test_browser_starts_a_search_above_the_configured_request_limit(legacy_fields):
+def test_browser_starts_a_search_above_the_configured_request_limit():
     runner = Mock(return_value=SimpleNamespace(itineraries=list))
     client = app_for(runner).test_client()
     defaults = client.get("/api/catalogs").get_json()["defaults"]
     end = web.date.fromisoformat(defaults["end"]) + timedelta(weeks=2)
 
-    fields = {"end": end.isoformat(), **legacy_fields}
+    fields = {"end": end.isoformat()}
     estimate = client.post("/api/estimate", json=fields)
     assert estimate.status_code == 200
     assert estimate.get_json() == {"requests": 14, "over_limit": True}

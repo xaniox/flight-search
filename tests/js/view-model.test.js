@@ -3,15 +3,10 @@ import test from 'node:test';
 import {
   cityGroups,
   keptSelection,
-  matrixDates,
-  matrixRows,
   onewayRows,
   outboundRows,
-  overviewReturns,
-  pairRows,
   resultOrder,
   returnEntries,
-  visibleMatrixRows,
 } from '../../src/flight_search/web_assets/view-model.js';
 
 function row(id, city, price, travel, stops, rank) {
@@ -101,27 +96,6 @@ test('cities follow their first row under the stops sort', () => {
     groups[1].rows.map((item) => item.id),
     ['lis-one-stop', 'lis-two-stops'],
   );
-});
-
-test('pair rows take keys and rank from the backend', () => {
-  const pair = {
-    id: 'p1',
-    city: 'Lisbon',
-    country: 'PT',
-    city_key: 'LIS',
-    total: 160,
-    keys: { price: 160, travel: 500, stops: 3 },
-    rank: 4,
-    outbound: { duration: 1, stops: 0, price: 1 },
-    return: { duration: 1, stops: 0, price: 1 },
-  };
-  const rows = pairRows([pair]);
-
-  assert.equal(rows.length, 1);
-  const [result] = rows;
-  assert.deepEqual(result.keys, { price: 160, travel: 500, stops: 3 });
-  assert.equal(result.rank, 4);
-  assert.equal(result.price, 160);
 });
 
 function outboundChoices(keys) {
@@ -235,6 +209,77 @@ for (const [scenario, cityRows, selected] of [
   });
 }
 
+// Design note P3 §5.2: the chosen return flight is kept with keptSelection
+// and no previous rows (LOG-DECISION-78). Return entries carry no city.
+function returnEntry(id, price, travel, rank) {
+  return { id, price, keys: { price, travel, stops: 0 }, rank };
+}
+
+const returnRows = [
+  returnEntry('morning', 120, 160, 0),
+  returnEntry('evening', 115, 170, 1),
+  returnEntry('night', 140, 150, 2),
+];
+
+test('without previous rows an offered return stays chosen under any sort', () => {
+  // `morning` is first in none of these sorts.
+  for (const sort of [
+    { key: 'price', ascending: true },
+    { key: 'price', ascending: false },
+    { key: 'travel', ascending: true },
+    { key: 'travel', ascending: false },
+  ])
+    assert.equal(
+      keptSelection(returnRows, [], 'morning', sort),
+      'morning',
+      JSON.stringify(sort),
+    );
+});
+
+for (const [scenario, id, sort, selected] of [
+  [
+    'a return no longer offered gives way to the cheapest',
+    'gone',
+    { key: 'price', ascending: true },
+    'evening',
+  ],
+  [
+    'a return no longer offered gives way to the first of the travel sort',
+    'gone',
+    { key: 'travel', ascending: true },
+    'night',
+  ],
+  [
+    'no chosen return starts with the first of the sort',
+    null,
+    { key: 'price', ascending: false },
+    'night',
+  ],
+]) {
+  test(`without previous rows ${scenario}`, () => {
+    assert.equal(keptSelection(returnRows, [], id, sort), selected);
+  });
+}
+
+test('without previous rows the best of all cities is kept, not of one city', () => {
+  const rows = [
+    row('lisbon', 'LIS', 120, 200, 0, 0),
+    row('rome', 'FCO', 90, 200, 0, 1),
+  ];
+
+  assert.equal(
+    keptSelection(rows, [], 'gone', { key: 'price', ascending: true }),
+    'rome',
+  );
+});
+
+test('without any rows nothing is kept', () => {
+  assert.equal(
+    keptSelection([], [], 'gone', { key: 'price', ascending: true }),
+    null,
+  );
+});
+
 test('one-way rows keep city details and backend rank for tied prices', () => {
   const keys = { price: 100, travel: 120, stops: 0 };
   const day = '2027-03-05';
@@ -278,197 +323,4 @@ test('one-way rows keep city details and backend rank for tied prices', () => {
     cityKey: 'LIS',
     price: 100,
   });
-});
-
-function marchDay(day) {
-  return `2027-03-${String(day).padStart(2, '0')}`;
-}
-
-function matrixCityKey(index) {
-  return `C${String(index).padStart(2, '0')}`;
-}
-
-function onewayMatrix(prices) {
-  const days = 30;
-  const cells = Object.fromEntries(
-    Object.entries(prices).map(([key, found]) => [
-      key,
-      Array.from({ length: days }, (_, day) =>
-        found[day] == null ? ['empty'] : ['found', found[day]],
-      ),
-    ]),
-  );
-  return {
-    origins: ['FRA'],
-    axis: {
-      depart: Array.from({ length: days }, (_, day) => marchDay(day + 1)),
-    },
-    cities: Object.keys(prices).map((key) => ({ key, name: key, rows: [] })),
-    matrix: { FRA: cells },
-  };
-}
-
-test('matrix rows put the cheapest destination first and hide empty ones', () => {
-  const prices = Object.fromEntries(
-    Array.from({ length: 16 }, (_, index) => [
-      matrixCityKey(index),
-      [null, 200 - index],
-    ]),
-  );
-  prices.TIE = [190];
-  prices.NONE = [null];
-  const data = onewayMatrix(prices);
-  const [hidden, shown] = [false, true].map((showEmpty) =>
-    matrixRows(data, 'FRA', { showEmpty }),
-  );
-
-  assert.deepEqual(
-    hidden.slice(0, 6).map((item) => item.key),
-    ['C15', 'C14', 'C13', 'C12', 'C11', 'C10'],
-  );
-  assert.equal(hidden[6].key, 'TIE');
-  assert.equal(hidden.length, 17);
-  assert.deepEqual(
-    shown.map((item) => item.key),
-    [...hidden.map((item) => item.key), 'NONE'],
-  );
-  assert.equal(shown.at(-1).minimum, Infinity);
-});
-
-test('visible matrix rows show the top 15 and one page of dates', () => {
-  const prices = Object.fromEntries(
-    Array.from({ length: 16 }, (_, index) => [
-      matrixCityKey(index),
-      Array(30).fill(100 + index),
-    ]),
-  );
-  const data = onewayMatrix(prices);
-  const rows = matrixRows(data, 'FRA', { showEmpty: false });
-  const page = 1;
-  const preview = visibleMatrixRows(rows, { page, showAll: false });
-  const everything = visibleMatrixRows(rows, { page, showAll: true });
-
-  assert.deepEqual(
-    matrixDates(data.axis.depart, page),
-    Array.from({ length: 14 }, (_, day) => marchDay(day + 15)),
-  );
-  assert.deepEqual(
-    preview.map((item) => item.key),
-    Array.from({ length: 15 }, (_, index) => matrixCityKey(index)),
-  );
-  assert.ok(preview.every((item) => item.cells.length === 14));
-  assert.deepEqual(preview[0].cells[0], ['found', 100]);
-  assert.equal(everything.length, 16);
-});
-
-function roundtripMatrix() {
-  const days = ['2027-03-05', '2027-03-06', '2027-03-07', '2027-03-08'];
-  return {
-    type: 'roundtrip',
-    origins: ['FRA'],
-    axis: {
-      depart: days,
-      ret: days,
-      return_columns: [[2, 3], [3], [], []],
-    },
-    cities: [
-      { key: 'LIS', name: 'Lisbon', rows: [] },
-      { key: 'FCO', name: 'Rome', rows: [] },
-    ],
-    matrix: {
-      FRA: {
-        overview: {
-          LIS: [
-            ['estimate', 90, { return: 2, alternatives: [] }],
-            ['empty'],
-            ['excluded'],
-            ['excluded'],
-          ],
-          FCO: [
-            ['found', 120, { return: 2, alternatives: [3] }],
-            ['failed'],
-            ['excluded'],
-            ['excluded'],
-          ],
-        },
-        pairs: {
-          LIS: [{ 2: ['estimate', 90] }, {}, {}, {}],
-          FCO: [
-            { 2: ['found', 120], 3: ['estimate', 130] },
-            { 3: ['failed'] },
-            {},
-            {},
-          ],
-        },
-      },
-    },
-  };
-}
-
-test('round-trip matrix rows rank cities by confirmed or estimated price', () => {
-  const rows = matrixRows(roundtripMatrix(), 'FRA', {
-    variant: 'overview',
-    showEmpty: false,
-  });
-
-  assert.deepEqual(
-    rows.map((item) => [item.key, item.minimum]),
-    [
-      ['LIS', 90],
-      ['FCO', 120],
-    ],
-  );
-});
-
-test('date-pair rows fill each return day of the chosen city', () => {
-  const view = {
-    variant: 'pairs',
-    city: 'FCO',
-    showEmpty: true,
-    showAll: false,
-    page: 0,
-  };
-  const rows = visibleMatrixRows(
-    matrixRows(roundtripMatrix(), 'FRA', view),
-    view,
-  );
-
-  assert.deepEqual(
-    rows.map((item) => [item.key, item.cells]),
-    [
-      [
-        '2027-03-05',
-        [['excluded'], ['excluded'], ['found', 120], ['estimate', 130]],
-      ],
-      ['2027-03-06', [['excluded'], ['excluded'], ['excluded'], ['failed']]],
-    ],
-  );
-});
-
-test('an overview cell reads its return days from the pair cells', () => {
-  const data = roundtripMatrix();
-
-  assert.deepEqual(
-    [
-      overviewReturns(data, 'FRA', 'FCO', '2027-03-05'),
-      overviewReturns(data, 'FRA', 'FCO', '2027-03-06'),
-    ],
-    [
-      {
-        day: '2027-03-07',
-        alternatives: [{ day: '2027-03-08', cell: ['estimate', 130] }],
-      },
-      null,
-    ],
-  );
-});
-
-test('date pairs show every departure day without a price filter', () => {
-  const view = { variant: 'pairs', city: 'FCO', showEmpty: false };
-  const rows = matrixRows(roundtripMatrix(), 'FRA', view);
-
-  assert.deepEqual(
-    rows.map((item) => item.key),
-    ['2027-03-05', '2027-03-06'],
-  );
 });

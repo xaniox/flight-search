@@ -1,10 +1,10 @@
 import { nextTick, ref, watch } from '../vendor/vue.esm-browser.prod.js';
 
-// A time input that shows `beliebig` while it is empty and has a button to
-// clear it.
+// A time input that shows `any` while it is empty, has a button to clear it
+// and shows its `error` below.
 export default {
   name: 'TimeField',
-  props: { name: String, label: String, modelValue: String },
+  props: { name: String, label: String, modelValue: String, error: String },
   emits: ['update:modelValue'],
   setup(props, { emit }) {
     const input = ref(null);
@@ -43,27 +43,35 @@ export default {
 
     return { input, empty, sync, clear, onInput };
   },
+  // The × stands beside the label: a click on it is no click on the label,
+  // which some engines answer by focusing the field again, and it takes no
+  // focus on mousedown (LOG-REQUIREMENT-14, design note P2 §9).
   template: /* HTML */ `
-    <label class="time-field" :class="{ empty }"
-      >{{ label }}<input
-        ref="input"
-        :name="name"
-        type="time"
-        :aria-label="label"
-        :value="modelValue"
-        @input="onInput"
-        @change="sync"
-        @focus="sync"
-        @blur="sync"
-      /><span class="any" aria-hidden="true">beliebig</span
+    <div class="time-field" :class="{ empty }">
+      <label
+        >{{ label }}<input
+          ref="input"
+          :name="name"
+          type="time"
+          :aria-label="label"
+          :aria-invalid="error ? 'true' : null"
+          :aria-describedby="error ? 'error-' + name : null"
+          :value="modelValue"
+          @input="onInput"
+          @change="sync"
+          @focus="sync"
+          @blur="sync"
+        /><span class="any" aria-hidden="true">any</span></label
       ><button
         class="clear"
         type="button"
-        :aria-label="label + ' leeren'"
+        :aria-label="'Clear ' + label.toLowerCase()"
+        @mousedown.prevent
         @click="clear"
       >
         ×
-      </button></label
-    >
+      </button>
+      <p v-if="error" :id="'error-' + name" class="field-error">{{ error }}</p>
+    </div>
   `,
 };

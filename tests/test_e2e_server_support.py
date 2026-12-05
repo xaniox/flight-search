@@ -43,7 +43,7 @@ def start_search(url):
                     "type": "oneway",
                     "start": day,
                     "end": day,
-                    "regions": [],
+                    "region": [],
                     "countries": ["PT"],
                 }
             ),

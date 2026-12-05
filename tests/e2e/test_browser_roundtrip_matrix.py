@@ -5,8 +5,9 @@ the rest of the app in both themes."""
 import re
 
 import pytest
+from picker_controls import combobox, pick_single
 from playwright.sync_api import Page, expect
-from test_browser_oneway_matrix import assert_select_looks_like_a_field, token
+from test_browser_oneway_matrix import assert_picker_looks_like_a_field, token
 from test_browser_search import search
 from test_roundtrip_matrix import matrix_detail_results
 
@@ -31,30 +32,34 @@ def test_roundtrip_matrix_displays_return_alternatives_and_preserves_origin(
 ):
     monkeypatch.setattr(fli_api, "detail_results", matrix_detail_results)
     search(page, app_url)
-    matrix = page.get_by_role("table", name="Preismatrix")
+    matrix = page.get_by_role("table", name="Price matrix")
     expect(matrix).to_be_visible(timeout=2_500)
-    overview = page.get_by_text("Ziele × Hinflug", exact=True)
-    dates = page.get_by_text("Hinflug × Rückflug", exact=True)
-    origin = page.get_by_label("Abflughafen")
-    origin.select_option("FRA", timeout=2_500)
+    overview = page.get_by_text("Destinations × outbound", exact=True)
+    dates = page.get_by_text("Outbound × return", exact=True)
+    origin = combobox(page, "Departure airport")
+    pick_single(page, "Departure airport", "FRA")
     lisbon = matrix.get_by_role("row").filter(has_text="Lisbon")
     expect(lisbon).to_be_visible(timeout=2_500)
     first_checked = lisbon.get_by_role("cell").filter(has_text=re.compile(r"\b180\b"))
     expect(first_checked).to_be_visible(timeout=2_500)
     first_checked.click(timeout=2_500)
-    expect(page.get_by_text(re.compile(r"≈\s*62\b")).first).to_be_visible(timeout=2_500)
+    expect(page.get_by_text(re.compile(r"≈\s*€62\b")).first).to_be_visible(
+        timeout=2_500
+    )
     alternatives = page.locator("#matrix-alternatives")
     expect(alternatives).to_contain_text(
-        re.compile(r"Weitere Rückflugtage · Lisbon · Hinflug \S+ \d\d\.\d\d\.")
+        re.compile(
+            r"More return days · Lisbon · Outbound [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}"
+        )
     )
 
-    origin.select_option("STR", timeout=2_500)
+    pick_single(page, "Departure airport", "STR")
     dates.click(timeout=2_500)
     expect(origin).to_have_value("STR", timeout=2_500)
-    page.get_by_label("Zielstadt").select_option(label="Lisbon", timeout=2_500)
-    expect(matrix.get_by_role("columnheader").first).to_have_text("Hinflug / Rückflug")
+    pick_single(page, "Destination city", "Lisbon")
+    expect(matrix.get_by_role("columnheader").first).to_have_text("Outbound / return")
     expect(
-        matrix.get_by_role("cell").filter(has_text=re.compile(r"≈\s*82\b")).first
+        matrix.get_by_role("cell").filter(has_text=re.compile(r"≈\s*€82\b")).first
     ).to_be_visible(timeout=2_500)
 
     overview.click(timeout=2_500)
@@ -71,8 +76,8 @@ def test_roundtrip_search_without_any_price_shows_a_status_and_hides_results(
     search_without_results(page, app_url)
 
     status = page.get_by_role("status")
-    expect(status).to_contain_text("Keine bestätigten Paare gefunden")
-    expect(status).to_contain_text("Passe die Suchfilter oder den Zeitraum an.")
+    expect(status).to_contain_text("No confirmed pairs found")
+    expect(status).to_contain_text("Adjust the search filters or the date range.")
     expect(page.locator("#results")).to_be_hidden()
 
 
@@ -99,15 +104,15 @@ def test_roundtrip_search_with_only_estimates_shows_the_matrix_and_says_so(
     search_without_results(page, app_url)
 
     status = page.get_by_role("status")
-    expect(status).to_contain_text("Keine bestätigten Paare gefunden")
-    expect(status).to_contain_text("Nur Schätzungen aus Phase 1, siehe Preismatrix")
+    expect(status).to_contain_text("No confirmed pairs found")
+    expect(status).to_contain_text("Only phase-1 estimates, see the price matrix")
     expect(page.locator("#results")).to_be_visible()
-    expect(page.get_by_role("table", name="Preismatrix")).to_be_visible()
+    expect(page.get_by_role("table", name="Price matrix")).to_be_visible()
 
 
 def search_without_results(page: Page, app_url: str) -> None:
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
     submit.click()
 
@@ -138,33 +143,31 @@ def test_status_of_only_estimates_goes_once_a_deep_search_confirms_a_pair(
     )
     search_without_results(page, app_url)
     status = page.get_by_role("status")
-    expect(status).to_contain_text("Nur Schätzungen aus Phase 1", timeout=5_000)
+    expect(status).to_contain_text("Only phase-1 estimates", timeout=5_000)
 
     page.locator("#pairs .city-group").first.get_by_role(
-        "button", name=re.compile("Gezielt nachsuchen")
+        "button", name=re.compile("Deep search")
     ).click(timeout=2_500)
     page.get_by_role("dialog").get_by_role(
-        "button", name=re.compile(r"Nächste.*Paare bestätigen")
+        "button", name=re.compile(r"Confirm next.*pairs")
     ).click(timeout=2_500)
 
     expect(page.locator("#pairs .trip").first).to_be_visible(timeout=15_000)
-    expect(page.get_by_text("Keine bestätigten Paare gefunden")).to_be_hidden(
-        timeout=2_500
-    )
-    expect(page.get_by_text("Nur Schätzungen aus Phase 1")).to_be_hidden(timeout=2_500)
+    expect(page.get_by_text("No confirmed pairs found")).to_be_hidden(timeout=2_500)
+    expect(page.get_by_text("Only phase-1 estimates")).to_be_hidden(timeout=2_500)
 
 
 def assert_roundtrip_controls_look_like_the_app(page: Page) -> None:
-    """The view tabs show the pressed one and Zielstadt is styled like a field."""
-    overview = page.get_by_role("button", name="Ziele × Hinflug", exact=True)
-    dates = page.get_by_role("button", name="Hinflug × Rückflug", exact=True)
+    """The view tabs show the pressed one and Destination city is styled like a field."""
+    overview = page.get_by_role("button", name="Destinations × outbound", exact=True)
+    dates = page.get_by_role("button", name="Outbound × return", exact=True)
     expect(dates).to_have_attribute("aria-pressed", "true")
     expect(dates).to_have_css("color", token(page, "--blue"))
     expect(dates).to_have_css("background-color", token(page, "--raised"))
     expect(dates).to_have_css("border-top-color", token(page, "--line"))
     expect(overview).to_have_css("background-color", "rgba(0, 0, 0, 0)")
 
-    assert_select_looks_like_a_field(page, page.get_by_label("Zielstadt"))
+    assert_picker_looks_like_a_field(page, "Destination city")
 
 
 @pytest.mark.parametrize(
@@ -185,10 +188,10 @@ def test_roundtrip_matrix_controls_look_like_the_app_in_both_themes(
 ):
     monkeypatch.setattr(fli_api, "detail_results", matrix_detail_results)
     search(page, app_url)
-    expect(page.get_by_role("table", name="Preismatrix")).to_be_visible(timeout=2_500)
-    page.get_by_role("button", name="Hinflug × Rückflug", exact=True).click()
+    expect(page.get_by_role("table", name="Price matrix")).to_be_visible(timeout=2_500)
+    page.get_by_role("button", name="Outbound × return", exact=True).click()
 
     assert_roundtrip_controls_look_like_the_app(page)
-    page.get_by_role("switch", name="Heller Modus").click()
+    page.get_by_role("switch", name="Light mode").click()
     expect(page.locator("html")).to_have_css("color-scheme", "light")
     assert_roundtrip_controls_look_like_the_app(page)

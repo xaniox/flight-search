@@ -37,7 +37,7 @@ from flight_search.config import (
     Coordinate,
     SearchSettings,
 )
-from flight_search.dates import DateError, parse_date, parse_weekdays
+from flight_search.dates import parse_date, parse_weekdays
 from flight_search.destinations import (
     BrowserDestinationChoice,
     DestinationChoice,
@@ -55,15 +55,18 @@ from flight_search.leg_options import (
     LegTransport,
     OnewayCancelled,
     SearchCancelled,
+    cached_leg_options,
     fetch_leg_options,
 )
 from flight_search.search import SearchProgress
 from flight_search.search_setup import (
     AirportLoader,
     SearchInputError,
+    checked,
+    checked_clock,
     parse_airline_codes,
 )
-from flight_search.windows import DepartureWindow, TimeWindowError, parse_clock
+from flight_search.windows import DepartureWindow
 
 # LOG-DECISION-99: up to 13 distinct origins share every request, so at least
 # one destination fits beside them under the limit of 14 airports; origins are
@@ -72,11 +75,22 @@ MAX_ONEWAY_ORIGINS = 13
 
 
 class OnewayError(ValueError):
-    """Invalid one-way search parameters, with the warnings found so far."""
+    """Invalid one-way search parameters, with the warnings found so far.
 
-    def __init__(self, message: str, warnings: tuple[str, ...] = ()) -> None:
+    ``field`` names the query attribute the error concerns; ``None`` means it
+    concerns several fields or none the form shows.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        warnings: tuple[str, ...] = (),
+        *,
+        field: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.warnings = tuple(warnings)
+        self.field = field
 
 
 class OnewayAborted(RuntimeError):
@@ -181,16 +195,19 @@ def _flight_rank(flight: OnewayFlight) -> tuple:
 def _origins(values: tuple[str, ...]) -> tuple[str, ...]:
     origins = tuple(dict.fromkeys(values))
     if not origins:
-        raise OnewayError("at least one origin airport is required.")
+        raise OnewayError("At least one home airport is required.", field="origins")
     if len(origins) > MAX_ONEWAY_ORIGINS:
         raise OnewayError(
-            f"at most {MAX_ONEWAY_ORIGINS} origin airports can be searched at once."
+            f"At most {MAX_ONEWAY_ORIGINS} home airports can be searched at once.",
+            field="origins",
         )
     for code in origins:
         try:
             resolve_airport(code)
         except ValueError as exc:
-            raise OnewayError(f"unknown origin airport code {code!r}.") from exc
+            raise OnewayError(
+                f"Unknown home airport code {code}.", field="origins"
+            ) from exc
     return origins
 
 
@@ -219,19 +236,22 @@ def _settings(settings: SearchSettings) -> SearchSettings:
 def _dates(
     query: OnewayQuery, today: date
 ) -> tuple[date, date, frozenset[int], tuple[date, ...]]:
-    start, end = parse_date(query.start), parse_date(query.end)
+    start = checked(OnewayError, "start", parse_date, query.start)
+    end = checked(OnewayError, "end", parse_date, query.end)
     if start < today:
-        raise OnewayError(f"start date {start} is in the past.")
+        raise OnewayError("Start date is in the past.", field="start")
     if start > end:
-        raise OnewayError(f"start date {start} is after end date {end}.")
-    weekdays = parse_weekdays(query.depart_days or WEEKDAY_NAMES)
+        raise OnewayError("End date is before the start date.", field="end")
+    weekdays = checked(
+        OnewayError, "depart_days", parse_weekdays, query.depart_days or WEEKDAY_NAMES
+    )
     days = tuple(
         start + timedelta(days=offset)
         for offset in range((end - start).days + 1)
         if (start + timedelta(days=offset)).weekday() in weekdays
     )
     if not days:
-        raise OnewayError("no departure day matches the weekdays inside the range.")
+        raise OnewayError("No departure day in the range matches the weekdays.")
     return start, end, weekdays, days
 
 
@@ -259,7 +279,7 @@ def _destinations(
             choice, airports=catalogue, center=query.center
         )
     except ValueError as exc:
-        raise OnewayError(str(exc)) from exc
+        raise OnewayError(str(exc), field="regions") from exc
     named = explicit_codes(choice)
     return selected, tuple(a for a in selected if a.iata in named), warnings
 
@@ -273,21 +293,26 @@ def prepare_oneway(
 ) -> OnewayPlan:
     """Validate the query and plan its fetches without sending a request."""
     settings = _settings(query.settings)
+    start, end, depart_days, days = _dates(query, today)
+    window = checked(
+        OnewayError,
+        None,
+        DepartureWindow,
+        after=checked_clock(OnewayError, "depart_after", query.depart_after),
+        before=checked_clock(OnewayError, "depart_before", query.depart_before),
+    )
     try:
-        start, end, depart_days, days = _dates(query, today)
-        window = DepartureWindow(
-            after=parse_clock(query.depart_after) if query.depart_after else None,
-            before=parse_clock(query.depart_before) if query.depart_before else None,
-        )
         airlines = parse_airline_codes(query.airline_codes, source=airline_source)
-    except (DateError, TimeWindowError, SearchInputError) as exc:
-        raise OnewayError(str(exc)) from exc
+    except SearchInputError as exc:
+        raise OnewayError(str(exc), field=exc.field) from exc
     origins = _origins(query.origins)
 
     catalogue = airport_loader(include_small=True)
     selected, explicit, warnings = _destinations(query, origins, catalogue)
     if not selected:
-        raise OnewayError("no destination airports selected.", tuple(warnings))
+        raise OnewayError(
+            "No destination airports selected.", tuple(warnings), field="regions"
+        )
 
     size = destination_batch_size(len(origins), query.batch_size)
     batches, _ = plan_batches(
@@ -369,8 +394,6 @@ def fetch_oneway(
 ) -> OnewayOutcome:
     """Fetch one day and destination set; a failure is recorded, not raised."""
     restrictions = plan.window.restrictions()
-    # The cache key ignores the order in which the origins were given.
-    home_key = tuple(sorted(plan.origins))
     outcome = OnewayOutcome()
     if cancel is not None and cancel.is_set():
         outcome.skipped = True
@@ -381,7 +404,7 @@ def fetch_oneway(
 
     try:
         options = fetch_leg_options(
-            batch_key(home_key, codes, day, "out", plan.settings, restrictions),
+            _key(plan, day, codes),
             home=plan.origins,
             codes=codes,
             day=day,
@@ -405,12 +428,48 @@ def fetch_oneway(
         )
         outcome.failure = OnewayFailure(day, codes, message)
         return outcome
+    outcome.flights = _flights(plan, day, codes, options)
+    return outcome
+
+
+def _key(plan: OnewayPlan, day: date, codes: tuple[str, ...]) -> dict:
+    # The cache key ignores the order in which the origins were given.
+    return batch_key(
+        tuple(sorted(plan.origins)),
+        codes,
+        day,
+        "out",
+        plan.settings,
+        plan.window.restrictions(),
+    )
+
+
+def _flights(
+    plan: OnewayPlan,
+    day: date,
+    codes: tuple[str, ...],
+    options: list[FlightOption],
+) -> list[OnewayFlight]:
+    """The fetched options of a day and destination set that match the plan."""
     options = filter_departures(options, plan.window)
     options = filter_airlines(options, plan.airlines, plan.allow_codeshare)
-    outcome.flights = [
+    return [
         OnewayFlight(day, option) for option in options if option.destination in codes
     ]
-    return outcome
+
+
+def cached_oneway(
+    plan: OnewayPlan, day: date, codes: tuple[str, ...], cache: Cache
+) -> OnewayOutcome | None:
+    """What ``fetch_oneway`` would bring from the cache, or None; sends no request.
+
+    A missing entry is not counted as a cache miss, as nothing was fetched.
+    """
+    key = _key(plan, day, codes)
+    options = cached_leg_options(key, cache) if cache.fresh(key) else None
+    if options is None:
+        return None
+    return OnewayOutcome(flights=_flights(plan, day, codes, options))
 
 
 def run_oneway(
@@ -433,6 +492,8 @@ def run_oneway(
     no further fetch starts; running ones finish, then OnewayCancelled is raised.
     A cancel set only after every fetch has started does not discard the result;
     the caller (the web server) checks the event itself before publishing.
+    Unless the search was cancelled, the cached single fetches of the cities
+    found are added (``load_cached``).
     """
     tally = _Tally(failure_ratio, min_consecutive_failures)
 
@@ -490,7 +551,7 @@ def run_oneway(
         if matching:
             cities.append(OnewayCity(group, tuple(matching)))
     cities.sort(key=lambda city: _flight_rank(city.best))
-    return OnewayResult(
+    result = OnewayResult(
         cities=tuple(cities),
         failures=tuple(o.failure for o in outcomes if o.failure is not None),
         requests=sum(o.requested for o in outcomes),
@@ -500,6 +561,36 @@ def run_oneway(
             if len(codes) == 1 and outcome.failure is None
         ),
     )
+    if cancel is not None and cancel.is_set():
+        return result
+    return load_cached(plan, result, cache)
+
+
+def load_cached(plan: OnewayPlan, result: OnewayResult, cache: Cache) -> OnewayResult:
+    """Add each single fetch of a city in the result that is fresh in the cache.
+
+    A deep search fetches every airport of a city alone; a new search with the
+    same plan loads those fetches, so the city keeps its flights and has
+    nothing left to fetch. Sends no request; cities not in the result stay out.
+    """
+    if not cache.active:
+        return result
+    for entry in result.cities:
+        outcomes = [
+            (day, code, outcome)
+            for day in plan.days
+            for code in entry.city.codes
+            if (day, code) not in result.alone
+            and (outcome := cached_oneway(plan, day, (code,), cache)) is not None
+        ]
+        if outcomes:
+            result = add_city_flights(result, entry.city, outcomes)
+    return result
+
+
+def uncached_requests(plan: OnewayPlan, cache: Cache) -> int:
+    """The planned fetches whose answer is not fresh in the cache."""
+    return sum(not cache.fresh(_key(plan, day, codes)) for day, codes in plan.fetches)
 
 
 def add_city_flights(

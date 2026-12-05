@@ -3,8 +3,8 @@
 from datetime import date, timedelta
 
 import pytest
+from picker_controls import chips
 from playwright.sync_api import Page, expect
-from test_browser_input import form_values
 from test_browser_search import search
 
 
@@ -12,7 +12,7 @@ def test_new_mode_copies_shared_fields_and_saves_its_own_later_edits(
     page: Page, app_url: str
 ):
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
     start = page.locator("#search [name=start]")
     initial = date.fromisoformat(start.input_value())
@@ -20,9 +20,9 @@ def test_new_mode_copies_shared_fields_and_saves_its_own_later_edits(
     oneway_date = (initial + timedelta(days=2)).isoformat()
     start.fill(roundtrip_date)
 
-    page.get_by_text("Einweg", exact=True).click()
+    page.get_by_text("One-way", exact=True).click()
     expect(start).to_have_value(roundtrip_date)
-    page.locator("summary", has_text="Weitere Suchfilter").click()
+    page.locator("summary", has_text="More search filters").click()
     expect(page.locator("[name=min_nights]")).to_have_count(0)
     expect(page.locator("[name=return_days]")).to_have_count(0)
     weekdays = page.locator("[name=depart_days]")
@@ -30,11 +30,11 @@ def test_new_mode_copies_shared_fields_and_saves_its_own_later_edits(
     assert page.locator("[name=depart_days]:checked").count() == 7
     start.fill(oneway_date)
 
-    page.get_by_text("Hin & zurück", exact=True).click()
+    page.get_by_text("Round trip", exact=True).click()
     expect(start).to_have_value(roundtrip_date)
     page.reload()
     expect(submit).to_be_enabled()
-    page.get_by_text("Einweg", exact=True).click()
+    page.get_by_text("One-way", exact=True).click()
     expect(start).to_have_value(oneway_date)
 
 
@@ -52,9 +52,9 @@ def test_switching_modes_preserves_the_completed_roundtrip_without_searching_aga
             new_starts.append(request.url)
 
     page.on("request", record)
-    page.get_by_text("Einweg", exact=True).click()
+    page.get_by_text("One-way", exact=True).click()
     expect(roundtrip).to_be_hidden()
-    page.get_by_text("Hin & zurück", exact=True).click()
+    page.get_by_text("Round trip", exact=True).click()
     expect(roundtrip).to_have_text(text, use_inner_text=True)
     assert new_starts == []
 
@@ -63,27 +63,28 @@ def test_reload_copies_origins_and_period_from_the_only_saved_oneway_form(
     page: Page, app_url: str
 ):
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
     catalogs = page.request.get(f"{app_url}/api/catalogs").json()
     day = date.fromisoformat(catalogs["defaults"]["start"]) + timedelta(days=1)
     start, end = day.isoformat(), (day + timedelta(days=5)).isoformat()
     page.evaluate(
-        """async (entries) => {
+        """async (saved) => {
             const { formKeys } = await import('/assets/store.js');
-            localStorage.setItem(formKeys.oneway, JSON.stringify(entries));
+            localStorage.setItem(formKeys.oneway, saved);
         }""",
-        [["home", "BCN"], ["start", start], ["end", end]],
+        # The saved query of the form (LOG-DECISION-64, -65).
+        f"mode=oneway&from=BCN&start={start}&end={end}",
     )
 
     page.reload()
 
-    expect(page.get_by_text("Hin & zurück", exact=True)).to_have_attribute(
+    expect(page.get_by_text("Round trip", exact=True)).to_have_attribute(
         "aria-pressed", "true"
     )
     expect(page.locator("#search [name=start]")).to_have_value(start)
     expect(page.locator("#search [name=end]")).to_have_value(end)
-    assert form_values(page, "home") == ["BCN"]
+    expect(chips(page, "Home airports")).to_have_text(["BCN"])
 
 
 @pytest.mark.parametrize("accept", [True, False], ids=["accept", "dismiss"])
@@ -137,38 +138,38 @@ def test_submitting_in_the_other_mode_asks_before_stopping_the_active_search(
     )
     page.on("dialog", answer)
     page.goto(app_url)
-    submit = page.get_by_role("button", name="Flüge suchen")
+    submit = page.get_by_role("button", name="Search flights")
     title = page.locator("#status-title")
     submit.click()
-    expect(title).to_have_text("Ziele werden geprüft")
+    expect(title).to_have_text("Pricing destinations")
 
-    page.get_by_text("Einweg", exact=True).click()
+    page.get_by_text("One-way", exact=True).click()
     submit.click()
 
     if accept:
-        expect(title).to_have_text("Keine Einwegflüge gefunden")
+        expect(title).to_have_text("No one-way flights found")
         expect(submit).to_be_enabled()
-        page.get_by_text("Hin & zurück", exact=True).click()
-        expect(title).to_have_text("Suche abgebrochen")
+        page.get_by_text("Round trip", exact=True).click()
+        expect(title).to_have_text("Search cancelled")
         assert starts == ["roundtrip", "oneway"]
         assert cancels == [f"{app_url}/api/searches/roundtrip/cancel"]
     else:
-        page.get_by_text("Hin & zurück", exact=True).click()
-        expect(title).to_have_text("Ziele werden geprüft")
+        page.get_by_text("Round trip", exact=True).click()
+        expect(title).to_have_text("Pricing destinations")
         expect(submit).to_be_disabled()
         finish_roundtrip = True
-        expect(title).to_have_text("Keine bestätigten Paare gefunden")
+        expect(title).to_have_text("No confirmed pairs found")
         expect(submit).to_be_enabled()
         assert starts == ["roundtrip"]
         assert cancels == []
-    assert dialogs == ["Laufende Suche abbrechen?"]
+    assert dialogs == ["Cancel the running search?"]
 
 
 def test_editing_the_form_after_a_search_marks_the_visible_results(
     page: Page, app_url: str
 ):
     search(page, app_url)
-    hint = page.get_by_text("Formular geändert – neu suchen", exact=True)
+    hint = page.get_by_text("Form changed – search again", exact=True)
     expect(hint).to_be_hidden()
     end = page.locator("#search [name=end]")
     old_end = end.input_value()

@@ -48,13 +48,12 @@ def test_browser_cli_keeps_form_and_omitted_dates_current(monkeypatch):
 
     path = start_search(
         client,
-        regions=[],
+        region=[],
         countries=["PT"],
         depart_days=WEEKDAYS,
         return_days=WEEKDAYS,
         min_nights=0,
         max_nights=0,
-        max_requests=1000,
     )
     state = wait_for_final_state(client, path)
     assert state["status"] == "done", state

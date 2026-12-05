@@ -14,7 +14,7 @@ from uuid import uuid4
 from flask import Flask, jsonify, redirect, request
 from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 
-from flight_search import search_setup
+from flight_search import oneway, roundtrip, search_setup
 from flight_search.airports import AirportDataError, load_airports
 from flight_search.cache import Cache
 from flight_search.deep_search import (
@@ -36,7 +36,7 @@ from flight_search.oneway import (
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import FetchFailed, SearchResult, run_search
-from flight_search.settings_file import BUILT_IN_REGIONS
+from flight_search.settings_file import BUILT_IN_REGIONS, CONFIGURED_REGION
 from flight_search.web_results import (
     OutboundProjection,
     confirmed_pairs,
@@ -47,14 +47,17 @@ from flight_search.web_results import (
 
 logger = logging.getLogger(__name__)
 
-_LIST_FIELDS = frozenset({"home", "depart_days", "return_days", "airline_codes"})
+# The fields of the request body and of the defaults carry the names of the
+# shareable link (LOG-DECISION-112); the core keeps its own names.
+_LIST_FIELDS = frozenset({"from", "depart_days", "return_days", "airlines"})
 _TIME_FIELDS = frozenset(
     {"depart_after", "depart_before", "return_depart_after", "return_arrive_before"}
 )
-_FORM_INT_FIELDS = frozenset({"min_nights", "max_nights"})
-_INT_FIELDS = _FORM_INT_FIELDS | {"max_requests"}
+_INT_FIELDS = frozenset({"min_nights", "max_nights"})
 # The destination fields; a missing one takes its default (LOG-DECISION-137).
-_DESTINATION_FIELDS = frozenset({"regions", "countries", "airports"})
+_DESTINATION_FIELDS = frozenset({"region", "countries", "dest"})
+# Body names whose core attribute has another name.
+_CORE_NAME = {"from": "home", "airlines": "airline_codes"}
 _ROUNDTRIP_FIELDS = _INT_FIELDS | {
     "return_days",
     "return_depart_after",
@@ -265,22 +268,36 @@ def _city_name(payload: dict, city_key: str) -> str:
     )
 
 
+# The field of a core error in the form; the destination picker `destination`
+# stands for the three destination fields (LOG-DECISION-115).
+_FORM_FIELD = {"home": "from", "origins": "from", "regions": "destination"}
+
+
+def _input_error(exc: ValueError) -> dict[str, str]:
+    """The answer to invalid input: its text and, if known, the form field."""
+    answer = {"error": str(exc)}
+    field = getattr(exc, "field", None)
+    if field:
+        answer["field"] = _FORM_FIELD.get(field, field)
+    return answer
+
+
 def _json_defaults(
     defaults: RoundtripQuery, configured_regions: Mapping[str, frozenset[str]]
-) -> dict:
+) -> tuple[dict, dict | None]:
+    """The form defaults under the names of the request body, and the
+    configured destination preset, if the config names one."""
     fields = {
         name: getattr(defaults, name)
-        for name in _TIME_FIELDS
-        | _FORM_INT_FIELDS
-        | {"start", "end", "allow_codeshare"}
+        for name in _TIME_FIELDS | _INT_FIELDS | {"start", "end", "allow_codeshare"}
     }
     for name in _LIST_FIELDS:
         fields[name] = [
             token
-            for value in getattr(defaults, name)
+            for value in getattr(defaults, _CORE_NAME.get(name, name))
             for token in value.replace(",", " ").split()
         ]
-    fields["airline_codes"] = [code.upper() for code in fields["airline_codes"]]
+    fields["airlines"] = [code.upper() for code in fields["airlines"]]
 
     choice = defaults.destination
     regions = []
@@ -300,15 +317,14 @@ def _json_defaults(
     if isinstance(choice, BrowserDestinationChoice):
         regions = list(choice.regions)
     elif choice.codes or (choice.region == "weekend" and countries):
-        preset_id = "@configured"
-        while preset_id in configured_regions:
-            preset_id += "@"
+        # config.toml cannot name a region so (LOG-DECISION-68).
+        preset_id = CONFIGURED_REGION
         caption = (
             ", ".join(choice.codes)
             if choice.codes
-            else (f"Wochenendumkreis · {', '.join(countries)}")
+            else (f"Weekend radius · {', '.join(countries)}")
         )
-        preset = {"id": preset_id, "label": f"Voreinstellung · {caption}"}
+        preset = {"id": preset_id, "label": f"Configured · {caption}"}
         regions = [preset_id]
         countries = []
     elif configured_regions.get(choice.region) == choice.countries:
@@ -318,11 +334,10 @@ def _json_defaults(
         regions = [choice.region]
     return {
         **fields,
-        "regions": regions,
+        "region": regions,
         "countries": countries,
-        "airports": airports,
-        "configured_destination": preset,
-    }
+        "dest": airports,
+    }, preset
 
 
 def _parse_fields(
@@ -330,6 +345,7 @@ def _parse_fields(
     defaults: RoundtripQuery,
     configured_regions: Mapping[str, frozenset[str]],
     default_fields: dict,
+    preset: dict | None,
     *,
     search_type: str,
 ) -> RoundtripQuery:
@@ -342,7 +358,7 @@ def _parse_fields(
                 isinstance(item, str) and item.strip() for item in value
             ):
                 raise ValueError(f"{name} must be a list of non-empty strings.")
-            changes[name] = tuple(item.strip() for item in value)
+            changes[_CORE_NAME.get(name, name)] = tuple(item.strip() for item in value)
         elif name in {"start", "end"}:
             if not isinstance(value, str) or not value:
                 raise ValueError(f"{name} must be a date string.")
@@ -354,9 +370,7 @@ def _parse_fields(
         elif name in _INT_FIELDS:
             if type(value) is not int or value < 0:
                 raise ValueError(f"{name} must be a non-negative integer.")
-            # Older tabs still send max_requests. The warning uses the server config.
-            if name != "max_requests":
-                changes[name] = value
+            changes[name] = value
         elif name == "allow_codeshare":
             if not isinstance(value, bool):
                 raise ValueError(f"{name} must be true or false.")
@@ -368,12 +382,11 @@ def _parse_fields(
         changes["home"] = tuple(dict.fromkeys(code.upper() for code in changes["home"]))
     if _DESTINATION_FIELDS & changes.keys():
         source = defaults.destination
-        regions = changes.pop("regions", default_fields["regions"])
-        preset = default_fields["configured_destination"]
+        regions = changes.pop("region", default_fields["region"])
         preset_id = preset["id"] if preset else None
         changes["destination"] = BrowserDestinationChoice(
             regions=tuple(region for region in regions if region != preset_id),
-            # The added codes of the preset travel as airports, so the form can
+            # The added codes of the preset travel in `dest`, so the form can
             # remove them.
             configured_default=replace(source, added_codes=())
             if isinstance(source, DestinationChoice) and preset_id in regions
@@ -384,8 +397,7 @@ def _parse_fields(
             ),
             codes=tuple(
                 dict.fromkeys(
-                    code.upper()
-                    for code in changes.pop("airports", default_fields["airports"])
+                    code.upper() for code in changes.pop("dest", default_fields["dest"])
                 )
             ),
             configured_regions=configured_regions,
@@ -450,7 +462,7 @@ def create_app(
         MAX_CONTENT_LENGTH=16 * 1024, TRUSTED_HOSTS=["localhost", "127.0.0.1"]
     )
     configured_regions = dict(configured_regions)
-    default_fields = _json_defaults(defaults, configured_regions)
+    default_fields, preset = _json_defaults(defaults, configured_regions)
     runs: dict[str, _SearchRun] = {}
     runs_lock = Lock()
     if rolling_dates:
@@ -492,7 +504,7 @@ def create_app(
 
         query_defaults = current_defaults(date.today())
         region_ids = [*BUILT_IN_REGIONS, *configured_regions]
-        if preset := default_fields["configured_destination"]:
+        if preset:
             region_ids.insert(0, preset["id"])
         return jsonify(
             airports=[
@@ -500,6 +512,7 @@ def create_app(
                 for a in airports
             ],
             regions=region_ids,
+            configured_destination=preset,
             countries=sorted({airport.country for airport in airports}),
             airlines=[
                 {"code": item.name.removeprefix("_"), "name": item.value}
@@ -542,6 +555,7 @@ def create_app(
                 query_defaults,
                 configured_regions,
                 default_fields,
+                preset,
                 search_type=search_type,
             )
             plan = (
@@ -549,25 +563,30 @@ def create_app(
                     _oneway_query(query, configured_regions),
                     today=today,
                     airport_loader=airport_loader,
+                    airline_source="airlines",
                 )
                 if search_type == "oneway"
                 else prepare_roundtrip(
-                    query, today=today, airport_loader=airport_loader
+                    query,
+                    today=today,
+                    airport_loader=airport_loader,
+                    airline_source="airlines",
                 )
             )
-            if estimate:
-                return jsonify(
-                    requests=plan.estimated_requests,
-                    over_limit=plan.estimated_requests > query.max_requests,
-                )
             cache, budget = search_setup.create_search_resources(
                 cache_dir=cache_dir,
                 cache_ttl=cache_ttl,
                 cache_enabled=cache_enabled,
                 request_limit=None,
             )
+            if estimate:
+                mode = oneway if isinstance(plan, OnewayPlan) else roundtrip
+                requests = mode.uncached_requests(plan, cache)
+                return jsonify(
+                    requests=requests, over_limit=requests > query.max_requests
+                )
         except ValueError as exc:
-            return jsonify(error=str(exc)), 400
+            return jsonify(_input_error(exc)), 400
         except AirportDataError as exc:
             return jsonify(error=str(exc)), 500
 

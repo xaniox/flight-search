@@ -1,0 +1,508 @@
+"""A new search loads the pairs and legs whose fetches are all cached, without
+a request, and the estimates count only uncached fetches (LOG-DECISION-136).
+
+Every test is offline: a transport behind ``fli_api.detail_results`` records
+each fetch that reaches it, and the cache lives in ``tmp_path``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import date, datetime, timedelta
+from threading import Event
+
+from airport_factory import airport
+from fake_flights import fake_detail_results
+from test_cli_golden import BASE_ARGS, offline  # noqa: F401
+from test_confirm_more import (
+    BARCELONA,
+    LISBON,
+    PALMA,
+    SHARED_PAIRS,
+    city_pairs,
+    deep_search,
+)
+from test_oneway import FRI, Transport, _city, _oneway, _prepare, _run
+from test_search import _request
+from test_web import start_search, wait_for_final_state
+from test_web_deep_search import deep_url, launch_all, wait_for_completion
+
+from flight_search import cli, detail, fli_api, leg_options, roundtrip
+from flight_search.airports import build_city_groups
+from flight_search.cache import Cache
+from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.deep_search import deep_search_choices, plan_deep_search
+from flight_search.destinations import DestinationChoice
+from flight_search.discover import batch_key
+from flight_search.fli_api import RequestBudget
+from flight_search.roundtrip import RoundtripQuery, prepare_roundtrip
+from flight_search.search import run_search
+from flight_search.web import create_app
+
+HOUR = timedelta(hours=1)
+FIFTH, SEVENTH, TWELFTH, FOURTEENTH = (date(2027, 3, day) for day in (5, 7, 12, 14))
+
+
+class Recorder:
+    """Stands in for ``fli_api.detail_results`` and records every call."""
+
+    def __init__(self, rows=fake_detail_results):
+        self.rows = rows
+        self.calls: list[tuple[tuple[str, ...], tuple[str, ...], date]] = []
+
+    def __call__(self, origins, destinations, travel_date, *args, **kwargs):
+        self.calls.append((tuple(origins), tuple(destinations), travel_date))
+        return self.rows(origins, destinations, travel_date, *args, **kwargs)
+
+
+def recording(monkeypatch, rows=fake_detail_results) -> Recorder:
+    recorder = Recorder(rows)
+    monkeypatch.setattr(fli_api, "detail_results", recorder)
+    return recorder
+
+
+def confirmed(result) -> set:
+    return {(c.city.key, c.pair) for c in result.shortlist}
+
+
+def expire(directory, where=lambda key: True):
+    """Make the cache entries whose key matches older than any TTL used here."""
+    aged = 0
+    for path in directory.glob("*.json"):
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        if not where(entry["key"]):
+            continue
+        created = datetime.fromisoformat(entry["created"]) - timedelta(days=2)
+        entry["created"] = created.isoformat()
+        path.write_text(json.dumps(entry), encoding="utf-8")
+        os.utime(path, (created.timestamp(), created.timestamp()))
+        aged += 1
+    assert aged, "no cache entry matched"
+
+
+def detail_entry(codes, day, direction):
+    def matches(key):
+        return (
+            key.get("phase") == "detail"
+            and key["city"] == list(codes)
+            and key["date"] == day.isoformat()
+            and key["direction"] == direction
+        )
+
+    return matches
+
+
+# --- K1, K2: a pure cache lookup -------------------------------------------
+
+
+def test_cache_fresh_tells_a_fresh_entry_from_a_missing_or_expired_one(tmp_path):
+    cache = Cache(directory=tmp_path, ttl=HOUR)
+    key = {"phase": "detail", "city": ["PMI"]}
+
+    assert cache.fresh(key) is False
+    cache.put(key, [])
+    assert cache.fresh(key) is True
+    assert Cache(directory=tmp_path, ttl=HOUR, enabled=False).fresh(key) is False
+    assert Cache(directory=tmp_path, ttl=timedelta(0)).fresh(key) is False
+
+    expire(tmp_path)
+    assert cache.fresh(key) is False
+
+
+def test_cached_leg_options_answers_from_the_cache_only(monkeypatch, tmp_path):
+    recorder = recording(monkeypatch)
+    cache = Cache(directory=tmp_path, ttl=HOUR)
+    settings = SearchSettings()
+    key = batch_key(("FRA",), ("PMI",), FIFTH, "out", settings, None)
+
+    assert leg_options.cached_leg_options(key, cache) is None
+    fetched = leg_options.fetch_leg_options(
+        key,
+        home=("FRA",),
+        codes=("PMI",),
+        day=FIFTH,
+        direction="out",
+        restrictions=None,
+        settings=settings,
+        cache=cache,
+        budget=RequestBudget(1),
+    )
+    assert leg_options.cached_leg_options(key, cache) == fetched
+    assert len(recorder.calls) == 1
+
+    expire(tmp_path)
+    assert leg_options.cached_leg_options(key, cache) is None
+    assert len(recorder.calls) == 1
+
+
+def test_cached_options_of_a_city_day_and_direction_send_no_request(
+    monkeypatch, tmp_path
+):
+    recorder = recording(monkeypatch)
+    cache = Cache(directory=tmp_path, ttl=HOUR)
+    leg = {
+        "home": ("FRA", "STR"),
+        "city_codes": ("BCN", "GRO", "REU"),
+        "day": TWELFTH,
+        "direction": "ret",
+        "restrictions": None,
+        "settings": SearchSettings(),
+    }
+
+    assert detail.cached_options(**leg, cache=cache) is None
+    fetched = detail.fetch_options(**leg, cache=cache, budget=RequestBudget(1))
+
+    assert detail.cached_options(**leg, cache=cache) == fetched
+    assert len(recorder.calls) == 1
+
+
+def test_cached_oneway_matches_the_fetch_without_a_request(monkeypatch, tmp_path):
+    oneway = _oneway()
+    plan = _prepare()
+    transport = Transport()
+    monkeypatch.setattr(fli_api, "detail_results", transport)
+    cache = Cache(directory=tmp_path, ttl=HOUR)
+
+    assert oneway.cached_oneway(plan, FRI, ("ATH",), cache) is None
+    fetched = oneway.fetch_oneway(
+        plan, FRI, ("ATH",), cache=cache, budget=RequestBudget(None)
+    )
+    cached = oneway.cached_oneway(plan, FRI, ("ATH",), cache)
+
+    assert cached.flights == fetched.flights
+    assert cached.failure is None
+    assert not cached.requested
+    assert len(transport.calls) == 1
+
+
+# --- K3 to K7: the round trip ----------------------------------------------
+
+
+def searched(monkeypatch, tmp_path, **changes):
+    """A per_city=1 search with an active cache in ``tmp_path``."""
+    recording(monkeypatch)
+    cache = Cache(directory=tmp_path, ttl=HOUR)
+    request = _request(**{"per_city": 1, "pairs": SHARED_PAIRS, **changes})
+    return run_search(request, cache=cache, budget=RequestBudget(1000)), cache
+
+
+def test_a_new_search_loads_what_a_deep_search_of_a_city_cached(monkeypatch, tmp_path):
+    first, cache = searched(monkeypatch, tmp_path)
+    _, deep = deep_search(first, PALMA, "all", cache=cache, budget=RequestBudget(1000))
+    recorder = recording(monkeypatch)
+    budget = RequestBudget(1000)
+
+    again = run_search(
+        _request(per_city=1, pairs=SHARED_PAIRS),
+        cache=Cache(directory=tmp_path, ttl=HOUR),
+        budget=budget,
+    )
+
+    assert recorder.calls == []
+    assert budget.used == 0
+    assert set(city_pairs(again, PALMA)) == set(SHARED_PAIRS)
+    assert confirmed(again) == confirmed(deep)
+    assert deep_search_choices(again, None, PALMA) == [
+        {"kind": "all", "requests": 0, "pairs": 0}
+    ]
+
+
+def test_a_cached_leg_of_a_half_cached_pair_costs_no_request(monkeypatch, tmp_path):
+    # Palma 5->7 alone caches the Palma outbound of 5 March and return of 7 March.
+    first, cache = searched(
+        monkeypatch, tmp_path, pairs=(SHARED_PAIRS[0],), max_candidates=1
+    )
+    assert confirmed(first) == {(PALMA, SHARED_PAIRS[0])}
+    later = _request(per_city=1, pairs=SHARED_PAIRS[1:], max_candidates=1)
+
+    again = run_search(later, cache=cache, budget=RequestBudget(1000))
+
+    assert confirmed(again) == {(BARCELONA, SHARED_PAIRS[1])}
+    assert (PALMA, FIFTH, "out") in again.options
+    # Left: the return of 14 March for 5->14, plus the outbound of 12 March.
+    assert deep_search_choices(again, None, PALMA) == [
+        {"kind": "next", "requests": 1, "pairs": 1},
+        {"kind": "all", "requests": 2, "pairs": 2},
+    ]
+    budget = RequestBudget(1000)
+    job, done = deep_search(again, PALMA, "all", cache=cache, budget=budget)
+    assert budget.used == job.requests == 2
+    assert set(city_pairs(done, PALMA)) == set(SHARED_PAIRS[1:])
+
+
+def test_an_expired_leg_counts_as_uncached(monkeypatch, tmp_path):
+    first, cache = searched(monkeypatch, tmp_path)
+    deep_search(first, PALMA, "all", cache=cache, budget=RequestBudget(1000))
+    expire(tmp_path, detail_entry(("PMI",), FOURTEENTH, "ret"))
+
+    again = run_search(
+        _request(per_city=1, pairs=SHARED_PAIRS),
+        cache=cache,
+        budget=RequestBudget(1000),
+    )
+
+    assert city_pairs(again, PALMA) == [SHARED_PAIRS[0]]
+    assert (PALMA, TWELFTH, "out") in again.options
+    assert (PALMA, FOURTEENTH, "ret") not in again.options
+    assert deep_search_choices(again, None, PALMA) == [
+        {"kind": "next", "requests": 1, "pairs": 1},
+        {"kind": "all", "requests": 1, "pairs": 2},
+    ]
+    budget = RequestBudget(1000)
+    job, _ = deep_search(again, PALMA, "all", cache=cache, budget=budget)
+    assert budget.used == job.requests == 1
+
+
+def without_lisbon(origins, destinations, travel_date, *args, **kwargs):
+    """Discovery rows for every destination but Lisbon."""
+    origins = [code for code in origins if code != "LIS"]
+    destinations = [code for code in destinations if code != "LIS"]
+    return fake_detail_results(origins, destinations, travel_date, *args, **kwargs)
+
+
+def test_a_city_without_a_phase_one_candidate_gets_nothing_from_the_cache(
+    monkeypatch, tmp_path
+):
+    first, cache = searched(monkeypatch, tmp_path)
+    deep_search(first, LISBON, "all", cache=cache, budget=RequestBudget(1000))
+    # Other batches miss the cached discovery, so Lisbon now has no price.
+    recording(monkeypatch, without_lisbon)
+
+    again = run_search(
+        _request(per_city=1, pairs=SHARED_PAIRS, batch_size=1),
+        cache=cache,
+        budget=RequestBudget(1000),
+    )
+
+    assert not any(c.city.key == LISBON for c in again.candidates)
+    assert city_pairs(again, LISBON) == []
+    assert [key for key in again.options if key[0] == LISBON] == []
+
+
+def test_a_city_of_explicit_airports_only_confirms_every_pair_without_a_fetch(
+    monkeypatch, tmp_path
+):
+    result, _ = searched(monkeypatch, tmp_path, explicit=frozenset({"PMI"}))
+
+    assert set(city_pairs(result, PALMA)) == set(SHARED_PAIRS)
+    assert deep_search_choices(result, None, PALMA) == [
+        {"kind": "all", "requests": 0, "pairs": 0}
+    ]
+
+
+# --- K6, K8, K9: one-way ---------------------------------------------------
+
+
+def deep_oneway(result, plan, city_key, cache):
+    job = plan_deep_search(result, plan, city_key, "all")
+    fetched = job.run(
+        result,
+        cache=cache,
+        budget=RequestBudget(None),
+        cancel=Event(),
+        progress=lambda done: None,
+    )
+    return job.merge(result, fetched)
+
+
+def city_key(plan, name):
+    return {c.display: c.key for c in build_city_groups(plan.destinations)}[name]
+
+
+def test_a_new_oneway_search_loads_the_single_fetches_a_deep_search_cached(
+    monkeypatch, tmp_path
+):
+    plan = _prepare(concurrency=1)
+    cache = Cache(directory=tmp_path / "cache", ttl=HOUR)
+    first = _run(monkeypatch, tmp_path, plan, Transport(), cache=cache)
+    athens = city_key(plan, "Athens")
+    deep = deep_oneway(first, plan, athens, cache)
+    transport = Transport()
+
+    again = _run(monkeypatch, tmp_path, plan, transport, cache=cache)
+
+    assert transport.calls == []
+    assert again.requests == 0
+    assert {(day, "ATH") for day in plan.days} <= again.alone
+    assert set(_city(again, "Athens").flights) == set(_city(deep, "Athens").flights)
+    assert plan_deep_search(again, plan, athens, "all").requests == 0
+
+
+def test_a_oneway_city_missing_from_the_result_is_not_loaded(monkeypatch, tmp_path):
+    plan = _prepare(concurrency=1)
+    cache = Cache(directory=tmp_path / "cache", ttl=HOUR)
+    first = _run(monkeypatch, tmp_path, plan, Transport(), cache=cache)
+    deep_oneway(first, plan, city_key(plan, "Rhodes"), cache)
+    # Smaller batches miss the cached discovery; Rhodes has no rows now.
+    smaller = _prepare(concurrency=1, batch_size=2)
+    no_rhodes = Transport(rows={("RHO", day): () for day in plan.days})
+
+    again = _run(monkeypatch, tmp_path, smaller, no_rhodes, cache=cache)
+
+    assert "Rhodes" not in [entry.city.display for entry in again.cities]
+    assert not any(code == "RHO" for _, code in again.alone)
+
+
+def test_oneway_estimate_counts_only_uncached_fetches(monkeypatch, tmp_path):
+    oneway = _oneway()
+    plan = _prepare(airports=("SKG",), concurrency=1)
+    directory = tmp_path / "cache"
+    cache = Cache(directory=directory, ttl=HOUR)
+
+    assert oneway.uncached_requests(plan, cache) == plan.estimated_requests
+    _run(monkeypatch, tmp_path, plan, Transport(), cache=cache)
+
+    assert oneway.uncached_requests(plan, cache) == 0
+    reordered = _prepare(airports=("SKG",), origins=("PFO", "LCA"))
+    assert oneway.uncached_requests(reordered, cache) == 0
+    off = Cache(directory=directory, ttl=HOUR, enabled=False)
+    assert oneway.uncached_requests(plan, off) == plan.estimated_requests
+
+    expire(directory, lambda key: key["date"] == FRI.isoformat())
+    # Friday's batch and Friday's single fetch of SKG.
+    assert oneway.uncached_requests(plan, cache) == 2
+
+
+# --- K10: the round-trip estimate ------------------------------------------
+
+AIRPORTS = (
+    airport("FRA", municipality="Frankfurt"),
+    airport("BCN", "ES", municipality="Barcelona"),
+    airport("LIS", "PT", municipality="Lisbon"),
+    airport("PMI", "ES", municipality="Palma"),
+)
+
+
+def roundtrip_query(start: date, **changes) -> RoundtripQuery:
+    values = {
+        "start": start.isoformat(),
+        "end": (start + timedelta(days=16)).isoformat(),
+        "depart_days": ("fri",),
+        "return_days": ("sun",),
+        "min_nights": 2,
+        "max_nights": 2,
+        "home": ("FRA",),
+        "destination": DestinationChoice(region="europe"),
+        "center": KARLSRUHE,
+        "settings": SearchSettings(currency="EUR"),
+        "max_requests": 1,
+        "per_city": 1,
+        "concurrency": 1,
+    }
+    values.update(changes)
+    return RoundtripQuery(**values)
+
+
+def test_roundtrip_estimate_counts_only_uncached_discovery_fetches(
+    monkeypatch, tmp_path
+):
+    recording(monkeypatch)
+    plan = prepare_roundtrip(
+        roundtrip_query(date(2027, 3, 5)),
+        today=date(2027, 1, 15),
+        airport_loader=lambda *, include_small: AIRPORTS,
+    )
+    cache = Cache(directory=tmp_path, ttl=HOUR)
+    confirmations = plan.request.max_candidates * 2
+    days = len(plan.depart_dates) + len(plan.return_dates)
+    per_day = (plan.estimated_requests - confirmations) // days
+    assert per_day > 0
+
+    assert roundtrip.uncached_requests(plan, cache) == plan.estimated_requests
+    run_search(plan.request, cache=cache, budget=RequestBudget(1000))
+
+    assert roundtrip.uncached_requests(plan, cache) == confirmations
+    first_day = plan.depart_dates[0].isoformat()
+    expire(
+        tmp_path,
+        lambda key: (
+            key.get("phase") == "discover"
+            and key["date"] == first_day
+            and key["direction"] == "out"
+        ),
+    )
+    assert roundtrip.uncached_requests(plan, cache) == confirmations + per_day
+
+
+# --- K11: the browser server ------------------------------------------------
+
+
+def cached_client(tmp_path):
+    start = date.today() + timedelta(days=14)
+    start += timedelta(days=(4 - start.weekday()) % 7)
+    app = create_app(
+        roundtrip_query(start),
+        configured_regions={},
+        airport_loader=lambda *, include_small: AIRPORTS,
+        cache_dir=tmp_path,
+        cache_enabled=True,
+    )
+    return app.test_client(), start
+
+
+def test_web_search_after_a_deep_search_shows_its_pairs_without_a_request(
+    monkeypatch, tmp_path
+):
+    recorder = recording(monkeypatch)
+    client, _ = cached_client(tmp_path)
+    path = start_search(client, type="roundtrip")
+    assert wait_for_final_state(client, path)["status"] == "done"
+    launch_all(client, path, LISBON)
+    deep = wait_for_completion(client, path, LISBON, "done")
+    lisbon = sorted(p["id"] for p in deep["pairs"] if p["city_key"] == LISBON)
+    fetched = len(recorder.calls)
+
+    again = start_search(client, type="roundtrip")
+    state = wait_for_final_state(client, again)
+
+    assert state["status"] == "done", state
+    assert len(recorder.calls) == fetched
+    pairs = state["result"]["pairs"]
+    assert sorted(p["id"] for p in pairs if p["city_key"] == LISBON) == lisbon
+    choices = client.get(deep_url(again, LISBON))
+    assert choices.status_code == 200, choices.get_json()
+    assert choices.get_json()["choices"] == [{"kind": "all", "requests": 0, "pairs": 0}]
+
+
+def test_web_estimate_drops_the_fetches_a_search_cached(monkeypatch, tmp_path):
+    recording(monkeypatch)
+    client, start = cached_client(tmp_path)
+    oneway = {"type": "oneway", "end": (start + timedelta(days=3)).isoformat()}
+    before = client.post("/api/estimate", json=oneway).get_json()
+    assert before["requests"] > 0
+
+    path = start_search(client, **oneway)
+    assert wait_for_final_state(client, path)["status"] == "done"
+
+    assert client.post("/api/estimate", json=oneway).get_json()["requests"] == 0
+
+    path = start_search(client, type="roundtrip")
+    assert wait_for_final_state(client, path)["status"] == "done"
+    after = client.post("/api/estimate", json={"type": "roundtrip"}).get_json()
+    assert after["requests"] == roundtrip_query(start).max_candidates * 2
+
+
+# --- K12: the command line --------------------------------------------------
+
+
+def cli_results(capsys, *args):
+    code = cli.main([*BASE_ARGS, "--format", "json", "--top", "100", *args])
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    return json.loads(captured.out)
+
+
+def test_cli_search_loads_the_pairs_an_earlier_search_cached(offline, capsys):  # noqa: F811
+    cache = ("--cache-dir", str(offline))
+    everything = cli_results(
+        capsys, *cache, "--per-city", "10", "--max-candidates", "100"
+    )
+    assert everything["stats"]["requests"] > 0
+
+    again = cli_results(capsys, *cache, "--per-city", "1", "--max-candidates", "1")
+
+    assert again["stats"]["requests"] == 0
+    shown = {json.dumps(item, sort_keys=True) for item in again["results"]}
+    earlier = {json.dumps(item, sort_keys=True) for item in everything["results"]}
+    assert earlier <= shown

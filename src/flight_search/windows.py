@@ -26,7 +26,15 @@ def restrictions_key(restrictions: TimeRestrictions | None) -> dict | None:
 
 
 class TimeWindowError(ValueError):
-    """Invalid time window specification."""
+    """Invalid time window specification.
+
+    ``field`` names the query attribute the error concerns, where the check
+    knows it.
+    """
+
+    def __init__(self, message: str, *, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 def parse_clock(value: str) -> time:
@@ -51,7 +59,9 @@ class DepartureWindow:
 
     def __post_init__(self) -> None:
         if self.before is not None and self.before == time(0, 0):
-            raise TimeWindowError("A latest departure of 00:00 is not meaningful")
+            raise TimeWindowError(
+                "A latest departure of 00:00 is not meaningful.", field="depart_before"
+            )
         if (
             self.after is not None
             and self.before is not None
@@ -60,7 +70,8 @@ class DepartureWindow:
             raise TimeWindowError(
                 "Departure window crosses midnight or is empty: "
                 f"{self.after.strftime('%H:%M')}–{self.before.strftime('%H:%M')}. "
-                "Windows must stay inside one day."
+                "Windows must stay inside one day.",
+                field="depart_before",
             )
 
     @property
@@ -109,7 +120,8 @@ class ReturnWindow:
     def __post_init__(self) -> None:
         if self.arrive_before is not None and self.arrive_before == time(0, 0):
             raise TimeWindowError(
-                "A latest arrival of 00:00 is not meaningful; use 23:59 for 'before midnight'"
+                "A latest arrival of 00:00 is not meaningful; use 23:59 for 'before midnight'.",
+                field="return_arrive_before",
             )
 
     @property

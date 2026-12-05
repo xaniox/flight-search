@@ -1,7 +1,8 @@
-"""Browser tests of the local round-trip search against simulated flights.
+"""Browser tests of the local searches against simulated flights.
 
-Run them with ``uv run --group e2e pytest -m e2e`` after a one-time
-``uv run --group e2e playwright install --only-shell chromium``. The default
+Run them with ``uv run --group e2e pytest -m e2e -n 4`` after a one-time
+``uv run --group e2e playwright install --only-shell chromium webkit``; a few
+tests also run in WebKit (LOG-REQUIREMENT-37). The default
 ``uv run pytest`` deselects them, and without Playwright they are skipped.
 """
 

@@ -80,10 +80,10 @@ def test_oneway_estimate_and_search_fetch_chosen_airports_alone_beside_countries
         "type": "oneway",
         "start": days[0].isoformat(),
         "end": days[-1].isoformat(),
-        "regions": [],
+        "region": [],
         "countries": ["ES", "IT"],
         # BCN also belongs to Spain; LIS comes from an unselected country.
-        "airports": ["BCN", "LIS"],
+        "dest": ["BCN", "LIS"],
     }
     fetch = Mock(side_effect=fake_detail_results)
     monkeypatch.setattr(fli_api, "detail_results", fetch)
@@ -111,7 +111,7 @@ def test_oneway_estimate_and_search_fetch_chosen_airports_alone_beside_countries
     ("airport_fields", "expected_groups"),
     [
         ({}, {("BCN", "PMI"), ("LIS",)}),
-        ({"airports": []}, {("BCN", "PMI")}),
+        ({"dest": []}, {("BCN", "PMI")}),
     ],
     ids=["omitted", "empty"],
 )
@@ -124,7 +124,7 @@ def test_oneway_fetches_configured_added_airports_only_when_kept(
     monkeypatch.setattr(fli_api, "detail_results", fetch)
 
     path = start_search(
-        client, type="oneway", regions=[], countries=["ES"], **airport_fields
+        client, type="oneway", region=[], countries=["ES"], **airport_fields
     )
     state = wait_for_final_state(client, path)
 
@@ -148,9 +148,9 @@ def test_roundtrip_fetches_chosen_airports_alone_beside_countries(monkeypatch):
         type="roundtrip",
         start=outbound.isoformat(),
         end=inbound.isoformat(),
-        regions=[],
+        region=[],
         countries=["ES", "IT"],
-        airports=["BCN", "LIS"],
+        dest=["BCN", "LIS"],
     )
     state = wait_for_final_state(client, path)
 
@@ -182,7 +182,7 @@ def test_roundtrip_start_marks_chosen_airports_explicit_and_unites_them_once():
     client = client_for(runner)
 
     request = finished_request(
-        client, runner, regions=[], countries=["ES"], airports=["bcn", "LIS"]
+        client, runner, region=[], countries=["ES"], dest=["bcn", "LIS"]
     )
 
     assert sorted(a.iata for a in request.destinations) == ["BCN", "LIS", "PMI"]
@@ -197,33 +197,31 @@ def test_configured_added_airports_are_form_defaults_that_stay_explicit_or_go():
     defaults = catalog["defaults"]
 
     assert defaults["countries"] == ["ES"]
-    assert defaults["airports"] == ["LIS"]
+    assert defaults["dest"] == ["LIS"]
     assert "LIS" in {item["code"] for item in catalog["airports"]}
 
     kept = finished_request(
         client,
         runner,
-        regions=defaults["regions"],
+        region=defaults["region"],
         countries=defaults["countries"],
-        airports=defaults["airports"],
+        dest=defaults["dest"],
     )
     assert sorted(a.iata for a in kept.destinations) == ["BCN", "LIS", "PMI"]
     assert kept.explicit == frozenset({"LIS"})
 
     runner.reset_mock()
-    removed = finished_request(
-        client, runner, regions=[], countries=["ES"], airports=[]
-    )
+    removed = finished_request(client, runner, region=[], countries=["ES"], dest=[])
     assert sorted(a.iata for a in removed.destinations) == ["BCN", "PMI"]
     assert not removed.explicit
 
 
 @pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
-@pytest.mark.parametrize("airports", ["LIS", ["LIS", ""], [7]])
-def test_start_and_estimate_reject_airports_that_are_no_list_of_codes(mode, airports):
+@pytest.mark.parametrize("dest", ["LIS", ["LIS", ""], [7]])
+def test_start_and_estimate_reject_dest_that_is_no_list_of_codes(mode, dest):
     runner = Mock()
     client = client_for(runner)
-    fields = {"type": mode, "countries": ["ES"], "airports": airports}
+    fields = {"type": mode, "countries": ["ES"], "dest": dest}
 
     start = client.post("/api/searches", json=fields)
     estimate = client.post("/api/estimate", json=fields)
@@ -232,17 +230,17 @@ def test_start_and_estimate_reject_airports_that_are_no_list_of_codes(mode, airp
     assert start.get_json() == estimate.get_json()
     error = start.get_json()["error"]
     # The field is known; the value is what is wrong.
-    assert "airports" in error and "Unknown search field" not in error
+    assert "dest" in error and "Unknown search field" not in error
     runner.assert_not_called()
 
 
-def test_request_without_airports_keeps_the_configured_added_airport():
-    """LOG-DECISION-142: an older tab sends no ``airports`` at all."""
+def test_request_without_dest_keeps_the_configured_added_airport():
+    """LOG-DECISION-142 (Vue track): a body without ``dest`` keeps the default."""
     configured = DestinationChoice(countries=frozenset({"ES"}), added_codes=("LIS",))
     runner = Mock(return_value=SimpleNamespace(itineraries=list))
     client = client_for(runner, configured)
 
-    request = finished_request(client, runner, regions=[], countries=["ES"])
+    request = finished_request(client, runner, region=[], countries=["ES"])
 
     assert sorted(a.iata for a in request.destinations) == ["BCN", "LIS", "PMI"]
     assert request.explicit == frozenset({"LIS"})
@@ -252,17 +250,18 @@ DEST_PRESET = DestinationChoice(codes=("BCN", "LIS"))
 
 
 def preset_fields(client, mode):
-    defaults = client.get("/api/catalogs").get_json()["defaults"]
-    [preset] = defaults["regions"]
-    assert preset == defaults["configured_destination"]["id"]
+    catalog = client.get("/api/catalogs").get_json()
+    defaults = catalog["defaults"]
+    [preset] = defaults["region"]
+    assert preset == catalog["configured_destination"]["id"]
     start = date.fromisoformat(defaults["start"])
     fields = {
         "type": mode,
         "start": start.isoformat(),
         "end": (start + timedelta(days=2)).isoformat(),
-        "regions": [preset],
+        "region": [preset],
         "countries": [],
-        "airports": [],
+        "dest": [],
     }
     return fields, start
 
@@ -281,7 +280,7 @@ def test_roundtrip_fetches_codes_of_a_configured_dest_preset_alone(monkeypatch):
     client = client_for(run_search, DEST_PRESET)
     fetch = Mock(side_effect=fake_detail_results)
     monkeypatch.setattr(fli_api, "detail_results", fetch)
-    same_airports = {**fields, "regions": [], "airports": ["BCN", "LIS"]}
+    same_airports = {**fields, "region": [], "dest": ["BCN", "LIS"]}
     estimate = client.post("/api/estimate", json=fields)
     assert estimate.status_code == 200, estimate.get_json()
     assert (

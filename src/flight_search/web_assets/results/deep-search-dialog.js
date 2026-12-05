@@ -1,6 +1,11 @@
 import { computed, onMounted, ref } from '../vendor/vue.esm-browser.prod.js';
-import { closeDeepSearch, startCityDeepSearch, useStore } from '../store.js';
-import { dateLabel } from './format.js';
+import {
+  closeDeepSearch,
+  nothingLeft,
+  startCityDeepSearch,
+  useStore,
+} from '../store.js';
+import { dateLabel } from '../format.js';
 
 // The dialog of a city's deep search with the ways the server estimated
 // (design note §6.3). It is mounted for one opening of `store.dialog`.
@@ -12,9 +17,9 @@ export default {
     onMounted(() => element.value.showModal());
     const label = ({ kind, requests, pairs }) =>
       ({
-        next: `Nächste ${pairs} Paare bestätigen`,
-        all: 'Alle Tage dieser Stadt',
-        pair: 'Dieses Datumspaar prüfen',
+        next: `Confirm next ${pairs} pairs`,
+        all: 'All days of this city',
+        pair: 'Check this date pair',
       })[kind] + ` (≈ ${requests})`;
     const dialog = store.dialog;
     const run = store.runs[dialog.mode];
@@ -25,7 +30,7 @@ export default {
       element,
       label,
       // Greyed out, not hidden: it shows that this way has nothing left.
-      nothingLeft: ({ requests, pairs }) => requests === 0 && !pairs,
+      nothingLeft,
       dateLabel,
       close: () => closeDeepSearch(store),
       start: (choice) => startCityDeepSearch(store, choice),
@@ -38,17 +43,17 @@ export default {
       aria-labelledby="deep-dialog-title"
       @close="close"
     >
-      <h3 id="deep-dialog-title">Gezielt nachsuchen · {{ dialog.city }}</h3>
+      <h3 id="deep-dialog-title">Deep search · {{ dialog.city }}</h3>
       <p v-if="dialog.pair" class="muted">
-        Hinflug {{ dateLabel(dialog.pair.depart) }} · Rückflug {{
+        Outbound {{ dateLabel(dialog.pair.depart) }} · Return {{
         dateLabel(dialog.pair.ret) }}
       </p>
       <p class="muted">
-        Die Nachsuche läuft im Hintergrund; ≈ ist die Zahl zusätzlicher
-        Anfragen.
+        The deep search runs in the background; ≈ is the number of extra
+        requests.
       </p>
       <p v-if="!dialog.choices && !error" class="muted">
-        Anfragen werden geschätzt …
+        Estimating requests …
       </p>
       <div class="deep-choices">
         <button
@@ -62,7 +67,7 @@ export default {
         </button>
       </div>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <button type="button" @click="close">Schließen</button>
+      <button type="button" @click="close">Close</button>
     </dialog>
   `,
 };

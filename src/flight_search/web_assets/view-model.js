@@ -31,17 +31,98 @@ export function resultOrder({ key, ascending }) {
     a.rank - b.rank;
 }
 
-export function pairRows(pairs) {
-  return pairs.map((pair) => ({
+// Combinations of the same price: fewer stops, then shorter travel, then the
+// earlier outbound, then the earlier return (LOG-DECISION-91).
+function byCombinationRank(a, b) {
+  return (
+    a.keys.price - b.keys.price ||
+    a.keys.stops - b.keys.stops ||
+    a.keys.travel - b.keys.travel ||
+    a.outbound.departure.localeCompare(b.outbound.departure) ||
+    a.inbound.departure.localeCompare(b.inbound.departure)
+  );
+}
+
+// Every combination of an outbound flight of the date pair's city and
+// departure day with a return flight of its return day, over all airports.
+function datePairCombinations(
+  row,
+  { options, outbound_groups, returns_by_outbound },
+) {
+  return outbound_groups
+    .filter(
+      (group) => group.city_key === row.cityKey && group.date === row.depart,
+    )
+    .flatMap((group) =>
+      group.options.flatMap((outboundId) =>
+        (returns_by_outbound[outboundId] ?? [])
+          .filter((entry) => entry.date === row.ret)
+          .map((entry) => ({
+            id: `${outboundId}:${entry.id}`,
+            outboundId,
+            returnId: entry.id,
+            outbound: options[outboundId],
+            inbound: options[entry.id],
+            date: entry.date,
+            keys: entry.keys,
+            stay_minutes: entry.stay_minutes,
+          })),
+      ),
+    );
+}
+
+// A confirmed pair as the only combination of its row, for a date pair the
+// run lists no combination of; it keeps the links of the pair.
+function pairCombination(pair) {
+  return {
     id: pair.id,
+    outboundId: null,
+    returnId: null,
     pair,
-    city: pair.city,
-    country: pair.country,
-    cityKey: pair.city_key,
-    price: pair.total,
+    outbound: pair.outbound,
+    inbound: pair.return,
+    date: pair.return_date,
     keys: pair.keys,
-    rank: pair.rank,
-  }));
+    stay_minutes: pair.stay_minutes,
+  };
+}
+
+// One row of `Complete pairs` per date pair of a city (LOG-DECISION-89), with
+// all its combinations in the order of the sort; the first one gives the row
+// its keys (LOG-DECISION-90), the cheapest one its price, the lower bound the
+// city head and the fold name, and the confirmed pairs its rank.
+export function datePairRows(pairs, outboundChoices, sort) {
+  const rows = new Map();
+  for (const pair of pairs) {
+    const id = `${pair.city_key}|${pair.depart_date}|${pair.return_date}`;
+    const row = rows.get(id);
+    if (row) {
+      row.rank = Math.min(row.rank, pair.rank);
+      row.pairs.push(pair);
+      continue;
+    }
+    rows.set(id, {
+      id,
+      cityKey: pair.city_key,
+      city: pair.city,
+      country: pair.country,
+      depart: pair.depart_date,
+      ret: pair.return_date,
+      nights: pair.nights,
+      rank: pair.rank,
+      pairs: [pair],
+    });
+  }
+  return [...rows.values()].map(({ pairs: confirmed, ...row }) => {
+    const found = datePairCombinations(row, outboundChoices);
+    const combinations = (found.length ? found : confirmed.map(pairCombination))
+      .sort(byCombinationRank)
+      .map((combination, rank) => ({ ...combination, rank }))
+      .sort(resultOrder(sort));
+    const { keys } = combinations[0];
+    const price = Math.min(...combinations.map((each) => each.keys.price));
+    return { ...row, combinations, keys, price };
+  });
 }
 
 export function onewayRows({ cities, options }) {
@@ -129,19 +210,49 @@ export function cheapestByCity(rows) {
   return cheapest;
 }
 
+// How many rows of a city show before the rest folds away.
+export const shownPerCity = (data) => Math.max(1, data.per_city || 3);
+
 export function citiesOf(rows) {
   return new Set(rows.map((row) => row.cityKey)).size;
 }
 
 // The id to keep selected: the same one while it exists, else the best row
-// of its city, else the best row of all.
+// of its city among the previous rows, else the best row of all. Rows
+// without previous rows, like return flights, fall back to the best of all.
 export function keptSelection(rows, previous, id, sort) {
   if (rows.some((row) => row.id === id)) return id;
-  const cityKey = previous.find((row) => row.id === id)?.cityKey;
-  const city = rows.filter((row) => row.cityKey === cityKey);
+  const before = previous.find((row) => row.id === id);
+  const city = before
+    ? rows.filter((row) => row.cityKey === before.cityKey)
+    : [];
   return (
     [...(city.length ? city : rows)].sort(resultOrder(sort))[0]?.id ?? null
   );
+}
+
+// A connection of at least this many minutes is long (LOG-DECISION-76).
+const LONG_CONNECTION = 180;
+
+// One mark per connection of a flight: the airport it lands at, the airport
+// of the next flight (another one on a change of airport), its minutes and a
+// warning. `night` when it crosses midnight or lands before 05:00, before
+// `long` from LONG_CONNECTION.
+export function connectionMarks(option) {
+  return option.layovers.map((layover, index) => {
+    const { arrival } = option.legs[index];
+    const next = option.legs[index + 1];
+    const night =
+      arrival.slice(0, 10) !== next.departure.slice(0, 10) ||
+      arrival.slice(11, 16) < '05:00';
+    const long = layover.minutes >= LONG_CONNECTION;
+    return {
+      airport: layover.airport,
+      next: next.origin,
+      minutes: layover.minutes,
+      warning: night ? 'night' : long ? 'long' : null,
+    };
+  });
 }
 
 // Sort the compatible return flights projected by the backend.
@@ -151,108 +262,4 @@ export function returnEntries(row, sort) {
     .sort(resultOrder(sort));
   const cheapest = Math.min(...entries.map((entry) => entry.option.price));
   return { entries, cheapest };
-}
-
-export const MATRIX_PAGE_SIZE = 14;
-export const MATRIX_PREVIEW_SIZE = 15;
-
-function matrixRow(key, cells, city = null) {
-  const minimum = Object.values(cells).reduce(
-    (lowest, [, price]) =>
-      typeof price === 'number' ? Math.min(lowest, price) : lowest,
-    Infinity,
-  );
-  return { key, city, minimum, cells };
-}
-
-// Whether the matrix shows the date pairs of one city (round trip only).
-export function showsDatePairs(data, view) {
-  return data.type === 'roundtrip' && view.variant === 'pairs';
-}
-
-// The dates of the matrix columns: return days for date pairs, else
-// departure days.
-export function matrixAxis(data, view) {
-  return showsDatePairs(data, view) ? data.axis.ret : data.axis.depart;
-}
-
-// Each destination of one origin with its cheapest price, confirmed or
-// estimated, the cheapest first, a tie by name.
-export function matrixCityRows(data, origin) {
-  const byOrigin = data.matrix[origin];
-  const cellsByCity = data.type === 'roundtrip' ? byOrigin.overview : byOrigin;
-  return data.cities
-    .map((city) => matrixRow(city.key, cellsByCity[city.key], city))
-    .sort(
-      (a, b) => a.minimum - b.minimum || a.city.name.localeCompare(b.city.name),
-    );
-}
-
-// The city whose date pairs the matrix shows: the chosen one, else the
-// cheapest.
-export function matrixCity(data, origin, view) {
-  return view.city || matrixCityRows(data, origin)[0]?.key;
-}
-
-// The rows of the price matrix of one origin. For date pairs one row per
-// departure day of the city, each with a cell per return day; else the
-// destinations, cheapest first, those without a price only when the view
-// shows them.
-export function matrixRows(data, origin, view) {
-  const cities = matrixCityRows(data, origin);
-  if (!showsDatePairs(data, view))
-    return view.showEmpty
-      ? cities
-      : cities.filter((row) => Number.isFinite(row.minimum));
-  const city = matrixCity(data, origin, view);
-  const columns = data.axis.return_columns;
-  return (data.matrix[origin].pairs[city] ?? []).flatMap((cells, index) => {
-    if (!columns[index].length) return [];
-    const allowed = new Set(columns[index]);
-    return [
-      matrixRow(
-        data.axis.depart[index],
-        data.axis.ret.map(
-          (_, column) =>
-            cells[column] ?? [allowed.has(column) ? 'empty' : 'excluded'],
-        ),
-      ),
-    ];
-  });
-}
-
-// The dates of one page of the matrix.
-export function matrixDates(axis, page) {
-  const offset = page * MATRIX_PAGE_SIZE;
-  return axis.slice(offset, offset + MATRIX_PAGE_SIZE);
-}
-
-// The rows the matrix shows, each with the cells of the page; of the
-// destinations the top ones unless all are shown.
-export function visibleMatrixRows(rows, { page, showAll }) {
-  const offset = page * MATRIX_PAGE_SIZE;
-  const cities = rows.every((row) => row.city);
-  return (showAll || !cities ? rows : rows.slice(0, MATRIX_PREVIEW_SIZE)).map(
-    (row) => ({
-      ...row,
-      cells: row.cells.slice(offset, offset + MATRIX_PAGE_SIZE),
-    }),
-  );
-}
-
-// The return day of the overview cell of one city and outbound day, and the
-// other priced return days of that outbound day with their pair cells.
-export function overviewReturns(data, origin, cityKey, departure) {
-  const index = data.axis.depart.indexOf(departure);
-  const { overview, pairs } = data.matrix[origin];
-  const extra = overview[cityKey]?.[index]?.[2];
-  if (!extra) return null;
-  const row = pairs[cityKey][index];
-  return {
-    day: data.axis.ret[extra.return],
-    alternatives: extra.alternatives.map((column) => ({
-      day: data.axis.ret[column],
-      cell: row[column],
-    })),
-  };
 }

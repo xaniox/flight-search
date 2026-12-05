@@ -1,7 +1,13 @@
-import { computed } from '../vendor/vue.esm-browser.prod.js';
-import { currentRun, openDeepSearch, useStore } from '../store.js';
-import { currencyOf, lowestPrice } from '../view-model.js';
-import { countryName, money, priceRange } from './format.js';
+import { computed, watch } from '../vendor/vue.esm-browser.prod.js';
+import {
+  cityFullySearched,
+  currentRun,
+  openDeepSearch,
+  prefetchDeepSearch,
+  useStore,
+} from '../store.js';
+import { currencyOf, lowestPrice, shownPerCity } from '../view-model.js';
+import { countryName, money, priceRange } from '../format.js';
 
 // A city's result rows, the fold or button that shows more of them and the
 // deep search of the city (design note §6.3). The `row` slot renders one row.
@@ -20,7 +26,7 @@ export default {
     const run = computed(() => currentRun(store));
     const data = computed(() => run.value.data);
     const currency = computed(() => currencyOf(data.value));
-    const perCity = computed(() => Math.max(1, data.value.per_city || 3));
+    const perCity = computed(() => shownPerCity(data.value));
     const pending = computed(() => data.value.pending?.[props.cityKey]);
     const oneway = computed(() => props.panel === 'oneway');
     const limit = computed(
@@ -35,15 +41,25 @@ export default {
         Boolean(run.value.loading[props.cityKey]) ||
         run.value.actions[props.cityKey]?.status === 'running',
     );
+    // Each run estimates the deep search of the city ahead; a city with
+    // nothing left to search offers none.
+    watch(
+      () => run.value.url,
+      () => prefetchDeepSearch(store, props.cityKey),
+      { immediate: true },
+    );
+    const fullySearched = computed(
+      () => !searching.value && cityFullySearched(run.value, props.cityKey),
+    );
 
     const price = computed(() =>
       props.rows.length
-        ? `ab ${money(lowestPrice(props.rows), currency.value)}`
-        : `geschätzt ab ${money(pending.value.low, currency.value)}`,
+        ? `from ${money(lowestPrice(props.rows), currency.value)}`
+        : `estimated from ${money(pending.value.low, currency.value)}`,
     );
     const summary = computed(() => {
       const prices = rest.value.map((row) => row.price);
-      return `${rest.value.length} weitere · ${priceRange(Math.min(...prices), Math.max(...prices), currency.value)}`;
+      return `${rest.value.length} more · ${priceRange(Math.min(...prices), Math.max(...prices), currency.value)}`;
     });
 
     return {
@@ -51,9 +67,12 @@ export default {
       rest,
       folds,
       searching,
+      fullySearched,
       limit,
       oneway,
-      revealCount: computed(() => Math.min(perCity.value, rest.value.length)),
+      revealLabel: computed(
+        () => `Show ${Math.min(perCity.value, rest.value.length)} more`,
+      ),
       price,
       summary,
       deepSearch: () => openDeepSearch(store, props.cityKey, props.city),
@@ -71,10 +90,11 @@ export default {
         <button
           class="deep-btn"
           type="button"
-          :disabled="searching"
+          :disabled="searching || fullySearched"
+          :aria-busy="searching ? 'true' : null"
           @click="deepSearch"
         >
-          Gezielt nachsuchen …
+          {{ fullySearched ? 'Fully searched' : 'Deep search …' }}
         </button>
       </div>
       <div v-if="rows.length" class="group-list">
@@ -88,7 +108,7 @@ export default {
         type="button"
         @click="reveal"
       >
-        {{ revealCount }} weitere anzeigen
+        {{ revealLabel }}
       </button>
       <details
         v-else-if="rest.length"

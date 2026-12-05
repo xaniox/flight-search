@@ -8,34 +8,33 @@ import {
   startDeepSearch,
   startSearch,
 } from './api.js';
+import { weekdays } from './format.js';
 import { hasResults } from './view-model.js';
 import { inject, reactive } from './vendor/vue.esm-browser.prod.js';
 
 // The search form of each mode, kept in localStorage under its own key as the
-// entries the form would submit, in the order of its fields.
+// query of its link (see formLink).
 export const formKeys = {
   roundtrip: 'flight-search:roundtrip-search-input',
   oneway: 'flight-search:oneway-search-input',
 };
 // The weekdays as [code, label] and the time fields, in the order of the form.
-export const dayOptions = [
-  ['mon', 'Mo'],
-  ['tue', 'Di'],
-  ['wed', 'Mi'],
-  ['thu', 'Do'],
-  ['fri', 'Fr'],
-  ['sat', 'Sa'],
-  ['sun', 'So'],
-];
+export const dayOptions = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(
+  (code, index) => [code, weekdays[(index + 1) % 7]],
+);
 export const timeFields = [
-  { name: 'depart_after', label: 'Hinflug ab' },
-  { name: 'depart_before', label: 'Hinflug bis' },
-  { name: 'return_depart_after', label: 'Rückflug ab' },
-  { name: 'return_arrive_before', label: 'Rückkehr bis' },
+  { name: 'depart_after', label: 'Outbound after' },
+  { name: 'depart_before', label: 'Outbound before' },
+  { name: 'return_depart_after', label: 'Return after' },
+  { name: 'return_arrive_before', label: 'Arrive home before' },
 ];
 export const dayValues = dayOptions.map(([code]) => code);
 const timeNames = timeFields.map(({ name }) => name);
-const pickerFields = ['home', 'destination', 'airline_codes'];
+// The form, the request body, the defaults of /api/catalogs and the link share
+// the names of the fields (LOG-DECISION-112). The destination is three lists,
+// in the order of the link and of the destination picker (LOG-DECISION-113).
+const destinationFields = ['region', 'countries', 'dest'];
+const pickerFields = ['from', ...destinationFields, 'airlines'];
 const textFields = ['start', 'end', 'min_nights', 'max_nights'];
 const commonFields = [
   ...pickerFields,
@@ -52,12 +51,13 @@ export const roundtripOnly = new Set([
   'return_depart_after',
   'return_arrive_before',
 ]);
+// The fields in the order of the link.
 const fieldOrder = [
-  'home',
+  'from',
   'start',
   'end',
-  'destination',
-  'airline_codes',
+  ...destinationFields,
+  'airlines',
   'depart_days',
   'return_days',
   'min_nights',
@@ -74,10 +74,12 @@ export function emptyForm() {
 
 const text = (value) => (value == null ? '' : String(value));
 
+// A time as `HH:MM`, the only value a time field shows; `7` and `9:5` are
+// completed, anything else that is no time of day is dropped.
 function timeValue(raw) {
-  if (!raw) return '';
-  const [hours, minutes = '00'] = raw.trim().split(':');
-  return `${hours.padStart(2, '0')}:${minutes.padStart(2, '0')}`;
+  const match = /^(\d{1,2})(?::(\d{1,2}))?$/.exec(raw?.trim() ?? '');
+  if (!match || Number(match[1]) > 23 || Number(match[2] ?? 0) > 59) return '';
+  return `${match[1].padStart(2, '0')}:${(match[2] ?? '00').padStart(2, '0')}`;
 }
 
 // Days in week order, from short codes or names like `Fri` or `friday`.
@@ -87,12 +89,24 @@ function days(values) {
   );
 }
 
+// The entries of the query stored for `mode`, or null. A stored form without
+// its `mode`, such as one in the former format, is not read
+// (LOG-REQUIREMENT-36).
 function readSaved(mode) {
   try {
-    const entries = JSON.parse(localStorage.getItem(formKeys[mode]));
-    return Array.isArray(entries) ? new URLSearchParams(entries) : null;
+    const linked = linkedForm(localStorage.getItem(formKeys[mode]) ?? '');
+    return linked?.mode === mode ? linked.entries : null;
   } catch {
     return null;
+  }
+}
+
+// Whether storage holds a form of `mode` that readSaved does not read.
+function unreadSaved(mode) {
+  try {
+    return localStorage.getItem(formKeys[mode]) !== null && !readSaved(mode);
+  } catch {
+    return false;
   }
 }
 
@@ -104,10 +118,11 @@ function restoredForm(mode, defaults, choices, saved, source) {
       ? saved.getAll(name).filter((value) => offered.has(value))
       : [...defaults[name]];
   }
+  // A field the saved entries leave out is empty (LOG-DECISION-62).
   for (const name of textFields)
-    form[name] = text(saved?.get(name) ?? defaults[name]);
+    form[name] = text(saved ? saved.get(name) : defaults[name]);
   for (const name of timeNames)
-    form[name] = saved?.get(name) ?? timeValue(defaults[name]);
+    form[name] = timeValue(saved ? saved.get(name) : defaults[name]);
   for (const name of ['depart_days', 'return_days'])
     form[name] = days(
       saved?.getAll(name) ??
@@ -124,20 +139,29 @@ function restoredForm(mode, defaults, choices, saved, source) {
         ? [...source[name]]
         : source[name];
   }
-  form.destinationChanged =
-    form.destination.length !== defaults.destination.length ||
-    form.destination.some((value) => !defaults.destination.includes(value));
+  // Each destination list is compared with its default as a set.
+  form.destinationChanged = destinationFields.some(
+    (name) =>
+      form[name].length !== defaults[name].length ||
+      form[name].some((value) => !defaults[name].includes(value)),
+  );
   if (!saved && source?.destinationChanged) form.destinationChanged = true;
   return form;
 }
 
-// Restore the current mode from storage and fill missing fields from defaults.
-// Drop saved picker values that the catalogs no longer offer. Without a saved
-// form, `source` supplies shared fields and one-way defaults to all seven days.
-export function restoreForm(store, defaults, choices, source) {
+// Restore the current mode from the given entries, by default the saved form,
+// and fill missing fields from defaults. Drop picker values that the catalogs
+// no longer offer. Without entries, the form of the other mode supplies shared
+// fields and one-way defaults to all seven days.
+export function restoreForm(
+  store,
+  defaults,
+  choices,
+  entries = readSaved(store.mode),
+) {
   const mode = store.mode;
-  const saved = readSaved(mode);
-  if (!saved && !source) {
+  let source = null;
+  if (!entries) {
     const otherMode = mode === 'oneway' ? 'roundtrip' : 'oneway';
     source = store.forms[otherMode];
     if (!source) {
@@ -146,43 +170,125 @@ export function restoreForm(store, defaults, choices, source) {
         source = restoredForm(otherMode, defaults, choices, otherSaved);
     }
   }
-  const form = restoredForm(mode, defaults, choices, saved, source);
+  const form = restoredForm(mode, defaults, choices, entries, source);
   store.forms[mode] = form;
+  // A stored form that is not read gives way to the restored one.
+  if (!entries && unreadSaved(mode)) saveForm(store);
   return form;
 }
 
-// The entries the form submits, as `new FormData(form)` would list them.
-export function formEntries(form, mode = 'roundtrip') {
-  const entries = fieldOrder
-    .filter((name) => mode === 'roundtrip' || !roundtripOnly.has(name))
-    .flatMap((name) =>
-      [form[name]].flat().map((value) => [name, String(value)]),
-    );
-  if (form.allow_codeshare) entries.push(['allow_codeshare', 'on']);
-  return entries;
-}
-
+// The saved form keeps the query of its link, `mode` included.
 export function saveForm(store) {
   try {
     localStorage.setItem(
       formKeys[store.mode],
-      JSON.stringify(formEntries(store.forms[store.mode], store.mode)),
+      formLink(store.forms[store.mode], store.mode).slice(1),
     );
   } catch {
     // The form remains usable when storage is blocked or full.
   }
+  showLink(store);
 }
 
-// The body of search and estimate requests. Regions, countries and airports go
-// along only once the destination differs from, or was changed away from, the
+// The saved form and the shareable link share one query (LOG-DECISION-64,
+// -65, design note P2 §5.3): `mode` and the fields under the names of the CLI
+// options in snake_case, lists separated by commas, empty fields left out. A
+// field the query leaves out is empty, not the default (LOG-DECISION-62).
+// A region keeps its name: the configured destination of config.toml is the
+// region `configured` in the form and in the query, a name config.toml cannot
+// give a region (LOG-DECISION-66, -68).
+
+// The query of `form` in `mode` as a link, `?mode=…&from=…`. Commas and
+// colons stay unescaped, so that the address reads like the CLI.
+export function formLink(form, mode) {
+  const params = [['mode', mode]];
+  for (const name of fieldOrder) {
+    if (mode === 'oneway' && roundtripOnly.has(name)) continue;
+    const values = [form[name]].flat().map(String).filter(Boolean);
+    if (values.length) params.push([name, values.join(',')]);
+  }
+  // Codeshares are `allow_codeshare=true` while allowed (LOG-DECISION-70).
+  if (form.allow_codeshare) params.push(['allow_codeshare', 'true']);
+  const query = new URLSearchParams(params).toString();
+  return `?${query.replaceAll('%2C', ',').replaceAll('%3A', ':')}`;
+}
+
+// The mode of a query and its fields as the entries of the form, or null
+// without a valid mode. Parameters the form does not know stay unread.
+export function linkedForm(search) {
+  const params = new URLSearchParams(search);
+  const mode = params.get('mode');
+  if (!Object.hasOwn(formKeys, mode)) return null;
+  const entries = new URLSearchParams();
+  for (const name of fieldOrder) {
+    for (const value of params.getAll(name).flatMap((list) => list.split(',')))
+      if (value) entries.append(name, value);
+  }
+  // Only `true` allows codeshares; any other value is off.
+  if (params.get('allow_codeshare') === 'true')
+    entries.append('allow_codeshare', 'on');
+  return { mode, entries };
+}
+
+// Mirror the current form in the address without a new history entry
+// (LOG-DECISION-48). The entry is marked as mirrored, so that a reload, which
+// keeps it, opens no link: it takes the mode from the address and the entries
+// from the saved forms (LOG-DECISION-56).
+// Safari refuses more than 100 calls in 10 s; a refused call is repeated with
+// the form of then until the address holds it (LOG-DECISION-127).
+export const mirrored = { formLink: 'mirrored' };
+const LINK_RETRY_MS = 1000;
+const linkRetries = new WeakMap();
+
+function showLink(store) {
+  const form = store.forms[store.mode];
+  // Without history, as in tests, there is no address to mirror.
+  if (!form || typeof history === 'undefined') return;
+  try {
+    history.replaceState(mirrored, '', formLink(form, store.mode));
+  } catch {
+    if (linkRetries.has(store)) return;
+    const retry = () => {
+      linkRetries.delete(store);
+      showLink(store);
+    };
+    linkRetries.set(store, setTimeout(retry, LINK_RETRY_MS));
+  }
+}
+
+// The destination picker shows the three destination lists as one list of
+// `<field>:<code>` values, so that a region named like a country code stays
+// apart from it (design note R §5).
+export function destinationValue(name, code) {
+  return `${name}:${code}`;
+}
+
+export function destinationPick(form) {
+  return destinationFields.flatMap((name) =>
+    form[name].map((code) => destinationValue(name, code)),
+  );
+}
+
+// The three destination lists of the values a destination picker chose.
+export function pickedDestination(values) {
+  const lists = Object.fromEntries(destinationFields.map((name) => [name, []]));
+  for (const value of values) {
+    const colon = value.indexOf(':');
+    lists[value.slice(0, colon)]?.push(value.slice(colon + 1));
+  }
+  return lists;
+}
+
+// The body of search and estimate requests. The destination lists go along
+// only once the destination differs from, or was changed away from, the
 // configured one.
 export function searchFields(form, mode = 'roundtrip') {
   const fields = {
     start: form.start,
     end: form.end,
-    home: [...form.home],
+    from: [...form.from],
     depart_days: [...form.depart_days],
-    airline_codes: [...form.airline_codes],
+    airlines: [...form.airlines],
     allow_codeshare: form.allow_codeshare,
   };
   if (mode === 'roundtrip') {
@@ -191,15 +297,7 @@ export function searchFields(form, mode = 'roundtrip') {
     fields.max_nights = form.max_nights === '' ? null : Number(form.max_nights);
   }
   if (form.destinationChanged) {
-    fields.regions = form.destination
-      .filter((value) => value.startsWith('region:'))
-      .map((value) => value.slice(7));
-    fields.countries = form.destination
-      .filter((value) => value.startsWith('country:'))
-      .map((value) => value.slice(8));
-    fields.airports = form.destination
-      .filter((value) => value.startsWith('airport:'))
-      .map((value) => value.slice(8));
+    for (const name of destinationFields) fields[name] = [...form[name]];
   }
   for (const name of timeNames) {
     if (mode === 'roundtrip' || !roundtripOnly.has(name))
@@ -211,6 +309,7 @@ export function searchFields(form, mode = 'roundtrip') {
 export function switchMode(store, mode, defaults, choices) {
   store.mode = mode;
   if (!store.forms[mode]) restoreForm(store, defaults, choices);
+  showLink(store);
 }
 
 function defaultView() {
@@ -218,8 +317,13 @@ function defaultView() {
     sort: { key: 'price', ascending: true },
     tab: 'pairs',
     selectedOutbound: null,
-    // Open `n weitere` folds per panel, by city key.
+    // The id of the return flight chosen for the chosen outbound flight.
+    selectedReturn: null,
+    // Open `n more` folds per panel, by city key.
     folds: { pairs: {}, outbound: {} },
+    // The chosen combination and the open list of combinations per date
+    // pair: `{ open, chosen }` by the id of its row.
+    combinations: {},
     revealed: {},
     matrix: {
       origin: '',
@@ -233,14 +337,18 @@ function defaultView() {
 }
 
 const hiddenStatus = { shown: false, progress: null };
-const estimatesOnly = 'Nur Schätzungen aus Phase 1, siehe Preismatrix.';
+const estimatesOnly = 'Only phase-1 estimates, see the price matrix.';
 
 export function createStore() {
   return reactive({
     mode: 'roundtrip',
     forms: { oneway: null, roundtrip: null },
     runs: { oneway: null, roundtrip: null },
+    // The last request count, kept while the next one is pending.
     estimate: null,
+    estimatePending: false,
+    // The last error answer to the form: { mode, error, field, input }.
+    answer: null,
     active: null,
     // The open deep-search dialog: { mode, url, cityKey, city, pair, choices }.
     dialog: null,
@@ -258,23 +366,48 @@ export const useStore = () => inject(storeKey);
 
 const cancelEstimates = new WeakMap();
 
-export function updateEstimate(store, fields, validationMessage) {
+// The answer of the server to `fields` (with their `type`): an input error
+// (400) with the form field it names, else a failure that does not hold the
+// search back. `searched` marks the answer to a search start.
+function answerOf(fields, error, searched = false) {
+  return {
+    mode: fields.type,
+    request: JSON.stringify(fields),
+    searched,
+    error: error.message,
+    field: error.field ?? null,
+    input: error.status === 400,
+  };
+}
+
+// Estimate `fields` after 300 ms without edits. The last count stays while the
+// new one is pending (LOG-DECISION-47); an invalid form gets no estimate, and
+// the stale answer of the server goes.
+export function updateEstimate(store, fields, invalid = false) {
   cancelEstimates.get(store)?.();
   cancelEstimates.delete(store);
-  store.estimate = validationMessage ? { error: validationMessage } : null;
-  if (!fields || validationMessage) return;
+  store.estimatePending = false;
+  if (invalid) store.answer = null;
+  if (!fields || invalid) return;
 
+  store.estimatePending = true;
   const controller = new AbortController();
   const timer = setTimeout(async () => {
-    let estimate;
+    let estimate = null;
+    let answer = null;
     try {
       estimate = await estimateSearch(fields, controller.signal);
     } catch (error) {
-      estimate = { error: error.message };
+      answer = answerOf(fields, error);
     }
     if (controller.signal.aborted) return;
     cancelEstimates.delete(store);
-    store.estimate = estimate;
+    store.estimatePending = false;
+    // A count for the same fields does not undo the rejection of their search.
+    const rejected =
+      store.answer?.searched && store.answer.request === JSON.stringify(fields);
+    if (answer || !rejected) store.answer = answer;
+    if (estimate) store.estimate = estimate;
   }, 300);
 
   cancelEstimates.set(store, () => {
@@ -287,11 +420,18 @@ export function currentRun(store) {
   return store.runs[store.mode];
 }
 
+// The link that books a combination of the run as one round trip.
+export function bookingLink(runUrl, outboundId, returnId) {
+  const query = new URLSearchParams({ outbound: outboundId, return: returnId });
+  return `${runUrl}/booking?${query}`;
+}
+
 export function showRun(store, url, data, mode = store.mode, submitted = null) {
   leaveRun(store.runs[mode]);
   // By city key: `loading` while a deep search starts, `errors` when it could
   // not start, `actions` its deep searches, local starts merged with what the
-  // server reports, and `dismissed` once its finished notice was closed.
+  // server reports, `dismissed` once its finished notice was closed, and
+  // `estimates` the ways of its deep search as estimated ahead.
   store.runs[mode] = {
     url,
     data,
@@ -300,6 +440,7 @@ export function showRun(store, url, data, mode = store.mode, submitted = null) {
     errors: {},
     actions: {},
     dismissed: {},
+    estimates: {},
   };
   store.views[mode] = defaultView();
 }
@@ -346,23 +487,23 @@ function showEndStatus(store, mode) {
   const { data, warnings } = store.runs[mode];
   if (!hasResults(mode, data)) {
     if (mode === 'oneway') {
-      setStatus(store, mode, 'Keine Einwegflüge gefunden', warnings);
+      setStatus(store, mode, 'No one-way flights found', warnings);
     } else {
       setStatus(
         store,
         mode,
-        'Keine bestätigten Paare gefunden',
-        warnings || 'Passe die Suchfilter oder den Zeitraum an.',
+        'No confirmed pairs found',
+        warnings || 'Adjust the search filters or the date range.',
       );
     }
   } else if (mode === 'roundtrip' && !data.pairs.length) {
     setStatus(
       store,
       mode,
-      'Keine bestätigten Paare gefunden',
+      'No confirmed pairs found',
       [estimatesOnly, warnings].filter(Boolean).join(' '),
     );
-  } else if (warnings) setStatus(store, mode, 'Suche abgeschlossen', warnings);
+  } else if (warnings) setStatus(store, mode, 'Search finished', warnings);
   else store.statuses[mode] = { ...hiddenStatus };
 }
 
@@ -370,6 +511,8 @@ const activeSearches = new WeakMap();
 
 export async function submitSearch(store, fields, confirmCancellation) {
   const mode = store.mode;
+  // After Search flights the address holds the search (LOG-DECISION-48, -127).
+  showLink(store);
   const previous = activeSearches.get(store);
   if (store.switchingSearch || previous?.mode === mode) return;
   if (previous) {
@@ -382,9 +525,9 @@ export async function submitSearch(store, fields, confirmCancellation) {
       if (url) await cancelSearch(url);
       previous.controller.abort();
       if (activeSearches.get(store) === previous)
-        setStatus(store, previous.mode, 'Suche abgebrochen');
+        setStatus(store, previous.mode, 'Search cancelled');
     } catch (error) {
-      setStatus(store, mode, 'Suche fehlgeschlagen', error.message, null, true);
+      setStatus(store, mode, 'Search failed', error.message, null, true);
       return;
     } finally {
       store.switchingSearch = false;
@@ -397,7 +540,7 @@ export async function submitSearch(store, fields, confirmCancellation) {
   const job = { mode, controller, started };
   activeSearches.set(store, job);
   store.active = { mode };
-  setStatus(store, mode, 'Suche wird vorbereitet', '', {});
+  setStatus(store, mode, 'Preparing', '', {});
   try {
     const url = await started;
     const state = await pollSearch(
@@ -416,7 +559,7 @@ export async function submitSearch(store, fields, confirmCancellation) {
     );
     if (controller.signal.aborted || activeSearches.get(store) !== job) return;
     if (state.status === 'cancelled') {
-      setStatus(store, mode, 'Suche abgebrochen');
+      setStatus(store, mode, 'Search cancelled');
       return;
     }
     const { result } = state;
@@ -424,8 +567,15 @@ export async function submitSearch(store, fields, confirmCancellation) {
     store.runs[mode].warnings = state.warnings.join(' ');
     showEndStatus(store, mode);
   } catch (error) {
-    if (!controller.signal.aborted)
-      setStatus(store, mode, 'Suche fehlgeschlagen', error.message, null, true);
+    if (controller.signal.aborted) return;
+    // Invalid input stands at its field; the status keeps runtime failures.
+    // A late rejection of fields the form no longer holds marks nothing.
+    if (error.status === 400) {
+      const current = searchFields(store.forms[mode], mode);
+      if (JSON.stringify(current) === JSON.stringify(fields))
+        store.answer = answerOf({ type: mode, ...fields }, error, true);
+      store.statuses[mode] = { ...hiddenStatus };
+    } else setStatus(store, mode, 'Search failed', error.message, null, true);
   } finally {
     if (activeSearches.get(store) === job) {
       activeSearches.delete(store);
@@ -480,8 +630,13 @@ function takeState(store, run, mode, { result, warnings }, sent) {
     showEndStatus(store, mode);
   }
   for (const [cityKey, action] of Object.entries(actions)) {
-    if (before[cityKey]?.status === 'running' && action.new)
-      openFolds(store, cityKey, mode);
+    if (before[cityKey]?.status !== 'running' || action.status === 'running')
+      continue;
+    if (action.new) openFolds(store, cityKey, mode);
+    // The ended deep search outdates the estimate ahead of its city.
+    delete run.estimates[cityKey];
+    estimatesAsked.get(run)?.delete(cityKey);
+    if (store.runs[mode] === run) prefetchDeepSearch(store, cityKey, mode);
   }
 }
 
@@ -531,6 +686,49 @@ export async function openDeepSearch(store, cityKey, city, pair = null) {
     dialog.choices = choices;
   } catch (error) {
     dialog.error = error.message;
+  }
+}
+
+// A way of a deep search with neither requests nor pairs left has nothing
+// left to search; the dialog greys it out.
+export function nothingLeft({ requests, pairs }) {
+  return requests === 0 && !pairs;
+}
+
+// A city whose every way has nothing left is fully searched.
+export function fullySearched(choices) {
+  return (
+    Array.isArray(choices) && choices.length > 0 && choices.every(nothingLeft)
+  );
+}
+
+export function cityFullySearched(run, cityKey) {
+  return fullySearched(run?.estimates[cityKey]);
+}
+
+// Counts the estimates ahead; by run, the count of the latest one of each
+// city key. Only the answer to the latest one counts.
+let estimatesSent = 0;
+const estimatesAsked = new WeakMap();
+
+// Estimates the ways of a city's deep search ahead, once per run and city,
+// so that its card can tell a city with nothing left to search. Without the
+// estimate, while it is on its way or after it failed, the dialog estimates
+// on its own.
+export async function prefetchDeepSearch(store, cityKey, mode = store.mode) {
+  const run = store.runs[mode];
+  if (!run) return;
+  if (!estimatesAsked.has(run)) estimatesAsked.set(run, new Map());
+  const asked = estimatesAsked.get(run);
+  if (asked.has(cityKey)) return;
+  const sent = (estimatesSent += 1);
+  asked.set(cityKey, sent);
+  try {
+    const { choices } = await deepSearchChoices(run.url, cityKey);
+    if (store.runs[mode] === run && asked.get(cityKey) === sent)
+      run.estimates[cityKey] = choices;
+  } catch {
+    // The card keeps offering the deep search.
   }
 }
 

@@ -10,7 +10,15 @@ from flight_search.config import WEEKDAY_NAMES
 
 
 class DateError(ValueError):
-    """Invalid date range or weekday specification."""
+    """Invalid date range or weekday specification.
+
+    ``field`` names the query attribute the error concerns, where the check
+    knows it.
+    """
+
+    def __init__(self, message: str, *, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +41,7 @@ def parse_date(value: str) -> date:
 def parse_weekdays(values: list[str] | tuple[str, ...]) -> frozenset[int]:
     """Parse weekday names/abbreviations into Monday=0 indices."""
     if not values:
-        raise DateError("At least one weekday is required")
+        raise DateError("At least one weekday is required.")
     result: set[int] = set()
     for raw in values:
         for token in raw.replace(",", " ").split():
@@ -48,11 +56,13 @@ def parse_weekdays(values: list[str] | tuple[str, ...]) -> frozenset[int]:
 
 def _validate_range(start: date, end: date, min_nights: int, max_nights: int) -> None:
     if start > end:
-        raise DateError(f"Start date {start} is after end date {end}")
+        raise DateError("End date is before the start date.", field="end")
     if min_nights < 0:
-        raise DateError("min_nights must be >= 0")
+        raise DateError("Min. nights must be 0 or more.", field="min_nights")
     if max_nights < min_nights:
-        raise DateError("max_nights must be >= min_nights")
+        raise DateError(
+            "Max. nights must not be less than min. nights.", field="max_nights"
+        )
 
 
 def _count_weekday(start: int, end: int, weekday: int) -> int:

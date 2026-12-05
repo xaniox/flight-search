@@ -97,29 +97,29 @@ def test_web_search_logs_phases_and_actual_city_load_requests(
         "return_days": ["sun"],
         "min_nights": 2,
         "max_nights": 2,
-        "regions": [],
+        "region": [],
         "countries": ["PT"],
     }
     search_logs = []
     loads = []
 
-    def search(client):
+    def search(client, pairs=1):
         path = start_search(client, **search_fields)
         state = wait_for_final_state(client, path)
         assert state["status"] == "done", state
         result = state["result"]
-        assert len(result["pairs"]) == 1
-        assert result["pairs"][0]["city"] == "Lisbon"
+        assert len(result["pairs"]) == pairs
+        assert {pair["city"] for pair in result["pairs"]} == {"Lisbon"}
         choices = client.get(deep_url(path, LISBON)).get_json()["choices"]
         return path, next(c["requests"] for c in choices if c["kind"] == "next")
 
-    def load(client, path, expected_requests):
+    def load(client, path, expected_requests, pairs=2):
         before = len(attempts)
         revision = current_revision(client, path)
         response = client.post(deep_url(path, LISBON), json={"kind": "next"})
         assert response.status_code == 202, response.get_json()
         result = wait_for_completion(client, path, LISBON, "done", newer_than=revision)
-        assert len(result["pairs"]) == 2
+        assert len(result["pairs"]) == pairs
         assert len(attempts) - before == 2 * expected_requests
         loads.append((expected_requests, capsys.readouterr().err))
 
@@ -130,10 +130,15 @@ def test_web_search_logs_phases_and_actual_city_load_requests(
         search_logs.append(capsys.readouterr().err)
         load(client, path, planned_requests)
 
-        warm_path, warm_planned_requests = search(client)
+        # The warm search loads both pairs from the cache; the next one is new.
+        warm_path, warm_planned_requests = search(client, pairs=2)
         assert warm_planned_requests == planned_requests
         search_logs.append(capsys.readouterr().err)
-        load(client, warm_path, 0)
+        # Another search fetches that pair, so the warm load finds it cached.
+        other_path, _ = search(client, pairs=2)
+        capsys.readouterr()
+        load(client, other_path, planned_requests, pairs=3)
+        load(client, warm_path, 0, pairs=3)
 
         # Make a real Cache diagnostic without writing to a user's cache.
         for record in tmp_path.rglob("*.json"):

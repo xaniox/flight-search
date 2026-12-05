@@ -501,7 +501,9 @@ def test_more_than_thirteen_origins_abort(cache_dir, capsys, transport):
     base = ("oneway", "--from", origins, "--start", "2027-03-05", "--end", "2027-03-07")
 
     assert _run(cache_dir, "--countries", "IT", base=base) == 2
-    assert "at most 13 origin airports" in capsys.readouterr().err
+    assert (
+        "At most 13 home airports can be searched at once." in capsys.readouterr().err
+    )
     assert transport.calls == []
 
 

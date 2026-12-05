@@ -33,9 +33,9 @@ def test_oneway_estimate_and_job_use_the_same_days_and_warn_without_a_budget(
         "type": "oneway",
         "start": start.isoformat(),
         "end": (start + timedelta(days=days - 1)).isoformat(),
-        "regions": [],
+        "region": [],
         "countries": ["PT"],
-        "airline_codes": [],
+        "airlines": [],
     }
     fetch = Mock(side_effect=fake_detail_results)
     monkeypatch.setattr(fli_api, "detail_results", fetch)

@@ -1,19 +1,60 @@
 """Shared validation and resources for preparing searches."""
 
+from collections.abc import Callable
+from datetime import time
 from pathlib import Path
 from typing import Protocol
 
 from flight_search.airports import AirportInfo
 from flight_search.cache import Cache, default_cache_dir, parse_duration
+from flight_search.dates import DateError
 from flight_search.fli_api import RequestBudget
+from flight_search.windows import TimeWindowError, parse_clock
 
 
 class SearchInputError(ValueError):
-    """Invalid search parameters."""
+    """Invalid search parameters.
 
-    def __init__(self, message: str, *, warnings: tuple[str, ...] = ()) -> None:
+    ``field`` names the query attribute the error concerns; ``None`` means it
+    concerns several fields or none the form shows.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        warnings: tuple[str, ...] = (),
+        field: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.warnings = warnings
+        self.field = field
+
+
+def checked[T](
+    error: Callable[..., ValueError],
+    field: str | None,
+    parse: Callable[..., T],
+    *args: object,
+    **kwargs: object,
+) -> T:
+    """``parse(...)``, a date or time error raised as ``error`` of ``field``.
+
+    The field the parser names itself wins, as for a date range.
+    """
+    try:
+        return parse(*args, **kwargs)
+    except (DateError, TimeWindowError) as exc:
+        raise error(str(exc), field=exc.field or field) from exc
+
+
+def checked_clock(
+    error: Callable[..., ValueError], field: str, value: str | None
+) -> time | None:
+    """The optional clock time ``value`` of ``field``, checked like ``checked``."""
+    if not value:
+        return None
+    return checked(error, field, parse_clock, value)
 
 
 class AirlineError(SearchInputError):

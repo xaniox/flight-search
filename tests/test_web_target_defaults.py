@@ -54,10 +54,10 @@ def test_adding_country_keeps_configured_country_and_radius_together():
     catalog = client.get("/api/catalogs").get_json()
     defaults = catalog["defaults"]
     assert defaults["countries"] == []
-    [preset] = defaults["regions"]
+    [preset] = defaults["region"]
     assert preset in catalog["regions"]
 
-    path = start_search(client, regions=[preset], countries=["PT"])
+    path = start_search(client, region=[preset], countries=["PT"])
     state = wait_for_final_state(client, path)
     assert state["status"] == "done", state
     runner.assert_called_once()
@@ -68,5 +68,5 @@ def test_adding_country_keeps_configured_country_and_radius_together():
 def test_simple_weekend_default_preserves_its_existing_region_id():
     client = browser_with_target(DestinationChoice(region="weekend"), Mock())
     defaults = client.get("/api/catalogs").get_json()["defaults"]
-    assert defaults["regions"] == ["weekend"]
+    assert defaults["region"] == ["weekend"]
     assert defaults["countries"] == []

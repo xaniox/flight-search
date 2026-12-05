@@ -182,20 +182,23 @@ def test_confirmation_fetches_an_explicit_airport_whose_single_fetch_failed(
     assert {"BCN", "GRO", "REU"} in out_codes
 
 
-def test_confirming_the_next_candidate_reuses_single_fetches(monkeypatch, tmp_path):
-    from flight_search.search import (
-        add_confirmed,
-        fetch_unconfirmed,
-        missing_fetches,
-        next_candidates,
-    )
+def test_fetch_unconfirmed_reuses_single_fetches_without_a_request(
+    monkeypatch, tmp_path
+):
+    from flight_search.search import add_confirmed, fetch_unconfirmed, missing_fetches
 
     fetches = _count_leg_fetches(monkeypatch)
-    result, _, cache = _search(
+    searched, _, cache = _search(
         monkeypatch, tmp_path, explicit=frozenset({"LIS"}), per_city=1
     )
-    lisbon = next(c.city.key for c in result.candidates if c.city.codes == ("LIS",))
-    following = next_candidates(result, lisbon, 1)
+    lisbon = next(c.city.key for c in searched.candidates if c.city.codes == ("LIS",))
+    # A search confirms every pair of a city of explicit airports by itself
+    # (load_known); without its keys the result asks fetch_unconfirmed for them.
+    result = replace(
+        searched,
+        options={key: v for key, v in searched.options.items() if key[0] != lisbon},
+    )
+    following = [c for c in result.candidates if c.city.key == lisbon][:1]
     assert following
 
     assert missing_fetches(result, following) == []
@@ -207,6 +210,10 @@ def test_confirming_the_next_candidate_reuses_single_fetches(monkeypatch, tmp_pa
 
     assert fetches == []
     candidate = following[0]
+    assert set(fetched) == {
+        (lisbon, candidate.pair.depart, "out"),
+        (lisbon, candidate.pair.ret, "ret"),
+    }
     assert more.options[(lisbon, candidate.pair.depart, "out")]
     assert more.options[(lisbon, candidate.pair.ret, "ret")]
 

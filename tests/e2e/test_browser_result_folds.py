@@ -1,6 +1,6 @@
 """Folds of the result area keep their state per city (LOG-DECISION-65).
 
-When a city's deep search confirms more pairs, its ``n weitere`` fold opens; a
+When a city's deep search confirms more pairs, its ``n more`` fold opens; a
 fold the user opened in another city stays open instead of closing with a full
 re-render.
 """
@@ -8,13 +8,22 @@ re-render.
 from __future__ import annotations
 
 from playwright.sync_api import Page, expect
-from test_browser_search import ONE_PER_CITY, city_group, confirm_next, search
+from test_browser_search import (
+    TWO_PER_CITY,
+    city_group,
+    confirm_next,
+    search,
+    show_one_card_per_city,
+)
 
 
-@ONE_PER_CITY
+@TWO_PER_CITY
 def test_loading_more_keeps_the_open_fold_of_another_city_open(
     page: Page, app_url: str
 ):
+    # One card per date pair (design note P4): each city's second date pair
+    # waits in its fold.
+    show_one_card_per_city(page)
     search(page, app_url)
     rome = city_group(page, "#pairs", "Rome")
     lisbon = city_group(page, "#pairs", "Lisbon")

@@ -9,7 +9,7 @@ def test_completed_browser_search_reports_incomplete_discovery():
         return SimpleNamespace(itineraries=list)
 
     client = app_for(runner).test_client()
-    path = start_search(client, regions=["europe"])
+    path = start_search(client, region=["europe"])
     state = wait_for_final_state(client, path)
 
     assert state["status"] == "done", state

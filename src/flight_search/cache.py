@@ -108,6 +108,19 @@ class Cache:
         self._hit()
         return raw.get("payload")
 
+    def fresh(self, key: dict[str, Any]) -> bool:
+        """Whether an entry under ``key`` lies within the TTL, without reading it.
+
+        The age comes from the file time, which ``put`` sets when it writes.
+        """
+        if not self.active:
+            return False
+        try:
+            modified = self._path(key).stat().st_mtime
+        except OSError:
+            return False
+        return datetime.now(UTC).timestamp() - modified <= self.ttl.total_seconds()
+
     def put(self, key: dict[str, Any], payload: Any) -> None:
         if not self.active:
             return

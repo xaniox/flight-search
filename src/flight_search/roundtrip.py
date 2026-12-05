@@ -7,10 +7,10 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 from flight_search.airports import AirportInfo, load_airports
+from flight_search.cache import Cache
 from flight_search.candidates import request_estimate
 from flight_search.config import Coordinate, SearchSettings
 from flight_search.dates import (
-    DateError,
     count_date_pairs,
     count_feasible_dates,
     expand_date_pairs,
@@ -24,19 +24,17 @@ from flight_search.destinations import (
     explicit_codes,
     select_destinations,
 )
+from flight_search.discover import discovery_jobs, plan_batches
 from flight_search.fli_api import destination_batch_size, resolve_airport
 from flight_search.search import SearchRequest
 from flight_search.search_setup import (
     AirportLoader,
     SearchInputError,
+    checked,
+    checked_clock,
     parse_airline_codes,
 )
-from flight_search.windows import (
-    DepartureWindow,
-    ReturnWindow,
-    TimeWindowError,
-    parse_clock,
-)
+from flight_search.windows import DepartureWindow, ReturnWindow
 
 
 class RoundtripError(SearchInputError):
@@ -138,51 +136,67 @@ def prepare_roundtrip(
     airline_source: str = "airline_codes",
 ) -> RoundtripPlan:
     """Resolve inputs and estimate a search without creating resources or running it."""
-    try:
-        start = parse_date(query.start)
-        end = parse_date(query.end)
-        depart_days = parse_weekdays(query.depart_days)
-        return_days = parse_weekdays(query.return_days)
-        depart_count, return_count = count_feasible_dates(
-            start, end, depart_days, return_days, query.min_nights, query.max_nights
-        )
-        depart_window = DepartureWindow(
-            after=parse_clock(query.depart_after) if query.depart_after else None,
-            before=parse_clock(query.depart_before) if query.depart_before else None,
-        )
-        return_window = ReturnWindow(
-            depart_after=parse_clock(query.return_depart_after)
-            if query.return_depart_after
-            else None,
-            arrive_before=parse_clock(query.return_arrive_before)
-            if query.return_arrive_before
-            else None,
-        )
-    except (DateError, TimeWindowError) as exc:
-        raise RoundtripError(str(exc)) from exc
+    start = checked(RoundtripError, "start", parse_date, query.start)
+    end = checked(RoundtripError, "end", parse_date, query.end)
+    depart_days = checked(
+        RoundtripError, "depart_days", parse_weekdays, query.depart_days
+    )
+    return_days = checked(
+        RoundtripError, "return_days", parse_weekdays, query.return_days
+    )
+    depart_count, return_count = checked(
+        RoundtripError,
+        None,
+        count_feasible_dates,
+        start,
+        end,
+        depart_days,
+        return_days,
+        query.min_nights,
+        query.max_nights,
+    )
+    depart_window = checked(
+        RoundtripError,
+        None,
+        DepartureWindow,
+        after=checked_clock(RoundtripError, "depart_after", query.depart_after),
+        before=checked_clock(RoundtripError, "depart_before", query.depart_before),
+    )
+    return_window = checked(
+        RoundtripError,
+        None,
+        ReturnWindow,
+        depart_after=checked_clock(
+            RoundtripError, "return_depart_after", query.return_depart_after
+        ),
+        arrive_before=checked_clock(
+            RoundtripError, "return_arrive_before", query.return_arrive_before
+        ),
+    )
     airlines = parse_airline_codes(query.airline_codes, source=airline_source)
 
     if start < today:
-        raise RoundtripError(f"start date {start} is in the past.")
+        raise RoundtripError("Start date is in the past.", field="start")
     if not depart_count:
         raise RoundtripError(
-            "no departure/return date pairs match the "
-            "weekday and night constraints inside the range."
+            "No departure and return dates in the range match the weekdays and nights."
         )
     home = query.home
     if not home:
-        raise RoundtripError("at least one home airport is required.")
+        raise RoundtripError("At least one home airport is required.", field="home")
     if len(home) > 8:
         raise RoundtripError(
-            "at most 8 home airports can be searched "
-            "at once (Google accepts 14 airports per request and large metros "
-            "use up to 6 destination airports)."
+            "At most 8 home airports can be searched at once; "
+            "Google accepts 14 airports per request.",
+            field="home",
         )
     for code in home:
         try:
             resolve_airport(code)
         except ValueError as exc:
-            raise RoundtripError(f"unknown home airport code {code!r}.") from exc
+            raise RoundtripError(
+                f"Unknown home airport code {code}.", field="home"
+            ) from exc
 
     if destination_resolver is None:
         destinations, warnings = resolve_roundtrip_destinations(
@@ -192,7 +206,9 @@ def prepare_roundtrip(
         destinations, warnings = destination_resolver()
     if not destinations:
         raise RoundtripError(
-            "no destination airports selected.", warnings=tuple(warnings)
+            "No destination airports selected.",
+            warnings=tuple(warnings),
+            field="destination",
         )
 
     explicit = explicit_codes(query.destination) & {a.iata for a in destinations}
@@ -242,3 +258,28 @@ def prepare_roundtrip(
         depart_dates=tuple(depart_dates),
         return_dates=tuple(return_dates),
     )
+
+
+def uncached_requests(plan: RoundtripPlan, cache: Cache) -> int:
+    """The estimate with only the discovery fetches not fresh in the cache.
+
+    The confirmations stay an upper bound: which of them the cache answers
+    depends on the outcome of discovery.
+    """
+    request = plan.request
+    size = destination_batch_size(len(request.home), request.batch_size)
+    batches, singles = plan_batches(
+        (a.iata for a in request.destinations), request.explicit, size
+    )
+    jobs = discovery_jobs(
+        request.home,
+        batches,
+        singles,
+        plan.depart_dates,
+        plan.return_dates,
+        request.settings,
+        request.depart_window,
+        request.return_window,
+    )
+    discovery = sum(not cache.fresh(key) for *_, key in jobs)
+    return discovery + (request.max_candidates * 2 if batches else 0)

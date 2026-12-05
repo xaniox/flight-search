@@ -1,6 +1,7 @@
 """Layout and pointer interaction on the round-trip search form."""
 
 import pytest
+from picker_controls import combobox, field, listbox, option
 from playwright.sync_api import Locator, Page, expect
 
 
@@ -8,7 +9,7 @@ from playwright.sync_api import Locator, Page, expect
 def desktop_form(page: Page, app_url: str) -> Page:
     page.set_viewport_size({"width": 1000, "height": 750})
     page.goto(app_url)
-    expect(page.get_by_role("button", name="Flüge suchen")).to_be_enabled()
+    expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
     return page
 
 
@@ -21,11 +22,11 @@ def bounds(control: Locator):
 def test_dates_and_pickers_start_on_the_same_line(desktop_form: Page):
     page = desktop_form
     controls = {
-        "Abflughäfen": page.locator("#home-picker summary"),
-        "Von": page.get_by_label("Von", exact=True),
-        "Bis": page.get_by_label("Bis", exact=True),
-        "Ziele": page.locator("#destination-picker summary"),
-        "Airlines": page.locator("#airline-picker summary"),
+        "Home airports": field(page, "Home airports"),
+        "Start": page.get_by_label("Start", exact=True),
+        "End": page.get_by_label("End", exact=True),
+        "Destinations": field(page, "Destinations"),
+        "Airlines": field(page, "Airlines"),
     }
     boxes = {label: bounds(control) for label, control in controls.items()}
     tops = {label: box["y"] for label, box in boxes.items()}
@@ -33,7 +34,7 @@ def test_dates_and_pickers_start_on_the_same_line(desktop_form: Page):
 
     single_line_heights = {
         label: boxes[label]["height"]
-        for label in ("Abflughäfen", "Von", "Bis", "Airlines")
+        for label in ("Home airports", "Start", "End", "Airlines")
     }
     assert max(single_line_heights.values()) - min(single_line_heights.values()) <= 1, (
         single_line_heights
@@ -41,8 +42,8 @@ def test_dates_and_pickers_start_on_the_same_line(desktop_form: Page):
 
 
 def test_wrapped_destination_chip_leaves_space_to_its_right(desktop_form: Page):
-    summary = desktop_form.locator("#destination-picker summary")
-    chip = summary.get_by_text("Europa und angrenzende Länder", exact=True)
+    summary = field(desktop_form, "Destinations")
+    chip = summary.get_by_text("Europe and neighbouring countries", exact=True)
     assert chip.evaluate(
         """chip => {
             const text = document.createRange();
@@ -56,19 +57,19 @@ def test_wrapped_destination_chip_leaves_space_to_its_right(desktop_form: Page):
 
 
 @pytest.mark.parametrize(
-    ("picker", "search_name", "query", "option_name"),
+    ("search_name", "query", "option_name"),
     [
-        ("home", "Flughäfen suchen", "FRA", "FRA"),
-        ("destination", "Zielregionen und Länder suchen", "Italien", "Italien"),
-        ("airline", "Airlines suchen", "LH", "LH · Lufthansa"),
+        ("Home airports", "FRA", "FRA"),
+        ("Destinations", "Italy", "Italy"),
+        ("Airlines", "LH", "LH · Lufthansa"),
     ],
 )
 def test_open_picker_search_box_and_choice_are_reachable(
-    desktop_form: Page, picker: str, search_name: str, query: str, option_name: str
+    desktop_form: Page, search_name: str, query: str, option_name: str
 ):
     page = desktop_form
-    page.locator(f"#{picker}-picker summary").click()
-    search = page.get_by_role("searchbox", name=search_name)
+    search = combobox(page, search_name)
+    search.click(timeout=5000)
     box = bounds(search)
     for x in (box["x"] + 4, box["x"] + box["width"] / 2, box["x"] + box["width"] - 4):
         for y in (box["y"] + 4, box["y"] + box["height"] - 4):
@@ -78,55 +79,47 @@ def test_open_picker_search_box_and_choice_are_reachable(
             )
             assert receives_pointer, f"{search_name} is covered at ({x:.1f}, {y:.1f})"
     search.fill(query)
-    option = page.get_by_role("checkbox", name=option_name)
-    option.set_checked(not option.is_checked(), timeout=2000)
+    row = option(page, search_name, option_name)
+    selected = row.get_attribute("aria-selected", timeout=2000)
+    row.click(timeout=2000)
+    expect(row).to_have_attribute(
+        "aria-selected", "false" if selected == "true" else "true"
+    )
 
 
-@pytest.mark.parametrize(
-    "dismiss", ["selected chip", "outside", "another picker", "Escape"]
-)
+@pytest.mark.parametrize("dismiss", ["outside", "another picker", "Escape"])
 def test_dismissing_picker_releases_pointer_and_keeps_selection(
     desktop_form: Page, dismiss: str
 ):
     page = desktop_form
-    picker = page.locator("#destination-picker")
-    summary = picker.locator("summary")
-    chip = summary.get_by_text("Europa und angrenzende Länder", exact=True)
-    search = picker.locator("input[type=search]")
-    summary.click()
-    expect(search).to_be_focused()
+    summary = field(page, "Destinations")
+    chip = summary.get_by_text("Europe and neighbouring countries", exact=True)
+    combobox(page, "Destinations").click(timeout=5000)
+    expect(combobox(page, "Destinations")).to_be_focused()
+    search = listbox(page, "Destinations")
+    expect(search).to_be_visible()
     box = bounds(search)
     former_popup_point = [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2]
 
-    if dismiss == "selected chip":
-        chip.click(timeout=2000)
-    elif dismiss == "outside":
-        page.get_by_role("heading", name="Flugsuche", exact=True).click(timeout=2000)
+    if dismiss == "outside":
+        page.get_by_role("heading", name="Flight search", exact=True).click(
+            timeout=2000
+        )
     elif dismiss == "another picker":
-        page.locator("#airline-picker summary").click(timeout=2000)
-        expect(page.get_by_role("searchbox", name="Airlines suchen")).to_be_visible()
+        combobox(page, "Airlines").click(timeout=2000)
+        expect(listbox(page, "Airlines")).to_be_visible()
     else:
-        search.press("Escape")
+        combobox(page, "Destinations").press("Escape")
 
     expect(search).to_be_hidden(timeout=2000)
     expect(chip).to_be_visible()
-    assert picker.evaluate(
-        "(picker, point) => !picker.contains(document.elementFromPoint(...point))",
-        former_popup_point,
+    assert page.evaluate(
+        """([id, point]) => {
+            const list = document.getElementById(id);
+            return !list || !list.contains(document.elementFromPoint(...point));
+        }""",
+        [
+            combobox(page, "Destinations").get_attribute("aria-controls"),
+            former_popup_point,
+        ],
     )
-
-
-def test_double_click_on_open_airline_chip_leaves_picker_closed(desktop_form: Page):
-    page = desktop_form
-    picker = page.locator("#airline-picker")
-    summary = picker.locator("summary")
-    search = page.get_by_role("searchbox", name="Airlines suchen")
-    summary.click()
-    search.fill("OA")
-    page.get_by_role("checkbox", name="OA · Olympic Air").check()
-    chip = summary.get_by_text("OA", exact=True)
-
-    chip.dblclick(timeout=2000)
-
-    expect(search).to_be_hidden(timeout=2000)
-    expect(chip).to_be_visible()

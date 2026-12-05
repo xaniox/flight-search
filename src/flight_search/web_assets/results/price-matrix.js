@@ -1,9 +1,10 @@
 import { computed, ref } from '../vendor/vue.esm-browser.prod.js';
 import { openDeepSearch, useStore } from '../store.js';
+import { cityName } from '../view-model.js';
 import {
   MATRIX_PAGE_SIZE as pageSize,
   MATRIX_PREVIEW_SIZE as previewSize,
-  cityName,
+  cellLabel,
   matrixAxis,
   matrixCity,
   matrixDates,
@@ -11,30 +12,26 @@ import {
   overviewReturns,
   showsDatePairs,
   visibleMatrixRows,
-} from '../view-model.js';
-import { money } from './format.js';
+  withPossibleColumns,
+} from '../matrix.js';
+import { dayLabel } from '../format.js';
+import PickerField from '../picker/picker-field.js';
 
-const dateLabel = new Intl.DateTimeFormat('de', {
-  weekday: 'short',
-  day: '2-digit',
-  month: '2-digit',
-  timeZone: 'UTC',
-});
 const labels = {
-  found: 'Geprüft',
-  estimate: 'Geschätzt',
-  empty: 'Kein Treffer',
-  excluded: 'Ausgeschlossen',
-  failed: 'Abfrage fehlgeschlagen',
+  found: 'Checked',
+  estimate: 'Estimated',
+  empty: 'No flight',
+  excluded: 'Excluded',
+  failed: 'Request failed',
 };
-const symbols = { empty: '—', excluded: '×', failed: '!' };
 const variants = [
-  { id: 'overview', label: 'Ziele × Hinflug' },
-  { id: 'pairs', label: 'Hinflug × Rückflug' },
+  { id: 'overview', label: 'Destinations × outbound' },
+  { id: 'pairs', label: 'Outbound × return' },
 ];
 
 export default {
   name: 'PriceMatrix',
+  components: { PickerField },
   props: { data: { type: Object, required: true } },
   emits: ['show-city'],
   setup(props) {
@@ -43,14 +40,22 @@ export default {
     const origin = computed(() => state.value.origin || props.data.origins[0]);
     const roundtrip = computed(() => props.data.type === 'roundtrip');
     const datePairs = computed(() => showsDatePairs(props.data, state.value));
-    const axis = computed(() => matrixAxis(props.data, state.value));
+    // Only the days some flight can take (LOG-DECISION-94).
+    const shown = computed(() =>
+      withPossibleColumns(
+        matrixAxis(props.data, state.value),
+        matrixRows(props.data, origin.value, state.value),
+      ),
+    );
+    const axis = computed(() => shown.value.axis);
+    const rows = computed(() => shown.value.rows);
     const offset = computed(() => state.value.page * pageSize);
     const dates = computed(() => matrixDates(axis.value, state.value.page));
     const city = computed(() =>
       matrixCity(props.data, origin.value, state.value),
     );
-    const rows = computed(() =>
-      matrixRows(props.data, origin.value, state.value),
+    const cityOptions = computed(() =>
+      props.data.cities.map(({ key, name }) => ({ value: key, label: name })),
     );
     const visibleRows = computed(() =>
       visibleMatrixRows(rows.value, state.value),
@@ -96,6 +101,7 @@ export default {
       checkPair,
       selectCell,
       city,
+      cityOptions,
       datePairs,
       dates,
       expanded,
@@ -113,8 +119,8 @@ export default {
       visibleRows,
       toggleLabel: computed(() =>
         state.value.showAll
-          ? `${previewSize} Ziele anzeigen`
-          : `Alle ${rows.value.length} Ziele anzeigen`,
+          ? `Show ${previewSize} destinations`
+          : `Show all ${rows.value.length} destinations`,
       ),
       selectOrigin: (code) => {
         state.value.origin = code;
@@ -122,33 +128,28 @@ export default {
       },
       cityLink: (key) =>
         `#${roundtrip.value ? store.view.tab : 'oneway'}-${encodeURIComponent(key)}`,
-      dayLabel: (day) => dateLabel.format(new Date(day)),
+      dayLabel,
       cityName: (key) => cityName(props.data, key),
-      returnLabel: (cell) =>
-        dateLabel.format(new Date(props.data.axis.ret[cell[2].return])),
-      cellLabel: ([status, price]) =>
-        typeof price === 'number'
-          ? `${status === 'estimate' ? '≈ ' : ''}${money(price, props.data.currency)}`
-          : symbols[status],
+      returnLabel: (cell) => dayLabel(props.data.axis.ret[cell[2].return]),
+      cellLabel: (cell) => cellLabel(cell, props.data.currency),
     };
   },
   template: /* HTML */ `
     <section class="price-matrix" aria-labelledby="matrix-title">
-      <h3 id="matrix-title">Preismatrix</h3>
+      <h3 id="matrix-title">Price matrix</h3>
       <div class="matrix-controls">
-        <label>
-          Abflughafen
-          <select :value="origin" @change="selectOrigin($event.target.value)">
-            <option v-for="code in data.origins" :key="code" :value="code">
-              {{ code }}
-            </option>
-          </select>
-        </label>
+        <picker-field
+          single
+          label="Departure airport"
+          :options="data.origins"
+          :model-value="origin"
+          @update:model-value="selectOrigin"
+        />
         <div
           v-if="roundtrip"
           class="tabs"
           role="group"
-          aria-label="Matrixansicht"
+          aria-label="Matrix view"
         >
           <button
             v-for="variant in variants"
@@ -161,32 +162,34 @@ export default {
             {{ variant.label }}
           </button>
         </div>
-        <label v-if="datePairs">
-          Zielstadt
-          <select :value="city" @change="state.city = $event.target.value">
-            <option
-              v-for="item in data.cities"
-              :key="item.key"
-              :value="item.key"
-            >
-              {{ item.name }}
-            </option>
-          </select>
-        </label>
-        <label v-if="!datePairs"
-          ><input v-model="state.showEmpty" type="checkbox" /> Ziele ohne
-          Treffer anzeigen</label
+        <picker-field
+          v-if="datePairs"
+          single
+          label="Destination city"
+          :options="cityOptions"
+          :model-value="city"
+          @update:model-value="(key) => (state.city = key)"
+        />
+        <label v-if="!datePairs" class="check"
+          ><input v-model="state.showEmpty" type="checkbox" /> Show destinations
+          without flights</label
         >
         <div class="matrix-pages">
-          <button type="button" :disabled="state.page === 0" @click="page(-1)">
-            Zurück
+          <button
+            class="outline"
+            type="button"
+            :disabled="state.page === 0"
+            @click="page(-1)"
+          >
+            Back
           </button>
           <button
+            class="outline"
             type="button"
             :disabled="offset + pageSize >= axis.length"
             @click="page(1)"
           >
-            Weiter
+            Next
           </button>
         </div>
       </div>
@@ -196,11 +199,11 @@ export default {
         role="region"
         aria-labelledby="matrix-title"
       >
-        <table aria-labelledby="matrix-title">
+        <table class="matrix-table" aria-labelledby="matrix-title">
           <thead>
             <tr>
               <th scope="col">
-                {{ datePairs ? 'Hinflug / Rückflug' : 'Ziel' }}
+                {{ datePairs ? 'Outbound / return' : 'Destination' }}
               </th>
               <th v-for="day in dates" :key="day" scope="col">
                 <time :datetime="day">{{ dayLabel(day) }}</time>
@@ -244,16 +247,16 @@ export default {
                   aria-controls="matrix-alternatives"
                 >
                   {{ cellLabel(cell) }}
-                  <small>Rück {{ returnLabel(cell) }}</small>
+                  <small>Return {{ returnLabel(cell) }}</small>
                 </button>
                 <template v-else>
                   {{ cellLabel(cell) }}
-                  <small v-if="cell[2]">Rück {{ returnLabel(cell) }}</small>
+                  <small v-if="cell[2]">Return {{ returnLabel(cell) }}</small>
                 </template>
               </td>
             </tr>
             <tr v-if="!visibleRows.length">
-              <td :colspan="dates.length + 1">Keine Treffer</td>
+              <td :colspan="dates.length + 1">No results</td>
             </tr>
           </tbody>
         </table>
@@ -264,7 +267,7 @@ export default {
         class="matrix-alternatives"
       >
         <strong
-          >Weitere Rückflugtage · {{ cityName(expanded.key) }} · Hinflug {{
+          >More return days · {{ cityName(expanded.key) }} · Outbound {{
           dayLabel(expanded.day) }}</strong
         >
         <ul>
@@ -281,12 +284,13 @@ export default {
               aria-haspopup="dialog"
               @click="checkPair(expanded.key, expanded.day, day)"
             >
-              prüfen
+              check
             </button>
           </li>
         </ul>
       </div>
       <button
+        class="outline matrix-toggle"
         v-if="!datePairs && rows.length > previewSize"
         type="button"
         @click="state.showAll = !state.showAll"

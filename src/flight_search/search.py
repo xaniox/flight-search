@@ -9,12 +9,15 @@ The caller can limit how many to return.
 from __future__ import annotations
 
 import logging
+import math
+from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import date
 from threading import Event
 from typing import Protocol
 
-from flight_search.airports import AirportInfo, build_city_groups
+from flight_search.airports import AirportInfo, CityGroup, build_city_groups
 from flight_search.cache import Cache
 from flight_search.candidates import Candidate, build_candidates, select_candidates
 from flight_search.combine import FlightOption, Itinerary
@@ -23,6 +26,7 @@ from flight_search.dates import DatePair, unique_dates
 from flight_search.detail import (
     OptionKey,
     SingleKey,
+    cached_options,
     confirm_options,
     fetch_options,
     rank_itineraries,
@@ -44,9 +48,11 @@ __all__ = [
     "SearchStats",
     "add_confirmed",
     "fetch_unconfirmed",
+    "load_known",
     "missing_fetches",
     "next_candidates",
     "run_search",
+    "unpriced_candidate",
 ]
 
 
@@ -136,7 +142,11 @@ def run_search(
     cancel: Event | None = None,
     transport: LegTransport | None = None,
 ) -> SearchResult:
-    """Run discovery, select the shortlist and confirm it."""
+    """Run discovery, select the shortlist and confirm it.
+
+    Then every pair whose two directions are known without a fetch is
+    confirmed too (``load_known``), unless the search was cancelled.
+    """
     destinations = request.destinations
     cities = build_city_groups(destinations)
     pairs = list(request.pairs)
@@ -231,7 +241,7 @@ def run_search(
         shortlisted=len(shortlist),
         discovery_requests=discovery.requests,
     )
-    return SearchResult(
+    result = SearchResult(
         request=request,
         shortlist=shortlist,
         options=options,
@@ -240,6 +250,69 @@ def run_search(
         candidates=tuple(candidates),
         discovery=discovery,
     )
+    if cancel is not None and cancel.is_set():
+        return result
+    return load_known(result, cache)
+
+
+def load_known(result: SearchResult, cache: Cache) -> SearchResult:
+    """Add each (city, day, direction) known without a fetch and confirm each
+    pair both of whose directions are known then; sends no request.
+
+    Only cities with a phase-1 candidate count. A key is known when all its
+    airports have a successful single fetch from discovery, or when its fetch
+    is fresh in the cache, as an earlier search or deep search left it. A key
+    known in one direction only is added as well, so a deep search no longer
+    counts it as a request.
+    """
+    request = result.request
+    cities: dict[str, CityGroup] = {c.city.key: c.city for c in result.candidates}
+    depart_dates, return_dates = unique_dates(request.pairs)
+    found: dict[OptionKey, tuple[FlightOption, ...]] = {}
+    for city in cities.values():
+        for days, direction, window in (
+            (depart_dates, "out", request.depart_window),
+            (return_dates, "ret", request.return_window),
+        ):
+            for day in days:
+                key = (city.key, day, direction)
+                if key in result.options:
+                    continue
+                reused, remaining = reuse_singles(key, city.codes, result.singles)
+                cached = (
+                    cached_options(
+                        home=request.home,
+                        city_codes=remaining,
+                        day=day,
+                        direction=direction,
+                        restrictions=window.restrictions(),
+                        settings=request.settings,
+                        cache=cache,
+                    )
+                    if remaining
+                    else []
+                )
+                if cached is not None:
+                    found[key] = (*reused, *cached)
+    known = {**result.options, **found}
+    by_depart: defaultdict[date, list[DatePair]] = defaultdict(list)
+    for pair in request.pairs:
+        by_depart[pair.depart].append(pair)
+    ranked = {(c.city.key, c.pair): c for c in result.candidates}
+    candidates = [
+        ranked.get((city.key, pair)) or unpriced_candidate(city, pair)
+        for city in cities.values()
+        for day in depart_dates
+        if (city.key, day, "out") in known
+        for pair in by_depart[day]
+        if (city.key, pair.ret, "ret") in known
+    ]
+    return add_confirmed(result, candidates, found)
+
+
+def unpriced_candidate(city: CityGroup, pair: DatePair) -> Candidate:
+    """A candidate of a pair that discovery gave no price."""
+    return Candidate(city, pair, math.inf, math.inf, math.inf)
 
 
 def next_candidates(result: SearchResult, city_key: str, count: int) -> list[Candidate]:
