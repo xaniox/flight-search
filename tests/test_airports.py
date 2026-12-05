@@ -7,6 +7,8 @@ from flight_search.airports import (
     filter_airports,
     load_airports,
 )
+from flight_search.fli_api import MAX_AIRPORTS_PER_REQUEST
+from flight_search.roundtrip import MAX_HOME_AIRPORTS
 
 
 @pytest.fixture(scope="module")
@@ -56,6 +58,13 @@ def test_turkey_and_caucasus_countries_are_included(airports):
 
 def test_small_airports_are_opt_in():
     assert len(load_airports(include_small=True)) >= len(load_airports())
+
+
+def test_every_city_group_fits_one_request_with_all_home_airports():
+    # Confirmation sends a whole city group with all home airports at once.
+    groups = build_city_groups(load_airports(include_small=True))
+    largest = max(len(group.codes) for group in groups)
+    assert largest + MAX_HOME_AIRPORTS <= MAX_AIRPORTS_PER_REQUEST
 
 
 def test_metro_grouping_merges_barcelona_airports(airports):
