@@ -10,7 +10,7 @@ Terms used in code, UI and documents. How things are built: [architecture](archi
 | Broad destination | A destination selected through a region or country; searched in batches. Opposite of an explicit destination. | |
 | Candidate | One city and date pair with an estimated price from discovery; the input of the shortlist. | `candidates.Candidate` |
 | Checked price | A price confirmed by a fetch of the concrete flights; shown without a mark. Opposite of an estimate. | matrix state `checked` |
-| City, metro | Airports grouped into one destination city: a curated metro (e.g. London's airports) or same-name airports within 100 km. Open jaws stay within one city. [ADR 0008](adr/0008-airport-data-snapshot-and-time-zones.md). | `airports.CityGroup`, city key; `data/metros.toml` |
+| City, metro | Airports grouped into one destination city: a curated metro (e.g. London's airports) or same-name airports within 100 km. Open jaws stay within one city. [ADR 0008](adr/0008-airport-data-snapshot.md). | `airports.CityGroup`, city key; `data/metros.toml` |
 | Combination | One outbound flight with one compatible return flight of a date pair, named by the two content IDs `outboundId:returnId`; derived in the browser. [ADR 0010](adr/0010-the-backend-sends-a-view-model-with-content-ids.md). | `combinations.js`, `matrix.combinationGrid` |
 | Complete pairs | The browser result tab listing confirmed date pairs per city, one card per date pair with all its combinations ([behaviour](behaviour.md#results)). | |
 | Configured destination | The destinations set in `config.toml`, offered as a preset in the browser. [ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md). | region `configured` |

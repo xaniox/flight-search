@@ -1,6 +1,6 @@
 # ADR 0012 · English UI with errors at the field
 
-**Status:** Proposed
+**Status:** Accepted
 
 ## Context
 
@@ -14,15 +14,13 @@ without a second copy of the validation rules.
 - **English only, en-GB formats.** The web UI is English like the CLI; there
   is no translation layer. Dates and prices are formatted as en-GB in
   `web_assets/format.js`; `index.html` declares `lang="en"`.
-- **The core names the field.** Input errors are `SearchInputError`
-  (`search_setup.py`) with `field` set to the query attribute; `OnewayError`
-  derives from it, so both modes raise one hierarchy (ADR 0006).
-  `DateError`, `TimeWindowError` and the plain `ValueError`s of
-  `web._parse_fields` are no `SearchInputError`; they carry `field` where
-  their check knows it, and `web._input_error` reads it from any `ValueError`.
-  `web._input_error` answers `{error, field}` and maps core names to form
-  names via `_FORM_FIELD` (`home`/`origins` → `from`, `regions` →
-  `destination`, one field for the destination picker).
+- **The core names the field.** Input errors of both modes are
+  `SearchInputError` (`search_setup.py`) with `field` set to the query
+  attribute; date and time errors carry the field where their
+  check knows it, and the core re-raises them as its own error of that
+  field. Shape errors of the HTTP request body carry no field. The HTTP
+  adapter answers `{error, field}` and maps core names to form names, with
+  one field for the destination picker.
 - **The form validates itself.** The form uses `novalidate`
   (`form/search-form.js`); `form/field-errors.js` words each `ValidityState`
   flag in its own English text. Errors stand at their field, field-less

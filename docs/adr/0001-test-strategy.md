@@ -31,25 +31,19 @@ requests and responses. Exercise timer behavior with a controlled clock.
 Bound waits and include the last observed state in a timeout failure.
 Release test gates and finish background jobs before restoring their fakes.
 
-Use test names and comments to describe the behavior the test verifies.
-
 Run focused tests during local development and the complete applicable
-suites before PR review. Choose the worker count based on measured startup
-and elapsed time. Each worker must isolate temporary data and ports. The run
-must execute each selected case once and report failures.
+suites before PR review; the commands and worker counts are in
+[AGENTS.md](../../AGENTS.md). Each worker
+must isolate temporary data and ports, and the run must execute each
+selected case once and report failures.
 
-Run pytest in parallel with pytest-xdist (in the `dev` group of
-`pyproject.toml`): `-n 4` locally, serial in CI. xdist runs its workers
-as separate processes, which the tests need: the guard against live
-provider calls and the provider fakes patch module state for the whole
-process (`tests/conftest.py`), so tests must not run concurrently inside
-one process, as a thread-based runner would do. `tests/conftest.py` gives each
-worker its own Playwright output directory. Browser cases for defects that
+Run pytest in parallel with pytest-xdist, which runs its workers as
+separate processes. The tests need that: the guard against live provider
+calls and the provider fakes patch module state for the whole process
+(`tests/conftest.py`), so tests must not run concurrently inside one
+process, as a thread-based runner would do. Browser cases for defects that
 only Safari shows run in WebKit inside the normal e2e suite and in CI, not
-behind a deselected marker. Node is a check tool only (ADR 0011) and only the
-version in `package.json` `engines` is supported. Do not write Playwright
-tests that only check wording, and consolidate tests that cover the same
-contract.
+behind a deselected marker. Node is a check tool only (ADR 0011).
 
 ## Considered options
 
@@ -67,17 +61,15 @@ contract.
   to be assigned to a process by hand.
 - **WebKit cases skipped when WebKit is missing, or behind a marker the
   default run deselects.** Safari-only defects would go unchecked.
-- **Support Node 20 to 24.** More versions to test for tools that never run
-  in production.
+- **Support several Node versions.** More versions to test for tools that
+  never run in production.
 
 ## Consequences
 
 The JavaScript module suite adds a local test entry point and belongs in
 the full verification workflow. Browser-dependent contracts still require
-Chromium, and the WebKit cases WebKit. Event-driven tests need explicit
-cleanup, including on failure.
+Chromium, and the WebKit cases WebKit, which CI installs with its system
+libraries. Event-driven tests need explicit cleanup, including on failure.
 Performance work can change test placement while preserving coverage of
-the behavior and the relevant integration boundaries.
-CI installs WebKit with its system libraries (`playwright install
---with-deps`), and every worker must keep temporary files, ports and
-Playwright artefacts apart.
+the behavior and the relevant integration boundaries. Every worker must
+keep temporary files, ports and Playwright artefacts apart.
