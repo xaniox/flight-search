@@ -5,8 +5,7 @@
 ## Context
 
 A search takes from seconds to minutes and sends many requests to Google
-Flights. The browser front end (`flight-search web`, README
-[Local browser](../../README.md#local-browser)) serves one user on one
+Flights. The browser front end (`flight-search web`, [Browser](../behaviour.md#browser)) serves one user on one
 machine and reuses the Python search core (ADR 0006). The browser must show
 progress, allow cancelling, and add deep searches for single cities to a
 finished result.

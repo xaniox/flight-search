@@ -37,8 +37,8 @@ key, and the browser calls both `from`.
   query string with comma lists, empty fields left out), saved form (one
   `localStorage` key per mode, carrying `mode`), form model, JSON bodies and
   catalog defaults all use the same flag names in snake_case (`from`, `start`, `end`,
-  `region`, `countries`, `dest`, `airlines`, ...); README
-  [Local browser](../../README.md#local-browser) describes how an opened link
+  `region`, `countries`, `dest`, `airlines`, ...); [behaviour](../behaviour.md#form-and-link)
+  describes how an opened link
   fills the form. The web defaults come from
   parsing a synthetic `roundtrip` command (`_run_web` in `cli.py`).
 - **One exception: `dest` in the browser.** The browser has no exclusive
@@ -87,4 +87,4 @@ linkable without a second schema, and a link reads like the command line.
 - A missing destination field in the API takes its default, while a missing
   link field is empty (`_DESTINATION_FIELDS` in `web.py`).
 - Enforced by `tests/test_web_field_names.py` and `tests/test_settings_file.py`; user
-  documentation in README [Configuration](../../README.md#configuration).
+  documentation in [Configuration](../behaviour.md#configuration).

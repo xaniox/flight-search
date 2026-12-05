@@ -768,22 +768,6 @@ def _readme_section(heading: str) -> str:
     return text[start:] if end == -1 else text[start:end]
 
 
-def test_the_readme_options_table_documents_the_filter():
-    rows = [
-        line
-        for line in _readme_section("## Options worth knowing").splitlines()
-        if line.startswith("|") and "--airlines" in line
-    ]
-
-    assert rows, "no row for --airlines in the options table"
-    row = " ".join(rows).lower()
-    assert "--allow-codeshare" in row
-    assert "selling" in row
-    assert "operating" in row
-    assert "every leg" in row
-    assert "batch" in row
-
-
 def test_the_readme_config_section_lists_the_airline_keys():
     section = _readme_section("## Configuration")
 

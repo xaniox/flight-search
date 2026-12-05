@@ -1,6 +1,6 @@
 # Architecture
 
-How the `flight-search` CLI and its local browser app are built. User-facing behaviour lives in the [README](../README.md); terms in the [glossary](glossary.md); the reasons behind each decision in the [ADRs](adr/INDEX.md). Code paths are relative to `src/flight_search/`.
+How the `flight-search` CLI and its local browser app are built. User-facing behaviour lives in the [README](../README.md) and [behaviour](behaviour.md); terms in the [glossary](glossary.md); the reasons behind each decision in the [ADRs](adr/INDEX.md). Code paths are relative to `src/flight_search/`.
 
 ## Context
 
@@ -14,11 +14,11 @@ How the `flight-search` CLI and its local browser app are built. User-facing beh
  config.toml (~/.config/flight-search) ────┘  read by cli.py as parser defaults
 ```
 
-- **CLI** `flight-search roundtrip|weekend|oneway|airports|refresh-airports|web` ([Quick start](../README.md#quick-start)).
-- **Browser app** `flight-search web`: a local single-user server; searches run as server-side jobs the page polls ([Local browser](../README.md#local-browser), [ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
+- **CLI** `flight-search roundtrip|weekend|oneway|airports|refresh-airports|web` ([command line](../README.md#on-the-command-line)).
+- **Browser app** `flight-search web`: a local single-user server; searches run as server-side jobs the page polls ([Browser](behaviour.md#browser), [ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
 - **Google Flights** is the only provider, reached through the pinned `fli` library (package `flights`) behind `fli_api.py`. The import rule is in [AGENTS.md](../AGENTS.md#hard-constraints), the reasons in [ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md).
 - **Disk cache** of provider answers, shared by CLI, browser, deep search and estimates.
-- **Config file** `config.toml`, whose keys are the CLI option names ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md), [Configuration](../README.md#configuration)).
+- **Config file** `config.toml`, whose keys are the CLI option names ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md), [Configuration](behaviour.md#configuration)).
 
 ## Modules by responsibility
 
@@ -61,7 +61,7 @@ The groups run from the adapters down to the data and describe responsibilities,
 3. The CLI opens the cache and estimates the requests it cannot answer (`uncached_requests`). With `--dry-run` it prints the plan with that estimate and returns 0 here, before any budget check. Otherwise an estimate above `--max-requests` exits 2 ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)).
 4. `search_setup.create_search_resources` creates `Cache` and `RequestBudget`.
 5. `search.run_search` ([ADR 0003](adr/0003-two-phase-search-for-separate-one-way-tickets.md)):
-   - **Discovery** `discover.run_discovery`: every date × (batches + single fetches) in a `ThreadPoolExecutor` (`--concurrency`, default 6). Each job goes through `leg_options.fetch_leg_options`, then local window and airline filters, keeping the cheapest per airport and day. Aborts with `DiscoveryAborted` when failures pile up (thresholds in [One-way flights](../README.md#one-way-flights), shared with one-way).
+   - **Discovery** `discover.run_discovery`: every date × (batches + single fetches) in a `ThreadPoolExecutor` (`--concurrency`, default 6). Each job goes through `leg_options.fetch_leg_options`, then local window and airline filters, keeping the cheapest per airport and day. Aborts with `DiscoveryAborted` when failures pile up (thresholds in [Requests, failures and diagnostics](behaviour.md#requests-failures-and-diagnostics), shared with one-way).
    - **Shortlist** `candidates.build_candidates` + `select_candidates` (`--per-city` per city, `--max-candidates` overall).
    - **Confirmation** `detail.confirm_options`: sequential, per candidate and direction; reuses discovery single fetches, otherwise fetches the city's airports.
    - **Cached pairs** `search.load_known` adds every pair answerable from fresh cache. Skipped after a cancel.
@@ -113,9 +113,9 @@ The run registry lives in memory until the server restarts and is never pruned (
 
 ## Data
 
-- **Cache** (`cache.py`): one JSON file per key, named by the SHA-256 of the sorted key JSON, holding `{created, key, payload}`, written atomically; `get` ages by `created`, `fresh` by file mtime; no eviction. Leg keys (`phase` `discover` or `detail`) carry airports, date, direction, coarse hour window and settings, and their payloads are the unfiltered options as serialised `FlightOption`s; filters run after the cache. Comparison keys (`phase` `roundtrip`) carry airports, both dates and settings, and hold a price or `"none"`. Discovery keys carry `format` for invalidation, and strict decoding turns old shapes into misses. Location, lifetime and switches: [Options worth knowing](../README.md#options-worth-knowing).
-- **Airport data** (dataset and city grouping: [ADR 0008](adr/0008-airport-data-snapshot-and-time-zones.md); user view: [Airport data](../README.md#airport-data)): `flight-search refresh-airports` and `scripts/refresh_airports.py` both call `refresh.refresh_airports`, which writes `data/airports.csv` into the package. `airports.in_default_region` applies the default region at runtime, `airports.build_city_groups` reads `data/metros.toml` into `CityGroup`s, and `airport_timezones.py` takes time zones from `airportsdata`.
-- **Config file** ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md); location, keys, precedence and errors: [Configuration](../README.md#configuration)): `settings_file.load` reads it, `settings_file.apply_defaults` sets its keys, the argparse `dest` names, as parser defaults. `oneway` applies only `ONEWAY_CONFIG_KEYS` (`cli.py`). The browser's defaults come from parsing a synthetic `roundtrip` command, so the file feeds the form.
+- **Cache** (`cache.py`): one JSON file per key, named by the SHA-256 of the sorted key JSON, holding `{created, key, payload}`, written atomically; `get` ages by `created`, `fresh` by file mtime; no eviction. Leg keys (`phase` `discover` or `detail`) carry airports, date, direction, coarse hour window and settings, and their payloads are the unfiltered options as serialised `FlightOption`s; filters run after the cache. Comparison keys (`phase` `roundtrip`) carry airports, both dates and settings, and hold a price or `"none"`. Discovery keys carry `format` for invalidation, and strict decoding turns old shapes into misses. Location, lifetime and switches: [Requests, failures and diagnostics](behaviour.md#requests-failures-and-diagnostics).
+- **Airport data** (dataset and city grouping: [ADR 0008](adr/0008-airport-data-snapshot-and-time-zones.md); user view: [Airport data](behaviour.md#airport-data)): `flight-search refresh-airports` and `scripts/refresh_airports.py` both call `refresh.refresh_airports`, which writes `data/airports.csv` into the package. `airports.in_default_region` applies the default region at runtime, `airports.build_city_groups` reads `data/metros.toml` into `CityGroup`s, and `airport_timezones.py` takes time zones from `airportsdata`.
+- **Config file** ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md); location, keys, precedence and errors: [Configuration](behaviour.md#configuration)): `settings_file.load` reads it, `settings_file.apply_defaults` sets its keys, the argparse `dest` names, as parser defaults. `oneway` applies only `ONEWAY_CONFIG_KEYS` (`cli.py`). The browser's defaults come from parsing a synthetic `roundtrip` command, so the file feeds the form.
 
 ## Cross-cutting
 
@@ -138,13 +138,13 @@ Modules log at DEBUG to `logging.getLogger(__name__)`. `--debug` (default on for
 
 ### Link building
 
-`links.py` builds booking links offline from airline, flight number, airports and date through the booking token in `fli_api` (`https://www.google.com/travel/flights/booking?tfs=…`); on any error it falls back to a route/date search URL. Links cost no requests; a `fli` update must re-check the encoder ([ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md), [Google Flights links](../README.md#google-flights-links)). The browser builds the combined two-ticket link lazily through `/booking`.
+`links.py` builds booking links offline from airline, flight number, airports and date through the booking token in `fli_api` (`https://www.google.com/travel/flights/booking?tfs=…`); on any error it falls back to a route/date search URL. Links cost no requests; a `fli` update must re-check the encoder ([ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md), [Google Flights links](behaviour.md#google-flights-links)). The browser builds the combined two-ticket link lazily through `/booking`.
 
 ## Where to change what
 
 | Change | Touch |
 |---|---|
-| CLI option | `cli._build_parser` (the `dest` becomes the config key automatically); the query dataclass and `prepare_*` in `roundtrip.py`/`oneway.py`; for `oneway`, `ONEWAY_CONFIG_KEYS` if configurable; README options. Validation raises a `SearchInputError` subclass with `field` |
+| CLI option | `cli._build_parser` (the `dest` becomes the config key automatically); the query dataclass and `prepare_*` in `roundtrip.py`/`oneway.py`; for `oneway`, `ONEWAY_CONFIG_KEYS` if configurable; `--help` texts. Validation raises a `SearchInputError` subclass with `field` |
 | Form/API field | the option name is the field name ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md)): `web._parse_fields` maps it to the core name, `_json_defaults` for defaults, `_FORM_FIELD` for error placement; `store.js` form codec and `searchFields`; the component in `form/`; texts per the [glossary](glossary.md#ui-wording) |
 | Result view | rules and ranking in Python (`web_results.py`, `result_view.py`, `coverage.py`), keep IDs content-based ([ADR 0010](adr/0010-the-backend-sends-a-view-model-with-content-ids.md)); display, sorting and grouping in `view-model.js`/`matrix.js` and `results/` components; where shared logic and its tests go: [AGENTS.md](../AGENTS.md#conventions), [ADR 0001](adr/0001-test-strategy.md), [ADR 0011](adr/0011-browser-modules-without-a-build-step.md) |
 | Provider call | only `fli_api.py` ([ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md)); planning in `discover.plan_batches`/`discovery_jobs` so estimate, progress and run agree ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)); cache key changes in `discover.batch_key`/`detail` invalidate entries |

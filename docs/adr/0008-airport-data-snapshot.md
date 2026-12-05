@@ -64,4 +64,4 @@ sufficient for time zones.
   correct, and some airports show no stay.
 - Enforced by `tests/test_airports.py`, `tests/test_region_airports.py`,
   `tests/test_refresh.py` and `tests/test_airport_timezones.py`. User-facing
-  description: README [Airport data](../../README.md#airport-data).
+  description: [Airport data](../behaviour.md#airport-data).

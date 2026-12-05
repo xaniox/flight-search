@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 34" width="136" height="136">
+  <defs>
+    <clipPath id="box"><rect x="0.5" y="0.5" width="33" height="33" rx="8.5"/></clipPath>
+    <filter id="glow" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="2.2"/></filter>
+  </defs>
+  <rect x="0.5" y="0.5" width="33" height="33" rx="8.5" fill="#d7ebef" stroke="#7ba9b4"/>
+  <rect x="0" y="1" width="34" height="1" fill="#ffffff" fill-opacity="0.53" clip-path="url(#box)"/>
+  <polygon points="8,16.4 28,8 20.4,28 17.6,19.4 13.2,23.8 14.2,18.8" fill="#006775"/>
+  <circle cx="9.5" cy="24.5" r="3.2" fill="#196137" fill-opacity="0.25" filter="url(#glow)"/>
+  <circle cx="9.5" cy="24.5" r="2.5" fill="#196137"/>
+</svg>
