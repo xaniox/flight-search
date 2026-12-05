@@ -46,6 +46,7 @@ from flight_search.config import (
 from flight_search.destinations import DestinationChoice, select_destinations
 from flight_search.detail import add_roundtrip_comparison
 from flight_search.discover import DiscoveryAborted, plan_batches
+from flight_search.fli_api import BudgetExceeded, ProviderError
 from flight_search.links import attach_links
 from flight_search.oneway import (
     OnewayAborted,
@@ -1090,6 +1091,19 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
                 budget=budget,
             )
             update(len(displayed))
+        except BudgetExceeded:
+            # The itineraries priced before the limit keep their comparison.
+            error_console.print(
+                "[yellow]warning:[/yellow] Request budget reached; "
+                "round-trip comparison incomplete."
+            )
+        except ProviderError as exc:
+            # The itineraries priced before the failure keep their comparison.
+            error_console.print(
+                "[yellow]warning:[/yellow] Round-trip comparison failed: "
+                f"{escape(str(exc))}; prices incomplete.",
+                soft_wrap=True,
+            )
         except KeyboardInterrupt:
             error_console.print("[bold red]Cancelled.[/bold red]")
             return 130

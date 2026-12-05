@@ -522,3 +522,64 @@ def test_cli_budget_counts_only_the_requests_the_cache_cannot_answer(
     code, err = run(tmp_path / "cold")
     assert code == 2
     assert f"~{cold} requests" in err
+
+
+def _tighten_budget_after_the_search(monkeypatch):
+    # The --max-requests pre-check estimates only discovery and confirmation, so
+    # the budget is tightened after the search: one comparison search (two
+    # requests) fits.
+    search = cli.run_search
+
+    def search_then_tighten(request, *, budget, **kwargs):
+        result = search(request, budget=budget, **kwargs)
+        budget.limit = budget.used + 2
+        return result
+
+    monkeypatch.setattr(cli, "run_search", search_then_tighten)
+
+
+def _fail_the_second_comparison(monkeypatch):
+    price = fli_api.roundtrip_price
+    calls = []
+
+    def price_then_fail(*args, **kwargs):
+        calls.append(args)
+        if len(calls) > 1:
+            raise fli_api.ProviderError(
+                "Too Many Requests [429]", status_code=429, kind="HTTPError"
+            )
+        return price(*args, **kwargs)
+
+    monkeypatch.setattr(fli_api, "roundtrip_price", price_then_fail)
+
+
+@pytest.mark.parametrize(
+    ("fail", "warning"),
+    [
+        (
+            _tighten_budget_after_the_search,
+            "Request budget reached; round-trip comparison incomplete.",
+        ),
+        (
+            _fail_the_second_comparison,
+            (
+                "Round-trip comparison failed: Too Many Requests [429]; "
+                "prices incomplete."
+            ),
+        ),
+    ],
+    ids=["budget", "provider-error"],
+)
+def test_roundtrip_comparison_that_cannot_complete_ends_with_a_warning(
+    offline, capsys, monkeypatch, fail, warning
+):
+    """The confirmed results still print; prices obtained before the end stay."""
+    fail(monkeypatch)
+
+    code = cli.main([*BASE_ARGS, "--cache-dir", str(offline), "--compare-roundtrip"])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert warning in captured.err
+    assert re.search(r"vs RT [+−]€\d+", captured.out)
+    assert "vs RT n/a" in captured.out
