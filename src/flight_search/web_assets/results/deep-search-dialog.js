@@ -1,5 +1,10 @@
 import { computed, onMounted, ref } from '../vendor/vue.esm-browser.prod.js';
-import { closeDeepSearch, startCityDeepSearch, useStore } from '../store.js';
+import {
+  closeDeepSearch,
+  nothingLeft,
+  startCityDeepSearch,
+  useStore,
+} from '../store.js';
 import { dateLabel } from '../format.js';
 
 // The dialog of a city's deep search with the ways the server estimated
@@ -25,7 +30,7 @@ export default {
       element,
       label,
       // Greyed out, not hidden: it shows that this way has nothing left.
-      nothingLeft: ({ requests, pairs }) => requests === 0 && !pairs,
+      nothingLeft,
       dateLabel,
       close: () => closeDeepSearch(store),
       start: (choice) => startCityDeepSearch(store, choice),

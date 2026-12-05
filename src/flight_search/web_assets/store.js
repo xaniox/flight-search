@@ -430,7 +430,8 @@ export function showRun(store, url, data, mode = store.mode, submitted = null) {
   leaveRun(store.runs[mode]);
   // By city key: `loading` while a deep search starts, `errors` when it could
   // not start, `actions` its deep searches, local starts merged with what the
-  // server reports, and `dismissed` once its finished notice was closed.
+  // server reports, `dismissed` once its finished notice was closed, and
+  // `estimates` the ways of its deep search as estimated ahead.
   store.runs[mode] = {
     url,
     data,
@@ -439,6 +440,7 @@ export function showRun(store, url, data, mode = store.mode, submitted = null) {
     errors: {},
     actions: {},
     dismissed: {},
+    estimates: {},
   };
   store.views[mode] = defaultView();
 }
@@ -628,8 +630,13 @@ function takeState(store, run, mode, { result, warnings }, sent) {
     showEndStatus(store, mode);
   }
   for (const [cityKey, action] of Object.entries(actions)) {
-    if (before[cityKey]?.status === 'running' && action.new)
-      openFolds(store, cityKey, mode);
+    if (before[cityKey]?.status !== 'running' || action.status === 'running')
+      continue;
+    if (action.new) openFolds(store, cityKey, mode);
+    // The ended deep search outdates the estimate ahead of its city.
+    delete run.estimates[cityKey];
+    estimatesAsked.get(run)?.delete(cityKey);
+    if (store.runs[mode] === run) prefetchDeepSearch(store, cityKey, mode);
   }
 }
 
@@ -679,6 +686,49 @@ export async function openDeepSearch(store, cityKey, city, pair = null) {
     dialog.choices = choices;
   } catch (error) {
     dialog.error = error.message;
+  }
+}
+
+// A way of a deep search with neither requests nor pairs left has nothing
+// left to search; the dialog greys it out.
+export function nothingLeft({ requests, pairs }) {
+  return requests === 0 && !pairs;
+}
+
+// A city whose every way has nothing left is fully searched.
+export function fullySearched(choices) {
+  return (
+    Array.isArray(choices) && choices.length > 0 && choices.every(nothingLeft)
+  );
+}
+
+export function cityFullySearched(run, cityKey) {
+  return fullySearched(run?.estimates[cityKey]);
+}
+
+// Counts the estimates ahead; by run, the count of the latest one of each
+// city key. Only the answer to the latest one counts.
+let estimatesSent = 0;
+const estimatesAsked = new WeakMap();
+
+// Estimates the ways of a city's deep search ahead, once per run and city,
+// so that its card can tell a city with nothing left to search. Without the
+// estimate, while it is on its way or after it failed, the dialog estimates
+// on its own.
+export async function prefetchDeepSearch(store, cityKey, mode = store.mode) {
+  const run = store.runs[mode];
+  if (!run) return;
+  if (!estimatesAsked.has(run)) estimatesAsked.set(run, new Map());
+  const asked = estimatesAsked.get(run);
+  if (asked.has(cityKey)) return;
+  const sent = (estimatesSent += 1);
+  asked.set(cityKey, sent);
+  try {
+    const { choices } = await deepSearchChoices(run.url, cityKey);
+    if (store.runs[mode] === run && asked.get(cityKey) === sent)
+      run.estimates[cityKey] = choices;
+  } catch {
+    // The card keeps offering the deep search.
   }
 }
 
