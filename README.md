@@ -5,9 +5,10 @@ Round-trip and open-jaw flight search on top of
 Karlsruhe area by default.
 
 Given a date range, a set of departure weekdays, a set of return weekdays and
-an airport region, it prices every matching date pair and returns the cheapest
-**two separate one-way tickets**, including open-jaw combinations such as
-outbound `FRA → FCO` and return `CIA → FRA`. The command `oneway` searches
+an airport region, it estimates every matching date pair from bulk searches,
+confirms a ranked shortlist and returns the cheapest confirmed **two separate
+one-way tickets**, including open-jaw combinations such as outbound
+`FRA → FCO` and return `CIA → FRA` (see [How it works](#how-it-works)). The command `oneway` searches
 plain one-way flights from any airports across a date range (see
 [One-way flights](#one-way-flights)).
 
@@ -80,9 +81,13 @@ In **Destinations**, the group **Airports** adds single destination airports to 
 chosen regions and countries in both modes. Each chosen airport is fetched
 alone per day (one-way) or per day and direction (round trip), and a
 configured `add_dest` shows there as removable airports.
+Airport suggestions list every airport, whatever the **Airlines** filter holds.
 Each mode keeps its own form, including unsent edits, across reloads and
-server restarts at the same address and port. Starting a search in the other
-mode while one is running prompts you to cancel the running search. In-flight
+server restarts at the same address and port. A mode whose form was never
+saved starts with the shared fields of the other mode: airports, dates,
+destinations, airlines, departure times and allowed codeshares. Starting a
+search in the other mode while one is running prompts you to cancel the
+running search. In-flight
 requests can finish, but the cancelled search publishes no results.
 The address bar mirrors the form as a shareable link, for example
 `?mode=roundtrip&from=MUC&start=2027-02-10&end=2027-03-01&countries=GR&airlines=A3,OA`.
@@ -90,22 +95,84 @@ The link uses the snake_case names of the CLI options (`from`, `region`,
 `countries`, `dest`, `airlines`, …), separates lists with commas and leaves out
 empty fields; the configured destination is `region=configured`, allowed
 codeshares are `allow_codeshare=true`. An opened link fills the form of its
-mode but does not search; the search starts with **Search flights**. A reload
-keeps the mode the address names.
+mode but does not search. A field the link leaves out opens empty, not with
+your configured default; parameters the form does not know are ignored; a past
+date stays in the form and gets an error at its field when you search. The
+search starts with **Search flights**. A reload keeps the mode the address
+names.
 After you edit a form with results, **Form changed – search again** tells
 you to run the search again for the new inputs.
 
-Round-trip results are grouped by city. Each city shows
-`per_city` pairs (default 3, also settable in the configuration file) and
-folds away the rest; `--top` applies only to the command line. Next to the
-search button the form predicts the requests of the search ("≈ n requests")
-and turns that note into a warning colour once it exceeds `max_requests` from
-the configuration file.
+The pickers (airports, destinations, airlines) work by keyboard: type to
+filter, ↑/↓ move through the list and Enter toggles the highlighted entry;
+the search text clears and the list stays open. Esc clears the search text
+first and then closes the list. With an empty search, Backspace or ← marks the
+last chosen chip, ← and → move the mark, and Backspace or Delete removes the
+marked chip.
 
-**Deep search …** on a city searches that one city deeper. A dialog
+Errors appear at the field they concern; an error without a field appears
+below the form. An error inside the folded **More search filters** marks its
+summary with the number of errors, and **Search flights** unfolds it and
+focuses the first faulty field instead of sending the search.
+
+The sun/moon switch in the header toggles light and dark mode for both
+modes. The app starts dark and the browser remembers your choice.
+
+Results are grouped by city. The sort bar has one button each for **Price**,
+**Travel time** (flight and connection time; for a round trip of both
+directions, without the stay at the destination) and **Stops** (for a round
+trip of both directions together); clicking the active one reverses its
+direction. Cities follow their first result in the active sort. Flight cards
+show their segments with local times, airlines and layovers and link to
+Google Flights: one-way cards with **Outbound**, round-trip cards with
+**Outbound**, **Return** and **Round trip**. Round-trip cards also show the
+time at the destination, from the outbound arrival to the return departure,
+and the total travel time. In the round-trip views a price marked `cheapest`
+is the lowest of its group; any other price shows its surcharge over that one,
+such as `+€4`. One-way cards show the price alone.
+
+Round-trip results have two views. **Complete pairs** (the default) shows one
+card per date pair of a city, over all its airports, at first with the first
+combination of outbound and return flight in the current sort. Unfold
+**n combinations on this date pair** to see every combination as a matrix
+(outbound × return) or, on narrow screens and for many flights, as a list, and
+pick another one; the card keeps the combination you picked, also when the
+sort changes. Every combination at the lowest price of the date pair says
+`cheapest`. Combinations that tie in the active sort follow the lower price,
+then fewer stops, shorter travel time and the earlier flights.
+**Outbound first** lists outbound flights; the price, travel time and stops
+of each are the best of the round trips it allows, each taken on its own, and
+its surcharge is over the city's cheapest outbound. Choosing one shows its
+return flights, priced as outbound plus return, with the surcharge over the
+cheapest return; choosing another outbound keeps the chosen return while that
+outbound allows it, else the first return in the sort is chosen. The view ends
+in **Your combination** with its price, metrics and the three Google Flights
+links; on a low window, or a narrow one where the chosen cards above show them,
+it leaves out its segment lines. On wide screens the return column stays in
+view while you scroll; on narrow ones the return flights appear below the
+chosen outbound.
+
+Each round-trip city shows
+`per_city` pairs (default 3, also settable in the configuration file) and
+folds away the rest; `--top` applies only to the command line. A city whose
+phase-1 candidates are not yet confirmed still appears, below the cities with
+confirmed results and by estimated price (`estimated from …`), so you can
+start its deep search. Next to the search button the form predicts the requests of the search ("≈ n requests")
+and turns that note into a warning colour once it exceeds `max_requests` from
+the configuration file. The prediction counts only requests the disk cache
+cannot answer, so a repeat search can predict almost nothing; for a round trip
+with region or country destinations it includes an upper bound for confirming
+the shortlist. Pairs the cache answers are confirmed on top without requests.
+Deep searches are not part of the prediction. To confirm more pairs in a new
+search, raise `max_candidates` (`--max-candidates`) in the configuration file.
+
+**Deep search …** on a city searches that one city deeper, with the inputs
+of the finished search, not unsent edits of the form. A dialog
 offers the ways with their estimated extra requests (`≈ n`): for a round trip
 **Confirm next n pairs** (the next `per_city` phase-1 candidates) and
-**All days of this city**, for one-way **All days of this city** (each
+**All days of this city** (every date pair of the city not yet confirmed; at
+most one request per outbound and per return day the search has not fetched
+for the city), for one-way **All days of this city** (each
 airport of the city alone on every day not yet fetched alone). A way with
 nothing left is greyed out, and a city with nothing left on any way shows a
 disabled **Fully searched** instead of **Deep search …**. In the
@@ -125,9 +192,11 @@ outbound day, the best price with its return day; a checked price comes before
 an estimate, and clicking a cell with more priced return days lists them.
 **Outbound × return** shows one city (**Destination city**): a column per return
 day and a row per outbound day that has at least one return day the trip
-length allows. A price marked `≈` is an estimate from the phase-1 bulk
-search: the cheapest outbound plus the cheapest return of those days, with no
-check that the two flights fit together or that the price still holds. An
+length allows; `×` marks a return day the trip length rules out for that
+outbound day. The round-trip matrix opens in **Destinations × outbound**.
+A price marked `≈` is an estimate from the phase-1 bulk search: the cheapest
+outbound plus the cheapest return of those days, with no check that the two
+flights fit together or that the price still holds. An
 unmarked price is a pair checked with Google Flights. If phase 2 confirms no
 pair but phase 1 found prices, the browser still shows the matrix with these
 estimates and says so in the status line.
@@ -140,9 +209,10 @@ destination city and departure day for one departure airport at a time
 (**Departure airport**, the first airport of the search by default). It pages
 through 14 days at a time, lists the 15 cheapest cities until you choose
 **Show all n destinations**, and hides cities without a flight unless you tick
-**Show destinations without flights**. A cell shows the price, `—` for no flight,
-`×` for a day outside the search and `!` for a failed request. Clicking a city
-jumps to its flights in the list; the matrix never filters the list.
+**Show destinations without flights**. A cell shows the price, `—` for no
+flight and `!` for a failed request. In both matrices and every view, days no
+trip can use, such as a weekday the search leaves out, get no column. Clicking
+a city jumps to its flights in the list; the matrix never filters the list.
 
 The server logs the search plan, discovery, confirmation and deep-search activity
 to stderr by default. Set `debug = false` in `config.toml` or pass `--no-debug`
@@ -230,7 +300,14 @@ uv run flight-search oneway \
 - A failed request is reported and the search goes on. If every request
   fails, or failures pile up as in a round-trip discovery (eight in a row, or
   more than a tenth after 20 requests), the run stops with its cause and exit
-  code 2. Ctrl-C stops queued requests and exits with code 130.
+  code 2. Ctrl-C cancels every queued request, prints `Cancelled.` and exits
+  with code 130, as in `roundtrip`.
+- A run needs days × (batches + airports named by `--dest` or `--add-dest`)
+  requests; `--dry-run` prints the estimate, and an estimate above
+  `--max-requests` stops the run with exit code 2. A city already found also
+  gets the flights of its airports fetched alone that are still fresh in the
+  cache, for example from a deep search, so a repeat run
+  can show more flights for it.
 - `--format json` and `--output` give the envelope of `roundtrip`: `results`
   holds every flight of the shown cities, `best_per_city` the cheapest per city.
 - Of `config.toml`, only `airlines`, `exclude_countries`, `allow_codeshare`,
@@ -271,6 +348,10 @@ example when the config file switches it on: `--no-include-small`,
 `--no-allow-codeshare`, `--no-best-per-city`, `--no-compare-roundtrip`,
 `--no-dry-run`, `--no-verbose`, `--no-debug` and `--no-quiet`. `airports --help` and
 `roundtrip --help` show the defaults in effect, including those from the config file.
+
+Ctrl-C during a `roundtrip` or `oneway` search, including the
+`--compare-roundtrip` pricing, cancels every queued request, prints
+`Cancelled.` and exits with code 130.
 
 If discovery aborts, stderr shows the counts by HTTP status or error type
 and sample batches. Add `--debug` to see how many discovery options pass the
@@ -337,10 +418,10 @@ destination of the browser) stops the run with exit code 2.
 ## How it works
 
 1. **Discovery.** For each distinct departure and return date, the tool queries
-   Google's search page in batches with all home airports, up to **10 destination
-   airports** and at most **14 airports in total**. These caps reflect live tests.
-   Both one and four home airports worked with 10 destinations. With one home
-   airport, batches of 11–13 destinations returned pages without flight data.
+   Google's search page in batches with all home airports and as many
+   destinations as the caps of `--batch-size` allow (the live measurements
+   behind them are in
+   [ADR 0002](docs/adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md)).
    Airports named by `--dest` or `--add-dest` are fetched alone per date
    instead, and confirmation reuses these single fetches. Discovery keeps the
    cheapest price per airport and date. Its request count grows with
@@ -369,6 +450,9 @@ missed-connection protection and no single-ticket open-jaw fare. Use
 conventional round-trip. With `--airlines`, the `vs RT` reference price still
 covers all airlines. In that case, JSON reports an empty
 `query.roundtrip_airlines` list alongside the itinerary's `query.airlines`.
+In the JSON of both `roundtrip` and `oneway`, `query` always contains
+`airlines` (an empty list without `--airlines`) and `allow_codeshare`
+(`false` without `--airlines`).
 
 In JSON, each `outbound` and `return` object contains `segments`, the number
 of flight legs, and `layovers`, a list of objects with `airport` (the arrival
@@ -435,11 +519,6 @@ List the airports in a region:
 ```sh
 uv run flight-search airports --region weekend
 ```
-
-## Dependency note
-
-This project pins `flights==0.11.1` from PyPI. It fetches Google Flights prices
-from the search page.
 
 ## Development
 
