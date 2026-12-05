@@ -289,6 +289,17 @@ def test_unknown_explicit_airport_gives_a_warning():
     assert _codes(plan.destinations) == list(GREECE)
 
 
+def test_invalid_query_raises_the_shared_search_input_error_with_field_and_warnings():
+    """Callers handle input errors of round trip and one-way through one type."""
+    from flight_search.search_setup import SearchInputError
+
+    with pytest.raises(SearchInputError) as exc:
+        _prepare(countries=frozenset(), airports=("XXQ",))
+
+    assert exc.value.field == "regions"
+    assert any("XXQ" in warning for warning in exc.value.warnings)
+
+
 # --- preparation: origins and the airports per request -------------------------
 
 THIRTEEN = (
