@@ -304,7 +304,9 @@ uv run flight-search oneway \
   with code 130, as in `roundtrip`.
 - A run needs days × (batches + airports named by `--dest` or `--add-dest`)
   requests; `--dry-run` prints the estimate, and an estimate above
-  `--max-requests` stops the run with exit code 2. A city already found also
+  `--max-requests` stops the run with exit code 2. Like the browser, the
+  estimate counts only the requests the cache cannot answer, so a warm repeat
+  run passes a lower budget; `--no-cache` counts them all. A city already found also
   gets the flights of its airports fetched alone that are still fresh in the
   cache, for example from a deep search, so a repeat run
   can show more flights for it.
@@ -338,9 +340,9 @@ uv run flight-search oneway \
 | `--compare-roundtrip` | Also price a conventional same-airport round-trip across all airlines, even with `--airlines`. |
 | `--max-candidates` | How many city/date-pair candidates are confirmed exactly with requests (default 60); pairs known without a request are confirmed on top (step 3 of [How it works](#how-it-works)). |
 | `--cache-ttl`, `--cache`/`--no-cache` | Disk cache lifetime (default 12h) in `~/.cache/flight-search`; `--no-cache` bypasses it, `--cache` undoes `cache = false` from the config file. |
-| `--concurrency`, `--max-requests` | Parallelism and a search request budget before transport retries. |
+| `--concurrency`, `--max-requests` | Parallelism and a search request budget before transport retries; the budget counts the requests the cache cannot answer. |
 | `--batch-size` | Discovery destinations per request, capped at 10 destinations and 14 airports total including the home airports. |
-| `--dry-run` | Print the plan and request estimate without network calls. |
+| `--dry-run` | Print the plan and the estimate of the requests the cache cannot answer, without network calls. |
 | `--debug` | Log the search plan, discovery, confirmation, round-trip comparison, and cache activity to stderr. |
 
 Every on/off option has a negative form that switches it off again, for
