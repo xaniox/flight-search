@@ -59,7 +59,7 @@ export default {
     // On a narrow window the return flights hang below the chosen outbound
     // flight, so a choice, a new sort or a crossing of the breakpoint opens
     // the fold `n more` that holds it. A fold the user closes stays closed
-    // until then (LOG-DECISION-86, -87).
+    // until then.
     watch(
       [() => store.view.selectedOutbound, () => store.view.sort, narrow],
       () => {
@@ -120,6 +120,8 @@ export default {
       },
     };
   },
+  // The live region stays mounted at the root across outbound changes: a
+  // region mounted anew with its content is announced unreliably.
   template: /* HTML */ `
     <p class="sr-only" aria-live="polite">{{ announcement }}</p>
     <section class="list-panel" aria-labelledby="outbound-heading">

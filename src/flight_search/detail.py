@@ -184,7 +184,11 @@ def _roundtrip(
 
 
 OptionKey = tuple[str, date, Literal["out", "ret"]]
-"""(city key, day, direction) of one phase-2 fetch."""
+"""(city key, day, direction) of one phase-2 fetch.
+
+Defined here, where confirmation creates the options; ``search.py`` imports it
+from here, as this module does not import ``search.py``.
+"""
 
 
 def reuse_singles(
@@ -195,7 +199,7 @@ def reuse_singles(
     """The reused single-fetch options of one city key and the codes left to fetch.
 
     An airport whose single fetch in discovery succeeded is not fetched again
-    (LOG-DECISION-41); the city's other airports are fetched together. A
+    (ADR 0004); the city's other airports are fetched together. A
     failed single fetch is not reused: it is refetched here and charged to the
     budget, so the request estimate of an all-explicit run is a lower bound.
     """

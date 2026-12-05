@@ -183,7 +183,7 @@ def run_discovery(
     Only options that pass the airline check give a price; the cache keeps the
     unchecked options, so every airline list shares the same entries. Each
     ``explicit`` destination is fetched alone per date and direction, the rest
-    in batches (LOG-DECISION-41); the result keeps the unfiltered options of
+    in batches (ADR 0004); the result keeps the unfiltered options of
     the successful single fetches for the confirmation.
     """
     per_request = fli_api.destination_batch_size(len(home), batch_size)

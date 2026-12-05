@@ -1,7 +1,7 @@
-// The errors of the search form, without the DOM (design note P2, §5.2). The
+// The errors of the search form, without the DOM (ADR 0012). The
 // form validates itself (novalidate) and words the browser's findings in
 // English per ValidityState flag, because validationMessage comes in the
-// language of the system (LOG-DECISION-45, LOG-REQUIREMENT-29).
+// language of the system.
 
 const chooseDate = 'Choose a date.';
 const wholeNumber = 'Enter a whole number, 0 or more.';

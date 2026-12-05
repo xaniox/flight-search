@@ -45,7 +45,7 @@ export default {
   },
   // The × stands beside the label: a click on it is no click on the label,
   // which some engines answer by focusing the field again, and it takes no
-  // focus on mousedown (LOG-REQUIREMENT-14, design note P2 §9).
+  // focus on mousedown.
   template: /* HTML */ `
     <div class="time-field" :class="{ empty }">
       <label

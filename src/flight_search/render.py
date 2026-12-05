@@ -398,7 +398,7 @@ def dump_json(payload: dict[str, Any], console: Console) -> None:
 
 
 # --verbose lists at most this many flights per city, the cheapest first; the
-# JSON keeps all. Implementation choice; LOG-DECISION-99 leaves the number open.
+# JSON keeps all. The number is an implementation choice.
 ONEWAY_VERBOSE_FLIGHTS = 5
 
 
@@ -540,8 +540,8 @@ def oneway_payload(
 ) -> dict[str, Any]:
     """The envelope of ``results_payload`` with one-way hits.
 
-    LOG-DECISION-99: ``results`` holds every flight of the shown cities, city by city in core rank order; ``best_per_city`` the cheapest of
-    each city by price.
+    ``results`` holds every flight of the shown cities, city by city in core
+    rank order; ``best_per_city`` the cheapest of each city by price.
     """
     results = [
         _oneway_hit(city, flight, settings)

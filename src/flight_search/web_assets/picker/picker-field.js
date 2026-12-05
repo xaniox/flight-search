@@ -11,7 +11,7 @@ import { catalog, initial, step, view } from './core.js';
 
 // A picker as a combobox with a listbox popup (WAI-ARIA APG), a thin shell
 // around core.js: it keeps the state, turns DOM events into actions and
-// renders the view (design note P1, §4.2). `v-model` binds both ways; only a
+// renders the view (ADR 0011). `v-model` binds both ways; only a
 // change by the user is reported through `update:modelValue`.
 
 // IDs unique across Vue apps on the same page; useId() counts per app.
@@ -105,7 +105,7 @@ export default {
       input.value.focus();
     }
 
-    // The window grows when its end scrolls into the list (LOG-DECISION-35).
+    // The window grows when its end scrolls into the list.
     let sentinel = null;
     let observer = null;
     function watchSentinel(element) {
@@ -188,6 +188,8 @@ export default {
             @click="remove(chip.value)"
           ></button
         ></span>
+        <!-- No name: typing a filter stays out of the form's onEdit and of
+             FormData; only the chosen chips are values. -->
         <input
           ref="input"
           role="combobox"
@@ -208,6 +210,7 @@ export default {
           @blur="send({ type: 'blur' })"
           @click="reopen"
         />
+        <!-- No tab stop: a picker has one, and Esc clears the text. -->
         <button
           v-if="shown.clearable"
           type="button"

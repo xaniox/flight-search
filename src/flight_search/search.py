@@ -85,7 +85,11 @@ class SearchRequest:
     allow_codeshare: bool = False
     """Check only the selling airline of each leg against ``airlines``."""
     explicit: frozenset[str] = frozenset()
-    """Destination codes fetched alone per date and direction (LOG-DECISION-41)."""
+    """Destination codes fetched alone per date and direction (ADR 0004).
+
+    A named airport can be missing from a shared batch result page, so broad
+    destinations go in batches and named ones alone.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,7 +413,7 @@ def fetch_unconfirmed(
                 break
             except Exception as exc:
                 # Any failed fetch ends the job but keeps what came before it
-                # (LOG-DECISION-132); the caller logs the cause, a programming
+                # (ADR 0009); the caller logs the cause, a programming
                 # error included.
                 raise FetchFailed(options) from exc
             done += 1

@@ -294,7 +294,11 @@ class Itinerary:
 
 
 def direction_dict(option: FlightOption) -> dict[str, Any]:
-    """The option's dict plus its segment count and connections, before its legs."""
+    """The option's dict plus its segment count and connections, before its legs.
+
+    Both are derived here at output time, so the stored option format
+    (``FlightOption.to_dict``, also the cache payload) does not change for them.
+    """
     data = option.to_dict()
     legs = data.pop("legs")
     data["segments"] = len(option.legs)

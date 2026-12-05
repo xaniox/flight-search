@@ -8,7 +8,7 @@ import {
 import { dateLabel } from '../format.js';
 
 // The dialog of a city's deep search with the ways the server estimated
-// (design note §6.3). It is mounted for one opening of `store.dialog`.
+// for it. It is mounted for one opening of `store.dialog`.
 export default {
   name: 'DeepSearchDialog',
   setup() {

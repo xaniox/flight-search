@@ -48,13 +48,15 @@ from flight_search.web_results import (
 logger = logging.getLogger(__name__)
 
 # The fields of the request body and of the defaults carry the names of the
-# shareable link (LOG-DECISION-112); the core keeps its own names.
+# shareable link (ADR 0007); the core keeps its own names.
 _LIST_FIELDS = frozenset({"from", "depart_days", "return_days", "airlines"})
 _TIME_FIELDS = frozenset(
     {"depart_after", "depart_before", "return_depart_after", "return_arrive_before"}
 )
 _INT_FIELDS = frozenset({"min_nights", "max_nights"})
-# The destination fields; a missing one takes its default (LOG-DECISION-137).
+# The destination fields; a missing one takes its default (ADR 0007). `dest`
+# adds single airports to regions and countries like the CLI's --add-dest; the
+# browser has no exclusive --dest.
 _DESTINATION_FIELDS = frozenset({"region", "countries", "dest"})
 # Body names whose core attribute has another name.
 _CORE_NAME = {"from": "home", "airlines": "airline_codes"}
@@ -269,7 +271,7 @@ def _city_name(payload: dict, city_key: str) -> str:
 
 
 # The field of a core error in the form; the destination picker `destination`
-# stands for the three destination fields (LOG-DECISION-115).
+# stands for the three destination fields (ADR 0012).
 _FORM_FIELD = {"home": "from", "origins": "from", "regions": "destination"}
 
 
@@ -303,7 +305,7 @@ def _json_defaults(
     regions = []
     countries = sorted(choice.countries)
     preset = None
-    # add_dest of the config is a form default (LOG-DECISION-90).
+    # add_dest of the config is a form default.
     airports = list(
         dict.fromkeys(
             code.upper()
@@ -317,7 +319,7 @@ def _json_defaults(
     if isinstance(choice, BrowserDestinationChoice):
         regions = list(choice.regions)
     elif choice.codes or (choice.region == "weekend" and countries):
-        # config.toml cannot name a region so (LOG-DECISION-68).
+        # config.toml cannot name a region so (ADR 0007).
         preset_id = CONFIGURED_REGION
         caption = (
             ", ".join(choice.codes)

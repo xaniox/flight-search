@@ -65,9 +65,9 @@ from flight_search.search_setup import (
 )
 from flight_search.windows import DepartureWindow
 
-# LOG-DECISION-99: up to 13 distinct origins share every request, so at least
+# Up to 13 distinct origins share every request, so at least
 # one destination fits beside them under the limit of 14 airports; origins are
-# never split across requests.
+# never split across requests (ADR 0002).
 MAX_ONEWAY_ORIGINS = 13
 
 
@@ -87,7 +87,7 @@ class OnewayQuery:
     depart_days: tuple[str, ...] = ()
     """Empty means every weekday."""
     regions: tuple[str, ...] = ()
-    """Chosen regions, united with ``countries`` (LOG-DECISION-99)."""
+    """Chosen regions, united with ``countries``."""
     countries: frozenset[str] = frozenset()
     configured_regions: Mapping[str, frozenset[str]] = field(default_factory=dict)
     center: Coordinate = KARLSRUHE

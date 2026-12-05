@@ -7,7 +7,7 @@ const nouns = { roundtrip: 'new pairs', oneway: 'new flights' };
 
 // One notice per deep search of the shown run of each mode: city, mode,
 // progress and cancel while it runs, the number of new results and the way to
-// the city after it (design note §6.4, LOG-DECISION-193).
+// the city after it.
 export default {
   name: 'DeepSearchToasts',
   emits: ['show-city'],

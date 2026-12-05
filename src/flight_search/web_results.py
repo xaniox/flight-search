@@ -26,7 +26,11 @@ def _content_id(*parts: object) -> str:
 
 
 def _option_id(flight: FlightOption, *, outbound: bool) -> str:
-    """The id of a flight from its direction, times, flights and price."""
+    """The id of a flight from its direction, times, flights and price.
+
+    The price is part of the id on purpose: a changed price is a different
+    offer, and an open selection falls back to the best row of its city.
+    """
     return _content_id(
         "out" if outbound else "ret",
         flight.departure,
@@ -41,7 +45,7 @@ def _compatible_instants(arrival: int | None, departure: int | None) -> bool:
 
 
 def _keys(price: float, travel: int, stops: int) -> dict:
-    """The sort keys of a row the browser lists (design note §4)."""
+    """The sort keys of a row the browser lists."""
     return {"price": price, "travel": travel, "stops": stops}
 
 
@@ -207,11 +211,11 @@ class OutboundProjection:
         Each compatible return of a listed outbound becomes an entry in
         ``returns_by_outbound`` with the keys of the round trip of both
         flights, its rank among the returns and the stay between them, so the
-        browser only sorts them (LOG-DECISION-86). The keys of the outbound
-        take the cheapest, the shortest and the most direct of those entries,
-        each chosen on its own (LOG-DECISION-19); without a compatible return
-        they are ``None``. The rank is the order of the groups and their
-        options, the order of the search core (LOG-DECISION-43).
+        browser only sorts them (ADR 0010). The keys of the outbound take the
+        cheapest, the shortest and the most direct of those entries, each
+        chosen on its own; without a compatible return they are ``None``. The
+        rank is the order of the groups and their options, the order of the
+        search core.
         """
         listed = [flight_id for g in self.outbound_groups for flight_id in g["options"]]
         for rank, flight_id in enumerate(listed):

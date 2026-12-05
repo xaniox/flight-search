@@ -29,7 +29,9 @@ INCLUDED_COUNTRIES = NORTH_AFRICA_COUNTRIES | TURKEY_CAUCASUS_COUNTRIES
 # continent says: e.g. Rhodes, Kos and Cyprus are tagged "AS" and the Canaries
 # "AF", so the continent rule alone would drop them. Portugal is listed so that
 # Madeira and the Azores stay inside whatever their tag. Russia is deliberately
-# not listed, so only its European part stays in the default region.
+# not listed, so only its European part stays in the default region. Whole
+# countries carry no per-airport exceptions: Ercan (ECN, Northern Cyprus) stays
+# in because OurAirports lists it under CY (ADR 0008).
 WHOLE_COUNTRIES_IN_DEFAULT_REGION = frozenset({"GR", "CY", "ES", "PT"})
 
 MEDIUM_LARGE = frozenset({"large_airport", "medium_airport"})

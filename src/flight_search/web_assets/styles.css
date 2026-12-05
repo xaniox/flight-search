@@ -953,7 +953,7 @@ input[aria-invalid='true'] {
   align-items: flex-start;
 }
 
-/* The time span never wraps (V-23); the price wraps below it instead. */
+/* The time span never wraps; the price wraps below it instead. */
 .option .when {
   white-space: nowrap;
 }
@@ -1031,7 +1031,7 @@ input[aria-invalid='true'] {
 }
 
 /* Beside the outbound flights the return column sticks in view; its list
-   scrolls inside, so the combination below it stays visible (V-21). The
+   scrolls inside, so the combination below it stays visible. The
    width matches the one-column rule of .split and NARROW in
    results/viewport.js. */
 @media (width > 820px) {
@@ -1050,8 +1050,9 @@ input[aria-invalid='true'] {
   }
 }
 
-/* A low window shows the combination without its segment lines (D3); so
-   does a narrow one, where the chosen cards right above show them (D2). */
+/* A low window shows the combination without its segment lines, to
+   save height; so does a narrow one, where the chosen cards right above
+   show them. */
 @media (height < 700px) {
   .returns-col .combination .trip-segments {
     display: none;
@@ -1390,7 +1391,7 @@ label.check input:checked::before,
 }
 
 /* The wait cursor only while the city searches, not once it is fully
-   searched (LOG-REQUIREMENT-45). */
+   searched. */
 .deep-btn[aria-busy='true'] {
   cursor: wait;
 }
@@ -1465,7 +1466,7 @@ label.check input:checked::before,
 }
 
 /* Both marks below a price take the same height, so a price box does not
-   change its height between `cheapest` and `+€4` (LOG-REQUIREMENT-39): one
+   change its height between `cheapest` and `+€4`: one
    line height for both, whatever their font size, and the border of
    `cheapest` as padding of the surcharge. */
 .delta,
@@ -1490,7 +1491,7 @@ label.check input:checked::before,
 }
 
 /* One column as wide as the section, never as its content: in WebKit an auto
-   column grew to the table and widened the page (LOG-REQUIREMENT-40); the
+   column grew to the table and widened the page; the
    matrix scrolls inside instead. */
 .price-matrix {
   display: grid;
@@ -1614,7 +1615,7 @@ label.check input:checked::before,
   justify-self: start;
 }
 
-/* The card of a date pair and its combinations (design note P4 §5.3). */
+/* The card of a date pair and its combinations. */
 .trip-heading .pricebox .total {
   font-size: 1.18rem;
   color: var(--green);
@@ -1698,7 +1699,7 @@ label.check input:checked::before,
   text-align: center;
 }
 
-/* The whole cell is the button (review F-88501c95): its overlay covers the
+/* The whole cell is the button: its overlay covers the
    cell, carries the frame of the chosen cell above everything and lets the
    cell itself show the pointer. */
 .combo-matrix td:has(> .combo-cell:hover) {

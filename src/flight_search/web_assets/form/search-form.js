@@ -88,7 +88,7 @@ function browserFindings(form) {
 }
 
 // The later of the earliest day and `start`, as the `min` of End, so its
-// calendar opens at the chosen Start (LOG-REQUIREMENT-34).
+// calendar opens at the chosen Start.
 function laterDate(earliest, start) {
   return start > earliest ? start : earliest;
 }
@@ -136,7 +136,7 @@ function fromCatalogs(data) {
     if (!airlineCodes.has(code)) airlines.unshift(unknown(code, code));
   }
   // Each group names the kind of its options in the singular, shown beside
-  // a match while typing (LOG-DECISION-38, G12).
+  // a match while typing, so a match says what it is.
   const groups = {
     from: [{ heading: 'Airports', kind: 'Airport', options: airports }],
     destination: [
@@ -180,7 +180,7 @@ export default {
     const draft = ref(emptyForm());
     const form = computed(() => store.forms[store.mode] ?? draft.value);
     // The destination picker sees the three destination lists as one
-    // (LOG-DECISION-113); a choice writes all three in one step.
+    // list; a choice writes all three in one step.
     const destination = computed({
       get: () => destinationPick(form.value),
       set: (values) => Object.assign(form.value, pickedDestination(values)),
@@ -273,7 +273,7 @@ export default {
       // An opened link wins over the saved form of its mode and becomes the
       // saved form; it fills the form, the search waits for a click. The
       // address this page mirrored itself, kept by a reload, gives only its
-      // mode; the entries come from storage (LOG-DECISION-56).
+      // mode; the entries come from storage.
       const link = linkedForm(window.location.search);
       if (window.history.state?.formLink === mirrored.formLink) {
         if (link) store.mode = link.mode;
@@ -294,7 +294,7 @@ export default {
     }
 
     function onEdit(event) {
-      // Like app.js, save only once the catalogs have set the form up.
+      // Save only once the catalogs have set the form up.
       if (!ready.value || !event.target.name) return;
       saveForm(store);
       // A partially edited native input can change validity while its value stays empty.
@@ -431,6 +431,8 @@ export default {
               required
               v-bind="described(date.name)"
           /></label>
+          <!-- Outside the label, so the error is read as the field's
+               description and does not become part of its name (ADR 0012). -->
           <p
             v-if="errors.byField[date.name]"
             :id="'error-' + date.name"

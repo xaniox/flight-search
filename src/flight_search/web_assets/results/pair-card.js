@@ -20,7 +20,7 @@ import { keepInPlace, useNarrow } from './viewport.js';
 
 // The card of one date pair of `Complete pairs`: the chosen combination, at
 // first the first of the sort, and below it every combination of the date
-// pair as a matrix or a list (design note P4 §5).
+// pair as a matrix or a list.
 export default {
   name: 'PairCard',
   components: { CombinationList, CombinationMatrix, FlightCard, PriceBox },
@@ -29,7 +29,7 @@ export default {
     const store = useStore();
     const narrow = useNarrow();
     // The choice lives in the view, so it stays when the card moves into or
-    // out of the fold and is drawn anew (LOG-DECISION-93).
+    // out of the fold and is drawn anew.
     const state = computed(
       () =>
         store.view.combinations[props.row.id] ?? { open: false, chosen: null },
@@ -48,8 +48,7 @@ export default {
     );
     const minimum = computed(() => Math.min(...prices.value));
     // Confirmed pairs the run lists no combination of are no grid of
-    // flights: they are chosen from the list, each with its own links
-    // (LOG-DECISION-101).
+    // flights: they are chosen from the list, each with its own links.
     const confirmedOnly = computed(() => Boolean(combinations.value[0].pair));
     const grid = computed(() => combinationGrid(combinations.value));
     const layout = computed(() =>

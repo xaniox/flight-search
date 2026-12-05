@@ -32,7 +32,7 @@ export function resultOrder({ key, ascending }) {
 }
 
 // Combinations of the same price: fewer stops, then shorter travel, then the
-// earlier outbound, then the earlier return (LOG-DECISION-91).
+// earlier outbound, then the earlier return.
 function byCombinationRank(a, b) {
   return (
     a.keys.price - b.keys.price ||
@@ -87,9 +87,9 @@ function pairCombination(pair) {
   };
 }
 
-// One row of `Complete pairs` per date pair of a city (LOG-DECISION-89), with
+// One row of `Complete pairs` per date pair of a city, with
 // all its combinations in the order of the sort; the first one gives the row
-// its keys (LOG-DECISION-90), the cheapest one its price, the lower bound the
+// its keys, the cheapest one its price, the lower bound the
 // city head and the fold name, and the confirmed pairs its rank.
 export function datePairRows(pairs, outboundChoices, sort) {
   const rows = new Map();
@@ -231,7 +231,7 @@ export function keptSelection(rows, previous, id, sort) {
   );
 }
 
-// A connection of at least this many minutes is long (LOG-DECISION-76).
+// A connection of at least this many minutes is long.
 const LONG_CONNECTION = 180;
 
 // One mark per connection of a flight: the airport it lands at, the airport

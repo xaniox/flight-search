@@ -1,11 +1,11 @@
-// The state of the picker combobox, without the DOM and without Vue (design
-// note P1, §4.1): the catalog of options with their search words, the search
+// The state of the picker combobox, without the DOM and without Vue
+// (ADR 0011): the catalog of options with their search words, the search
 // and its ranking, the transitions of the state and the view of a state.
 //
 // option = string | { value, label = value, chip = label, detail?, code? }
 // group  = { heading, kind = heading, options: option[] }
 
-// The window of rows grows by this many (LOG-DECISION-35).
+// The window of rows grows by this many; End shows all of them.
 const WINDOW = 50;
 
 // Lower case without diacritics, so that "zurich" finds "Zürich".
@@ -24,7 +24,7 @@ function entry(option, group, index) {
     detail,
     code,
   } = typeof option === 'string' ? { value: option } : option;
-  // The search keywords, normalised once (design note §5.2).
+  // The search keywords, normalised once, not on every keystroke.
   const keywords = normalized([label, code, detail].filter(Boolean).join(' '));
   return {
     value,
@@ -171,7 +171,7 @@ function move(source, state, key) {
         : state.limit;
     return { ...opened, active: list[next].value, limit };
   }
-  // Wrapping upwards shows all rows like End (LOG-DECISION-38, G3).
+  // Wrapping upwards shows all rows like End.
   if (at <= 0)
     return {
       ...opened,
@@ -182,7 +182,7 @@ function move(source, state, key) {
 }
 
 // The marked chip removed; the mark moves to its left neighbour, else to
-// its right one, else away (LOG-DECISION-135).
+// its right one, else away.
 function removeMarked(state) {
   const at = state.marked;
   const selected = state.selected.filter((_, index) => index !== at);
@@ -212,8 +212,7 @@ const chipsReachable = (state) =>
   !state.single && !state.text && state.selected.length > 0;
 
 function onKey(source, current, key) {
-  // Any key but the chip keys unmarks the chip (prototype, LOG-DECISION-32,
-  // LOG-DECISION-135).
+  // Any key but the chip keys unmarks the chip.
   const state =
     current.marked !== null && !CHIP_KEYS.has(key)
       ? { ...current, marked: null }
@@ -227,6 +226,8 @@ function onKey(source, current, key) {
       return done(move(source, state, key));
     case 'Home':
     case 'End': {
+      // End renders every row once (about 170 ms for some 4,000 destinations in
+      // Chromium), accepted for a rarely used key instead of virtualisation.
       const list = listOf(source, state);
       if (!state.open || query || !list.length) return pass();
       if (key === 'Home') return done({ ...state, active: list[0].value });
@@ -247,7 +248,7 @@ function onKey(source, current, key) {
     case 'Backspace':
     case 'Delete':
       if (state.marked !== null) return done(removeMarked(state));
-      // Backspace marks the last chip first (LOG-REQUIREMENT-13).
+      // Backspace marks the last chip first.
       if (key === 'Delete' || !chipsReachable(state)) return pass();
       return done(markChip(state, state.selected.length - 1));
     case 'ArrowLeft':
