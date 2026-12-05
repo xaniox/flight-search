@@ -1263,6 +1263,9 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
             airport_loader=load_airports,
             airline_source=_airline_source(args),
         )
+    # Round trip catches SearchInputError, this path only OnewayError: a new
+    # one-way input error must derive from OnewayError, or it escapes as a
+    # traceback.
     except OnewayError as exc:
         for warning in exc.warnings:
             error_console.print(f"[yellow]warning:[/yellow] {warning}")

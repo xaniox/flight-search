@@ -74,23 +74,8 @@ from flight_search.windows import DepartureWindow
 MAX_ONEWAY_ORIGINS = 13
 
 
-class OnewayError(ValueError):
-    """Invalid one-way search parameters, with the warnings found so far.
-
-    ``field`` names the query attribute the error concerns; ``None`` means it
-    concerns several fields or none the form shows.
-    """
-
-    def __init__(
-        self,
-        message: str,
-        warnings: tuple[str, ...] = (),
-        *,
-        field: str | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.warnings = tuple(warnings)
-        self.field = field
+class OnewayError(SearchInputError):
+    """Invalid one-way search parameters, with the warnings found so far."""
 
 
 class OnewayAborted(RuntimeError):
@@ -311,7 +296,9 @@ def prepare_oneway(
     selected, explicit, warnings = _destinations(query, origins, catalogue)
     if not selected:
         raise OnewayError(
-            "No destination airports selected.", tuple(warnings), field="regions"
+            "No destination airports selected.",
+            warnings=tuple(warnings),
+            field="regions",
         )
 
     size = destination_batch_size(len(origins), query.batch_size)
