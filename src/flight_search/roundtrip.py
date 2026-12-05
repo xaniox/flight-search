@@ -44,6 +44,10 @@ class RoundtripError(SearchInputError):
 # Counted before the pairs are built: a wide range with many nights would
 # otherwise allocate millions of pairs before any check.
 MAX_DATE_PAIRS = 100_000
+# Origins are never split and Google takes 14 airports per request; with 8
+# home airports a batch still holds 6 destinations, more would multiply
+# the requests (ADR 0002).
+MAX_HOME_AIRPORTS = 8
 
 
 class RoundtripDatePairError(RoundtripError):
@@ -186,12 +190,9 @@ def prepare_roundtrip(
     home = query.home
     if not home:
         raise RoundtripError("At least one home airport is required.", field="home")
-    # Origins are never split and Google takes 14 airports per request; with 8
-    # home airports a batch still holds 6 destinations, more would multiply
-    # the requests (ADR 0002).
-    if len(home) > 8:
+    if len(home) > MAX_HOME_AIRPORTS:
         raise RoundtripError(
-            "At most 8 home airports can be searched at once; "
+            f"At most {MAX_HOME_AIRPORTS} home airports can be searched at once; "
             "Google accepts 14 airports per request.",
             field="home",
         )
