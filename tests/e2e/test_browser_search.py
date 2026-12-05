@@ -608,7 +608,11 @@ def test_a_new_search_keeps_its_results_when_an_old_deep_search_finishes(
         timeout=10_000,
     )
     expect(headings).to_have_text(replacement_headings, use_inner_text=True)
-    expect(deep_button(city_group(page, "#pairs", "Lisbon"))).to_be_enabled()
+    expect(
+        city_group(page, "#pairs", "Lisbon").get_by_role(
+            "button", name="Fully searched"
+        )
+    ).to_be_visible()
 
 
 @ONE_PER_CITY

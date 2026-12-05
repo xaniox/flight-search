@@ -1385,8 +1385,14 @@ label.check input:checked::before,
 }
 
 .deep-btn:disabled {
-  cursor: wait;
+  cursor: default;
   opacity: 0.6;
+}
+
+/* The wait cursor only while the city searches, not once it is fully
+   searched (LOG-REQUIREMENT-45). */
+.deep-btn[aria-busy='true'] {
+  cursor: wait;
 }
 
 .deep-choices {

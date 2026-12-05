@@ -1,5 +1,11 @@
-import { computed } from '../vendor/vue.esm-browser.prod.js';
-import { currentRun, openDeepSearch, useStore } from '../store.js';
+import { computed, watch } from '../vendor/vue.esm-browser.prod.js';
+import {
+  cityFullySearched,
+  currentRun,
+  openDeepSearch,
+  prefetchDeepSearch,
+  useStore,
+} from '../store.js';
 import { currencyOf, lowestPrice, shownPerCity } from '../view-model.js';
 import { countryName, money, priceRange } from '../format.js';
 
@@ -35,6 +41,16 @@ export default {
         Boolean(run.value.loading[props.cityKey]) ||
         run.value.actions[props.cityKey]?.status === 'running',
     );
+    // Each run estimates the deep search of the city ahead; a city with
+    // nothing left to search offers none.
+    watch(
+      () => run.value.url,
+      () => prefetchDeepSearch(store, props.cityKey),
+      { immediate: true },
+    );
+    const fullySearched = computed(
+      () => !searching.value && cityFullySearched(run.value, props.cityKey),
+    );
 
     const price = computed(() =>
       props.rows.length
@@ -51,6 +67,7 @@ export default {
       rest,
       folds,
       searching,
+      fullySearched,
       limit,
       oneway,
       revealLabel: computed(
@@ -73,10 +90,11 @@ export default {
         <button
           class="deep-btn"
           type="button"
-          :disabled="searching"
+          :disabled="searching || fullySearched"
+          :aria-busy="searching ? 'true' : null"
           @click="deepSearch"
         >
-          Deep search …
+          {{ fullySearched ? 'Fully searched' : 'Deep search …' }}
         </button>
       </div>
       <div v-if="rows.length" class="group-list">

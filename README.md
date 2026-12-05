@@ -106,7 +106,9 @@ the configuration file.
 offers the ways with their estimated extra requests (`≈ n`): for a round trip
 **Confirm next n pairs** (the next `per_city` phase-1 candidates) and
 **All days of this city**, for one-way **All days of this city** (each
-airport of the city alone on every day not yet fetched alone). In the
+airport of the city alone on every day not yet fetched alone). A way with
+nothing left is greyed out, and a city with nothing left on any way shows a
+disabled **Fully searched** instead of **Deep search …**. In the
 round-trip matrix, a `≈` cell of **Outbound × return** and the **check**
 button of a `≈` return alternative in **Destinations × outbound** check that one date
 pair. The deep search runs in the background, several cities at once. A

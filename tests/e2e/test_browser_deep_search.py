@@ -68,6 +68,12 @@ def test_running_deep_search_shows_city_and_progress_in_a_toast(
     toast = job_toast(page, cancel, "Lisbon")
     expect(toast.locator(".city-group")).to_have_count(0)
     expect(toast).to_contain_text(re.compile(r"\d+\s*/\s*\d+"), timeout=2000)
+    # A searching city shows the wait cursor on its button (LOG-REQUIREMENT-45).
+    expect(
+        city_group(page, "#pairs", "Lisbon").get_by_role(
+            "button", name=re.compile("Deep search")
+        )
+    ).to_have_css("cursor", "wait")
     assert fetch.entered.wait(5), "the job did not reach its flight fetch"
     fetch.release.set()
 
@@ -332,22 +338,69 @@ def test_running_toast_counts_against_the_total_the_server_answered(
 
 
 @ONE_PER_CITY
-def test_a_choice_estimated_at_zero_requests_is_shown_greyed_out(
+def test_a_choice_estimated_at_zero_requests_is_greyed_out_beside_one_with_work(
     page: Page, app_url: str
 ):
-    search(page, app_url)
-    start_all_days(page)
-    expect(page.get_by_text("show", exact=True)).to_be_visible(timeout=15_000)
+    def one_way_left(route):
+        if route.request.method != "GET" or LISBON_KEY not in route.request.url:
+            route.continue_()
+            return
+        route.fulfill(
+            json={
+                "choices": [
+                    {"kind": "next", "requests": 2, "pairs": 1},
+                    {"kind": "all", "requests": 0, "pairs": 0},
+                ]
+            }
+        )
 
-    city_group(page, "#pairs", "Lisbon").get_by_role(
+    page.route(re.compile(r"/deep-search$"), one_way_left)
+    search(page, app_url)
+
+    action = city_group(page, "#pairs", "Lisbon").get_by_role(
         "button", name=re.compile("Deep search")
-    ).click()
+    )
+    expect(action).to_be_enabled(timeout=2000)
+    action.click()
     dialog = page.get_by_role("dialog")
     nothing_left = dialog.get_by_role(
         "button", name=re.compile(r"All days of this city\s*\(≈\s*0\)")
     )
     expect(nothing_left).to_be_visible(timeout=2000)
     expect(nothing_left).to_be_disabled()
+    expect(
+        dialog.get_by_role("button", name=re.compile(r"Confirm next 1 pairs"))
+    ).to_be_enabled()
+
+
+LISBON_KEY = "city%3APT%3Alisbon"
+
+
+@ONE_PER_CITY
+def test_a_city_with_nothing_left_to_search_is_fully_searched(page: Page, app_url: str):
+    search(page, app_url)
+    start_all_days(page)
+    expect(page.get_by_text("show", exact=True)).to_be_visible(timeout=15_000)
+
+    lisbon = city_group(page, "#pairs", "Lisbon")
+    done = lisbon.get_by_role("button", name="Fully searched")
+    expect(done).to_be_visible(timeout=5000)
+    expect(done).to_be_disabled()
+    # Only a running deep search shows the wait cursor (LOG-REQUIREMENT-45).
+    expect(done).to_have_css("cursor", "default")
+    expect(lisbon.get_by_role("button", name=re.compile("Deep search"))).to_have_count(
+        0
+    )
+    expect(
+        city_group(page, "#pairs", "Rome").get_by_role(
+            "button", name=re.compile("Deep search")
+        )
+    ).to_be_enabled()
+
+    done.click(force=True)
+    # A click opens the dialog in the next render; wait for the next frame.
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(done))")
+    expect(page.get_by_role("dialog")).to_have_count(0)
 
 
 @ONE_PER_CITY
