@@ -38,7 +38,7 @@ single home airport worked with 10 destinations and failed with 11–13
 4. **Deep links are built offline** from `fli`'s token encoder in
    `fli_api.booking_token`; `links.py` falls back to a plain search URL
    (`fli_api.search_url`) when building the token fails. No request is
-   spent on a link (README, "Google Flights links").
+   spent on a link ([behaviour](../behaviour.md#google-flights-links)).
 5. **`fli` objects never leave `fli_api.py`.** It is the only module that
    imports `fli`; Ruff rule `TID251` (banned-api) in `pyproject.toml` bans
    `fli` everywhere else. `fli_api` returns project types: `FlightOption`

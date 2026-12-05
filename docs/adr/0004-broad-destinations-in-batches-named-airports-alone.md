@@ -8,8 +8,8 @@ Destinations come from a region or countries (many airports, the user
 wants the cheapest ones) or from airports the user named (few airports, the
 user wants exactly them). A batch answer of the search page carries only
 the cheapest flights per destination and can drop a named airport's
-options when the batch is full. The options are described in the README,
-"Options worth knowing".
+options when the batch is full. The options are described in
+[behaviour](../behaviour.md#destinations).
 
 ## Decision
 

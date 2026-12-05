@@ -4,7 +4,7 @@
 
 ## Context
 
-<The problem and the forces acting on it, as checkable facts with code paths. No version numbers that go stale ("pinned exactly in pyproject.toml"), no links to private notes. User-facing behaviour lives in the README: link its section instead of restating it.>
+<The problem and the forces acting on it, as checkable facts with code paths. No version numbers that go stale ("pinned exactly in pyproject.toml"), no links to private notes. User-facing behaviour lives in the README and docs/behaviour.md: link the section instead of restating it.>
 
 ## Decision
 

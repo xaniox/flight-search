@@ -11,7 +11,7 @@ batch of destinations is cheap but returns only the cheapest flights per
 destination. The search runs for minutes against an unreliable scraped
 source (ADR 0002), so single fetches fail.
 
-How the search works for the user is in the README, "How it works".
+How the search works for the user is in [behaviour](../behaviour.md#how-it-works).
 
 ## Decision
 
