@@ -369,18 +369,24 @@ def run_discovery(
         with ThreadPoolExecutor(
             max_workers=concurrency, thread_name_prefix="discovery"
         ) as pool:
-            futures = {pool.submit(worker, *job): job for job in all_jobs}
-            for future in as_completed(futures):
-                handle(future.result())
-                if failures:
-                    failure_ratio_now = len(failures) / max(done, 1)
-                    if consecutive >= min_consecutive_failures or (
-                        done >= 20 and failure_ratio_now > failure_ratio
-                    ):
-                        aborted = True
-                        for pending in futures:
-                            pending.cancel()
-                        break
+            try:
+                futures = {pool.submit(worker, *job): job for job in all_jobs}
+                for future in as_completed(futures):
+                    handle(future.result())
+                    if failures:
+                        failure_ratio_now = len(failures) / max(done, 1)
+                        if consecutive >= min_consecutive_failures or (
+                            done >= 20 and failure_ratio_now > failure_ratio
+                        ):
+                            aborted = True
+                            for pending in futures:
+                                pending.cancel()
+                            break
+            except BaseException:
+                # Ctrl-C, also while submitting: drop the queued requests;
+                # running ones end on their own.
+                pool.shutdown(cancel_futures=True)
+                raise
 
     logger.debug(
         "%s in %.0f ms · %d/%d batches processed, %d failed · Google requests: %d",
