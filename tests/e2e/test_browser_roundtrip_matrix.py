@@ -70,7 +70,7 @@ def test_roundtrip_matrix_displays_return_alternatives_and_preserves_origin(
 def test_roundtrip_search_without_any_price_shows_a_status_and_hides_results(
     monkeypatch, page: Page, app_url: str
 ):
-    """LOG-DECISION-188: without a confirmed pair and without an estimate the
+    """Without a confirmed pair and without an estimate the
     result area stays hidden."""
     monkeypatch.setattr(fli_api, "_search_results", lambda *args, **kwargs: [])
     search_without_results(page, app_url)
@@ -98,7 +98,7 @@ def without_confirmed_pairs(route) -> None:
 def test_roundtrip_search_with_only_estimates_shows_the_matrix_and_says_so(
     page: Page, app_url: str
 ):
-    """LOG-DECISION-188: estimates alone show the result area with its matrix
+    """Estimates alone show the result area with its matrix
     and a status that names them as estimates."""
     page.route(re.compile(r".*/api/searches/[^/]+$"), without_confirmed_pairs)
     search_without_results(page, app_url)
@@ -136,7 +136,7 @@ def with_pending_but_no_confirmed_pairs(route) -> None:
 def test_status_of_only_estimates_goes_once_a_deep_search_confirms_a_pair(
     page: Page, app_url: str
 ):
-    """review:F-6a6a4ff0: the status follows the run's data, so a pair that
+    """The status follows the run's data, so a pair that
     a deep search confirms ends the note on only estimates."""
     page.route(
         re.compile(r".*/api/searches/[^/]+$"), with_pending_but_no_confirmed_pairs

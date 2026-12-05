@@ -1,4 +1,4 @@
-"""--exclude-countries removes countries from non-explicit selections (PRTWO-CRITERION-10).
+"""--exclude-countries removes countries from non-explicit selections.
 
 Only medium and large airports are used, so these tests do not depend on the
 small-airport rule. The new names are used inside each test, so each fails on

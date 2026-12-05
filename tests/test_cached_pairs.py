@@ -1,5 +1,5 @@
 """A new search loads the pairs and legs whose fetches are all cached, without
-a request, and the estimates count only uncached fetches (LOG-DECISION-136).
+a request, and the estimates count only uncached fetches.
 
 Every test is offline: a transport behind ``fli_api._search_results`` records
 each fetch that reaches it, and the cache lives in ``tmp_path``.
@@ -93,7 +93,7 @@ def detail_entry(codes, day, direction):
     return matches
 
 
-# --- K1, K2: a pure cache lookup -------------------------------------------
+# --- A pure cache lookup ---------------------------------------------------
 
 
 def test_cache_fresh_tells_a_fresh_entry_from_a_missing_or_expired_one(tmp_path):
@@ -176,7 +176,7 @@ def test_cached_oneway_matches_the_fetch_without_a_request(monkeypatch, tmp_path
     assert len(transport.calls) == 1
 
 
-# --- K3 to K7: the round trip ----------------------------------------------
+# --- The round trip --------------------------------------------------------
 
 
 def searched(monkeypatch, tmp_path, **changes):
@@ -291,7 +291,7 @@ def test_a_city_of_explicit_airports_only_confirms_every_pair_without_a_fetch(
     ]
 
 
-# --- K6, K8, K9: one-way ---------------------------------------------------
+# --- One-way ---------------------------------------------------------------
 
 
 def deep_oneway(result, plan, city_key, cache):

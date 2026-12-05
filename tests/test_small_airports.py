@@ -1,4 +1,4 @@
-"""Airports named by code are used even when small (PRTWO-CRITERION-09).
+"""Airports named by code are used even when small.
 
 The selection receives the airport list including small airports; only codes
 reach a small airport without ``include_small``. The new behaviour is reached

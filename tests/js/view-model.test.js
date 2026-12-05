@@ -209,8 +209,8 @@ for (const [scenario, cityRows, selected] of [
   });
 }
 
-// Design note P3 §5.2: the chosen return flight is kept with keptSelection
-// and no previous rows (LOG-DECISION-78). Return entries carry no city.
+// The chosen return flight is kept with keptSelection
+// and no previous rows. Return entries carry no city.
 function returnEntry(id, price, travel, rank) {
   return { id, price, keys: { price, travel, stops: 0 }, rank };
 }

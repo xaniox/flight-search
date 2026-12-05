@@ -68,7 +68,7 @@ def test_running_deep_search_shows_city_and_progress_in_a_toast(
     toast = job_toast(page, cancel, "Lisbon")
     expect(toast.locator(".city-group")).to_have_count(0)
     expect(toast).to_contain_text(re.compile(r"\d+\s*/\s*\d+"), timeout=2000)
-    # A searching city shows the wait cursor on its button (LOG-REQUIREMENT-45).
+    # A searching city shows the wait cursor on its button.
     expect(
         city_group(page, "#pairs", "Lisbon").get_by_role(
             "button", name=re.compile("Deep search")
@@ -185,9 +185,9 @@ def test_an_estimated_return_alternative_can_be_checked_from_the_overview(
     expect(estimated).to_have_count(before - 1, timeout=15_000)
 
 
-# --- Review fixes of slice 8: polling survives a failure (LOG-DECISION-128),
+# --- Polling survives a failure,
 # the toast uses the server's total, ≈ 0 is greyed out and a 409 on cancel is
-# ignored (LOG-DECISION-130) ---
+# ignored ---
 
 RUN_STATE = re.compile(r"/api/searches/[0-9a-f]+$")
 
@@ -386,7 +386,7 @@ def test_a_city_with_nothing_left_to_search_is_fully_searched(page: Page, app_ur
     done = lisbon.get_by_role("button", name="Fully searched")
     expect(done).to_be_visible(timeout=5000)
     expect(done).to_be_disabled()
-    # Only a running deep search shows the wait cursor (LOG-REQUIREMENT-45).
+    # Only a running deep search shows the wait cursor.
     expect(done).to_have_css("cursor", "default")
     expect(lisbon.get_by_role("button", name=re.compile("Deep search"))).to_have_count(
         0
@@ -432,10 +432,9 @@ def test_a_409_on_cancel_shows_no_raw_error_in_the_toast(
     expect(page.get_by_text("show", exact=True)).to_be_visible(timeout=15_000)
 
 
-# --- Review fixes of PR E, round 1: the watch of a deep search ends only when
-# its run is replaced, a poll merges the actions instead of replacing them, the
-# toasts come from the runs of both modes, and replacing a run cancels its
-# running deep searches (LOG-DECISION-193) ---
+# --- The watch of a deep search ends only when its run is replaced, a poll
+# merges the actions instead of replacing them, the toasts come from the runs
+# of both modes, and replacing a run cancels its running deep searches ---
 
 
 def run_url(response) -> str:
@@ -616,9 +615,9 @@ def test_a_new_search_cancels_the_running_deep_searches_of_the_replaced_run(
     expect(action).to_be_enabled(timeout=5000)
 
 
-# --- Review fixes of round 2: an answer counts only for the state it was asked
-# for. A start that answers after its run was replaced ends its job, and a poll
-# sent before a city's latest start does not end that city (LOG-DECISION-195) ---
+# --- An answer counts only for the state it was asked for. A start that
+# answers after its run was replaced ends its job, and a poll sent before a
+# city's latest start does not end that city ---
 
 
 def start_choice(page: Page, city: str, choice: str):

@@ -172,7 +172,7 @@ test('a query without a match leaves the list empty', () => {
   assert.equal(shown.total, 0);
 });
 
-// Multiple selection (LOG-DECISION-32).
+// Multiple selection.
 
 test('focus opens the list', () => {
   const closed = initial(destinations, {});
@@ -325,7 +325,7 @@ test('hover marks the option under the pointer', () => {
   assert.equal(state.active, 'airport:EYP');
 });
 
-// Backspace removes chips one at a time (LOG-REQUIREMENT-13).
+// Backspace removes chips one at a time.
 
 test('Backspace in an empty search marks the last chip first and removes it next', () => {
   const chosen = multi(['country:HR', 'airport:LCA']);
@@ -382,8 +382,7 @@ test('typing after a marked chip keeps the chip', () => {
   assert.deepEqual(state.selected, ['country:HR']);
 });
 
-// The arrow keys walk the chips from an empty search (LOG-REQUIREMENT-44,
-// LOG-DECISION-135).
+// The arrow keys walk the chips from an empty search.
 
 function markedChip(state) {
   return view(destinations, state).chips.find((chip) => chip.marked)?.label;
@@ -590,8 +589,7 @@ for (const action of [key('Tab'), { type: 'blur' }]) {
   });
 }
 
-// The search × and the chip × (LOG-DECISION-33, LOG-REQUIREMENT-39 of
-// the mileage-runs track).
+// The search × and the chip ×.
 
 test('the search can be cleared only while search text stands', () => {
   const empty = multi(['country:HR']);
@@ -633,7 +631,7 @@ test('a chip shows the chip label of its option and an unknown value as is', () 
   ]);
 });
 
-// The binding from outside (LOG-DECISION-34).
+// The binding from outside.
 
 test('set replaces the selection from outside and leaves the search alone', () => {
   const typed = run(destinations, multi(['country:HR']), input('cy'));
@@ -647,7 +645,7 @@ test('set replaces the selection from outside and leaves the search alone', () =
   assert.equal(state.open, true);
 });
 
-// The growing window of rows (LOG-DECISION-35).
+// The growing window of rows.
 
 function manyOpen() {
   return run(many, initial(many, {}), { type: 'focus' });
@@ -705,7 +703,7 @@ test('typing starts a new window of 50 options', () => {
   assert.equal(view(many, state).total, 120);
 });
 
-// Single selection for the price matrix (LOG-DECISION-21).
+// Single selection for the price matrix.
 
 function single(selected = 'FRA') {
   return run(

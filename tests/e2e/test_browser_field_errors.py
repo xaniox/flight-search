@@ -1,9 +1,9 @@
-"""Search errors stand at the field they concern (design note P2, §5.2, §7).
+"""Search errors stand at the field they concern.
 
-LOG-REQUIREMENT-15/-16: an error stands at its field, in the error colour, and
+An error stands at its field, in the error colour, and
 an error of the whole form gets a line of its own below the form, not beside
-the search button. LOG-DECISION-45: the form validates itself (``novalidate``)
-and words the browser's findings in English. LOG-DECISION-46: an error inside
+the search button. The form validates itself (``novalidate``)
+and words the browser's findings in English. An error inside
 the closed "More search filters" marks the summary; only submitting opens it
 and focuses the field.
 """

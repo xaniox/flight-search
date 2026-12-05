@@ -1,5 +1,4 @@
-"""The price matrix leaves out the days no flight can take (design note P4,
-LOG-REQUIREMENT-25, LOG-DECISION-94).
+"""The price matrix leaves out the days no flight can take.
 
 A column whose cells are all excluded by the chosen weekdays leaves the
 matrix, in round trips and one-way searches and in both views of a round trip;
@@ -115,10 +114,10 @@ WIDTHS = """() => {
 def test_on_a_phone_the_price_matrix_scrolls_inside_and_the_page_keeps_its_width(
     playwright: Playwright, app_url: str, engine: str, phone: str, trip: str
 ):
-    """LOG-REQUIREMENT-40: a price matrix wider than the phone scrolls
+    """A price matrix wider than the phone scrolls
     sideways inside its frame; the page stays as wide as the window. The
     page widened only in WebKit (Safari), so this test launches WebKit
-    itself next to Chromium and runs with the suite (LOG-REQUIREMENT-37)."""
+    itself next to Chromium and runs with the suite."""
     viewport = PHONES[phone]
     browser = getattr(playwright, engine).launch()
     try:

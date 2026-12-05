@@ -1,4 +1,4 @@
-"""The optional config file (PRTWO-CRITERION-11, -12, -13).
+"""The optional config file.
 
 ``$XDG_CONFIG_HOME/flight-search/config.toml`` (else ``~/.config/...``) sets
 the defaults of the ``roundtrip`` and ``airports`` options, the home coordinate
@@ -121,7 +121,7 @@ def _error(capsys, argv: list[str]) -> tuple[int | str | None, str]:
     return code, (captured.err + captured.out).replace("\n", "")
 
 
-# --- PRTWO-CRITERION-11: defaults from the file, the command line wins ---------
+# --- Defaults from the file, the command line wins ---------------------------
 
 
 def test_without_a_config_file_the_roundtrip_search_is_unchanged(monkeypatch):
@@ -255,7 +255,7 @@ def test_without_xdg_config_home_the_file_is_read_from_dot_config(
     assert tuple(_roundtrip_request(monkeypatch).home) == ("MUC",)
 
 
-# --- PRTWO-CRITERION-12: the home coordinate -----------------------------------
+# --- The home coordinate -----------------------------------------------------
 
 MUC_HOME = f"home = {{ lat = {MUC_LAT}, lon = {MUC_LON} }}\n"
 
@@ -311,7 +311,7 @@ def test_a_home_without_both_numbers_ends_with_exit_2_naming_home(
     assert "home" in message
 
 
-# --- PRTWO-CRITERION-13: named regions -----------------------------------------
+# --- Named regions -----------------------------------------------------------
 
 
 def test_a_named_region_selects_its_countries_without_a_radius(
@@ -355,7 +355,7 @@ def test_countries_override_a_named_region(monkeypatch, xdg_config_home):
 
 
 def test_dest_with_a_named_region_aborts_and_names_add_dest(capsys, xdg_config_home):
-    # LOG-DECISION-49: --dest no longer silently overrides --region.
+    # --dest no longer silently overrides --region.
     _write_config(xdg_config_home, LEVANT)
     capsys.readouterr()
     code = _run(_roundtrip_args("--from", "FRA", "--region", "levant", "--dest", "MUC"))
@@ -404,7 +404,7 @@ def test_an_invalid_region_ends_with_exit_2_naming_the_region(
 def test_a_region_named_configured_is_reserved_like_the_built_in_ones(
     capsys, xdg_config_home
 ):
-    """LOG-DECISION-68: ``configured`` names the configured destination in the
+    """``configured`` names the configured destination in the
     browser's form and link, so config.toml cannot name a region so; the error
     names the file and the region, as for europe and weekend."""
     path = _write_config(xdg_config_home, '[regions.configured]\ncountries = ["DE"]\n')
@@ -414,7 +414,7 @@ def test_a_region_named_configured_is_reserved_like_the_built_in_ones(
     assert str(path) in message
 
 
-# --- PRTWO-CRITERION-17: unknown keys inside home and region tables ------------
+# --- Unknown keys inside home and region tables ------------------------------
 
 
 def _error_or_crash(capsys, argv: list[str]) -> tuple[object, str]:
@@ -472,7 +472,7 @@ def test_a_home_outside_the_coordinate_range_ends_with_exit_2_naming_home(
     assert str(path) in message
 
 
-# --- PRTWO-CRITERION-18: the file is read safely, only for roundtrip and airports
+# --- An unreadable file is an input error; --help and --version skip it -----
 
 
 @pytest.mark.parametrize("command", ["roundtrip", "airports"])
@@ -556,7 +556,7 @@ def test_a_path_option_from_the_file_expands_the_home_directory(
     assert Path(getattr(args, attribute)) == home / "flight-search-files"
 
 
-# --- PRTWO-CRITERION-19: the command line wins over every value of the file ----
+# --- The command line wins over every value of the file ----------------------
 
 ROUNDTRIP_FLAGS = (
     "include-small",
@@ -633,7 +633,7 @@ def test_countries_on_the_command_line_still_win_over_region(
 
 
 def test_dest_on_the_command_line_still_wins_over_region(monkeypatch, xdg_config_home):
-    # LOG-DECISION-49: the region and the countries come from the file here;
+    # The region and the countries come from the file here;
     # --dest on the command line drops them instead of aborting.
     _write_config(xdg_config_home, 'region = "levant"\ncountries = ["ES"]\n' + LEVANT)
     codes = _destination_codes(monkeypatch, "--from", "FRA", "--dest", "MUC")
@@ -777,7 +777,7 @@ def test_airports_help_without_a_file_shows_off_for_include_small(
     assert "(default: True)" not in out
 
 
-# --- PRTWO-CRITERION-20: airports selects through select_destinations ----------
+# --- Airports selects through select_destinations ----------------------------
 
 
 def test_airports_dest_overrides_a_named_region(capsys, xdg_config_home):
@@ -819,7 +819,7 @@ def test_airports_builds_a_destination_choice_for_select_destinations(
     assert calls[0].codes == ("MUC",)
 
 
-# --- LOG-DECISION-102, -173: a dest conflict in the file aborts -----------------
+# --- A dest conflict in the file aborts --------------------------------------
 
 
 @pytest.mark.parametrize(

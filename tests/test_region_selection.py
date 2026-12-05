@@ -1,4 +1,4 @@
-"""Default region applied only without explicit choice (PRONE-CRITERION-05)."""
+"""Default region applied only without explicit choice."""
 
 import pytest
 from airport_factory import airport

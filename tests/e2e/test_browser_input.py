@@ -97,7 +97,7 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
         lambda route: route.fulfill(status=400, json={"error": "Test answer"}),
     )
     submit_button(page).click()
-    # A 400 without a field stands below the form (design note §5.2).
+    # A 400 without a field stands below the form.
     expect(page.locator(".form-error")).to_have_text("Test answer")
     assert len(searches) == 1
 

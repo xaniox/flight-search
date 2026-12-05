@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { connectionMarks } from '../../src/flight_search/web_assets/view-model.js';
 
-// The mark of each connection on a flight card (design note P3 §5.1, §10):
-// `long` from 3h (LOG-DECISION-76), `night` when the connection crosses
+// The mark of each connection on a flight card: `long` from 3h, `night` when the connection crosses
 // midnight or arrives before 05:00, night before long; a change of airport
-// shows the next airport (LOG-DECISION-77).
+// shows the next airport.
 
 function leg(origin, destination, departure, arrival) {
   return { origin, destination, departure, arrival };

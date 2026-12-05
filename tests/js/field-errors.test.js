@@ -7,8 +7,7 @@ import {
 
 // The form validates itself (novalidate) and words the browser's findings in
 // English, per ValidityState flag, instead of the validationMessage in the
-// language of the system (LOG-DECISION-45, LOG-REQUIREMENT-29, design note
-// P2 §5.2 and §6).
+// language of the system (ADR 0012).
 
 const valid = {};
 

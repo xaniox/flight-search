@@ -105,8 +105,8 @@ def test_roundtrip_matrix_keeps_estimates_per_outbound_origin_and_prefers_checke
         assert matrix[origin]["overview"][lisbon][out][:2] == ["found", checked]
 
 
-# Level 1 (design note §7): cells, overview and failures straight from
-# build_roundtrip_matrix, without the web layer.
+# Cells, overview and failures straight from build_roundtrip_matrix, without
+# the web layer.
 
 FRIDAY = date(2027, 4, 16)
 DAYS = tuple(FRIDAY + timedelta(days=index) for index in range(5))
@@ -209,7 +209,7 @@ def test_roundtrip_overview_takes_checked_before_estimated_then_the_cheapest():
 
 
 def test_a_long_roundtrip_matrix_stays_small():
-    """LOG-DECISION-187: 90 days, 1-7 nights, 50 cities and two origins with an
+    """90 days, 1-7 nights, 50 cities and two origins with an
     estimate in every allowed pair; the overview refers to the pair cells by
     column instead of repeating them."""
     import json
@@ -269,7 +269,7 @@ def test_a_long_roundtrip_matrix_stays_small():
 
 
 def test_the_matrix_says_whether_any_cell_has_a_price():
-    """LOG-DECISION-188: the browser shows the result area for estimates too."""
+    """The browser shows the result area for estimates too."""
     from flight_search.discover import DiscoveryResult
 
     result, _, _ = roundtrip_result()

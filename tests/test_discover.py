@@ -354,7 +354,7 @@ def test_discovery_counts_old_format_entry_without_version_as_miss(
     assert cache.stats.misses == 1
 
 
-# Characterization of the cached fetch flow inside the discovery worker (slice K1).
+# Characterization of the cached fetch flow inside the discovery worker.
 
 
 def _failing_transport(monkeypatch, calls, error):

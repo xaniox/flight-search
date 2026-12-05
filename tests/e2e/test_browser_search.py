@@ -14,7 +14,7 @@ from playwright.sync_api import Page, expect
 
 def day_and_departure(card) -> tuple[str, str]:
     """Day and departure time of an outbound card, like ``('Wed 24 Mar',
-    '10:20')``; the context of the return flights names both (design note P3)."""
+    '10:20')``; the context of the return flights names both."""
     when = card.locator(".top strong").inner_text()
     return when.split(" · ")[0].strip(), re.search(r"\d{2}:\d{2}", when).group()
 
@@ -36,7 +36,7 @@ MONTHS = [
 
 
 def en_gb_date(day: date) -> str:
-    """A date as the interface writes it, like ``24 Mar 2027`` (LOG-DECISION-24)."""
+    """A date as the interface writes it, like ``24 Mar 2027``."""
     return f"{day.day} {MONTHS[day.month - 1]} {day.year}"
 
 
@@ -51,7 +51,7 @@ def en_gb_span(first: date, last: date) -> str:
 
 def group_prices(group) -> list[float]:
     """Prices of every card of a city group, including those folded away; a
-    pair card shows its price in a price box (design note P4 §5.3)."""
+    pair card shows its price in a price box."""
     texts = group.locator(".trip .trip-heading .pricebox .total").evaluate_all(
         "nodes => nodes.map(node => node.textContent)"
     )
@@ -68,7 +68,7 @@ def show_one_card_per_city(page: Page) -> None:
     """Answer the run's snapshots with ``per_city`` 1, so the second date
     pair of each city folds away: the server confirms ``per_city`` date pairs
     per city and shows as many, and since one card holds a whole date pair
-    (design note P4, LOG-DECISION-89) only this gives a fold at the start."""
+    only this gives a fold at the start."""
 
     def rewrite(route) -> None:
         response = route.fetch()
@@ -170,7 +170,7 @@ def test_sorting_orders_cards_inside_groups_and_groups_by_first_card(
 
 @TWO_PER_CITY
 def test_pairs_are_grouped_by_city_with_the_rest_folded_away(page: Page, app_url: str):
-    # One card per date pair (design note P4): two date pairs per city and
+    # One card per date pair: two date pairs per city and
     # one card shown per city leave one card in each city's fold.
     show_one_card_per_city(page)
     search(page, app_url)

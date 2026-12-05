@@ -10,15 +10,14 @@ import {
 } from '../../src/flight_search/web_assets/store.js';
 
 // restoreForm(store, defaults, choices, entries = readSaved(mode)) restores a
-// form from the entries it is given (design note P2, §4); the
-// shareable link passes its own entries. The saved form of a mode is the query
-// of the link (LOG-DECISION-64, -65): CLI names, lists with commas, empty
-// fields left out, a missing field empty (LOG-DECISION-62). A saved form in the
-// former format is not read (LOG-REQUIREMENT-36).
+// form from the entries it is given; the shareable
+// link passes its own entries. The saved form of a mode is the query
+// of the link: CLI names, lists with commas, empty
+// fields left out, a missing field empty. A saved form in the
+// former format is not read.
 
 // The defaults and the form use the names of the link and the request body;
-// the destination is the three lists region, countries and dest
-// (LOG-DECISION-112, -113).
+// the destination is the three lists region, countries and dest.
 const DEFAULTS = {
   from: ['FRA', 'STR'],
   region: ['europe'],
@@ -142,7 +141,7 @@ test('restoreForm drops given picker values the catalogs do not offer', () => {
   assert.equal(form.destinationChanged, false);
 });
 
-// Design note R §4: the destination counts as changed once one of its three
+// The destination counts as changed once one of its three
 // lists differs from its default, compared as a set per list.
 test('the destination is changed when one of its lists differs from its default', () => {
   const defaults = { ...DEFAULTS, region: ['europe'], countries: ['IT', 'ES'] };

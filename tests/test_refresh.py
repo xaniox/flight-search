@@ -1,4 +1,4 @@
-"""The refresh keeps scheduled airports worldwide (PRONE-CRITERION-07)."""
+"""The refresh keeps scheduled airports worldwide."""
 
 from flight_search.refresh import build_rows
 

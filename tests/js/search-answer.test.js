@@ -8,7 +8,7 @@ import {
 } from '../../src/flight_search/web_assets/store.js';
 
 // A rejected search start (400) marks the field it names and holds the search
-// back (design note P2 §5). The rejection belongs to the fields of its
+// back. The rejection belongs to the fields of its
 // request: once the form holds other fields, a late answer marks nothing.
 
 // Starts a search of the form of `store` whose start POST waits; `edit`

@@ -64,7 +64,7 @@ def test_browser_starts_a_search_above_the_configured_request_limit():
 
 
 def test_catalog_defaults_leave_out_the_request_limit():
-    """LOG-DECISION-105: the browser has no field for the request limit, so the
+    """The browser has no field for the request limit, so the
     defaults of the form do not carry it; the warning uses the server config."""
     client = app_for(Mock()).test_client()
 

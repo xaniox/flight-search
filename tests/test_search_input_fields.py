@@ -1,9 +1,9 @@
 """Each input error of the core names the query field it concerns and reads as
 an English sentence.
 
-LOG-DECISION-43: the core sets ``field`` (the attribute name of the query) on
+The core sets ``field`` (the attribute name of the query) on
 the exception; ``None`` means the error concerns several fields.
-LOG-DECISION-44: the web form shows the text at the field, the CLI prints the
+The web form shows the text at the field, the CLI prints the
 same text. Each case checks the text together with its field, so a text stays
 tied to its check.
 """

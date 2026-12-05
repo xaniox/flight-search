@@ -1,12 +1,12 @@
 """Outbound first on a wide screen: compact cards, a sticky return column and
-the combination panel (design note P3, LOG-DECISION-17).
+the combination panel.
 
-Both columns list the same compact card (LOG-REQUIREMENT-20), a toggle button
-with ``aria-pressed`` (LOG-DECISION-79). The return column sticks while the
-outbound flights scroll (LOG-REQUIREMENT-21); at its bottom the chosen
+Both columns list the same compact card, a toggle button
+with ``aria-pressed``. The return column sticks while the
+outbound flights scroll; at its bottom the chosen
 outbound and return flight form the combination ``#combination``, named by
-the pair of their ids (LOG-DECISION-81, LOG-REQUIREMENT-26). Below 700 px of
-window height the panel leaves out its segment lines (LOG-DECISION-75).
+the pair of their ids. Below 700 px of
+window height the panel leaves out its segment lines.
 """
 
 from __future__ import annotations

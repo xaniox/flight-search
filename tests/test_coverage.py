@@ -1,4 +1,4 @@
-"""The fixed order of the price matrix cell states (design note §7, level 1)."""
+"""The fixed order of the price matrix cell states."""
 
 import pytest
 

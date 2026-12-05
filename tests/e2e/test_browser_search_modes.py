@@ -73,7 +73,7 @@ def test_reload_copies_origins_and_period_from_the_only_saved_oneway_form(
             const { formKeys } = await import('/assets/store.js');
             localStorage.setItem(formKeys.oneway, saved);
         }""",
-        # The saved query of the form (LOG-DECISION-64, -65).
+        # The saved query of the form.
         f"mode=oneway&from=BCN&start={start}&end={end}",
     )
 

@@ -1,4 +1,4 @@
-"""The search core without argparse or rich (PRTWO-CRITERION-05, -06).
+"""The search core without argparse or rich.
 
 The new names are imported inside each test, so each test fails on its own
 until ``flight_search.search`` exists.
@@ -111,7 +111,7 @@ def _sort_key(itinerary):
     return (itinerary.total, itinerary.depart_date, itinerary.return_date)
 
 
-# --- PRTWO-CRITERION-05 ------------------------------------------------------
+# --- run_search returns the full result --------------------------------------
 
 
 def test_run_search_returns_result_with_request_shortlist_options_stats_failures(
@@ -190,7 +190,7 @@ def test_search_module_imports_neither_argparse_nor_rich():
     assert "rich" not in imported
 
 
-# --- PRTWO-CRITERION-06 ------------------------------------------------------
+# --- Itinerary filters -------------------------------------------------------
 
 
 def test_itineraries_apply_the_departure_window(monkeypatch, tmp_path):
@@ -335,7 +335,7 @@ def test_itineraries_returns_new_objects_on_each_call(monkeypatch, tmp_path):
     assert second[0].roundtrip_price is None
 
 
-# --- PRTWO-CRITERION-15: --max-candidates below 1 confirms nothing -----------
+# --- --max-candidates below 1 confirms nothing -------------------------------
 
 
 def _discovery_jobs(pairs) -> int:
@@ -407,7 +407,7 @@ def test_roundtrip_max_candidates_0_prints_no_itineraries_confirmed_and_exits_1(
     assert code == 1
 
 
-# --- PRTWO-CRITERION-16: a repeated (city, day, direction) with the cache off --
+# --- A repeated (city, day, direction) with the cache off --------------------
 
 # Friday 5 March to Sunday 7 and to Monday 8: both pairs share the departure day.
 SHARED_DEPART_PAIRS = (

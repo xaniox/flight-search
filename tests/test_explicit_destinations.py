@@ -1,10 +1,10 @@
-"""Round trips fetch explicitly chosen destination airports alone (K4).
+"""Round trips fetch explicitly chosen destination airports alone.
 
-LOG-DECISION-41: explicit airports are fetched one by one per date and
+Explicit airports are fetched one by one per date and
 direction, broad destinations stay in batches without them. Confirmation
 reuses the successful single fetches of discovery, also with the cache off,
 and fetches only the still needed airports of a mixed city.
-LOG-DECISION-99: codes given with ``--dest`` count as explicit.
+Codes given with ``--dest`` count as explicit.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ def _by_day(fetches):
     return grouped
 
 
-# --- LOG-DECISION-41: discovery ------------------------------------------------
+# --- Discovery ---------------------------------------------------------------
 
 
 def test_discovery_fetches_explicit_airports_alone_and_batches_the_rest(
@@ -98,7 +98,7 @@ def test_discovery_progress_counts_batches_and_single_fetches(monkeypatch, tmp_p
     assert totals["Pricing destinations"] == DATES * (1 + 2)
 
 
-# --- LOG-DECISION-41: confirmation ---------------------------------------------
+# --- Confirmation ------------------------------------------------------------
 
 
 def test_confirmation_reuses_single_fetches_with_the_cache_off(monkeypatch, tmp_path):
@@ -218,7 +218,7 @@ def test_fetch_unconfirmed_reuses_single_fetches_without_a_request(
     assert more.options[(lisbon, candidate.pair.ret, "ret")]
 
 
-# --- LOG-DECISION-41: estimate -------------------------------------------------
+# --- Estimate ----------------------------------------------------------------
 
 
 def test_estimate_counts_single_fetches_and_confirmations_of_broad_cities():
@@ -269,7 +269,7 @@ def test_estimate_without_explicit_airports_is_unchanged():
     assert request_estimate(codes, 8, 16, home_airports=4, max_candidates=60) == 1656
 
 
-# --- LOG-DECISION-42 / LOG-DECISION-99: which airports are explicit ------------
+# --- Which airports are explicit ---------------------------------------------
 
 TODAY = date(2026, 12, 1)
 LISBON = AirportInfo(
@@ -334,7 +334,7 @@ def test_added_codes_survive_excluded_countries():
 
 
 def test_dest_codes_are_explicit():
-    # LOG-DECISION-99: existing --dest calls are fetched one by one as well.
+    # Existing --dest calls are fetched one by one as well.
     plan = _plan(DestinationChoice(codes=("LIS", "OPO")))
 
     assert plan.request.explicit == frozenset({"LIS", "OPO"})

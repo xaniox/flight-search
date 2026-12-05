@@ -10,8 +10,7 @@ import {
 } from '../../src/flight_search/web_assets/store.js';
 
 // The address mirrors the form; after Search flights it holds the search,
-// also when Safari refuses replaceState after more than 100 calls in 10 s
-// (LOG-DECISION-48, LOG-DECISION-127).
+// also when Safari refuses replaceState after more than 100 calls in 10 s.
 
 // Runs `body` with a history that refuses replaceState while `refusing()` is
 // true, a start POST that never answers and mocked timers; returns the

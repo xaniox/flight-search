@@ -1,9 +1,6 @@
-"""The ``oneway`` command of the CLI (slice K5).
+"""The ``oneway`` command of the CLI.
 
-Specification: plan-oneway.md, row "CLI" of "Bestätigtes Verhalten" and
-acceptance criteria 1 to 3; decisions LOG-DECISION-03, -39, -42, -49, -87,
--99 and -103 of the track 2026-11-28-oneway-and-vue-frontend. Of the config
-file, ``airlines``, ``exclude_countries``, ``allow_codeshare``,
+Of the config file, ``airlines``, ``exclude_countries``, ``allow_codeshare``,
 ``max_requests``, the cache keys and the market keys apply, named regions only
 through ``--region NAME``; ``--region weekend`` selects the airports of the
 round-trip radius; the JSON keeps the envelope of ``roundtrip`` with one-way
@@ -123,7 +120,7 @@ def _write_config(config_home, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-# --- LOG-DECISION-03: the command is called oneway -----------------------------
+# --- The command is called oneway --------------------------------------------
 
 
 def test_oneway_is_a_command_of_the_cli(capsys):
@@ -136,7 +133,7 @@ def test_oneway_is_a_command_of_the_cli(capsys):
     assert "--add-dest" in out
 
 
-# --- LOG-DECISION-39: required inputs, weekdays, options ----------------------
+# --- Required inputs, weekdays, options --------------------------------------
 
 
 def test_from_is_required(cache_dir, capsys):
@@ -272,7 +269,7 @@ def test_max_stops_two_plus_passes_real_request_validation(cache_dir, request_se
         assert call.args[0].stops.name == "TWO_OR_FEWER_STOPS"
 
 
-# LOG-DECISION-172: the core checks the settings, the CLI reports its error.
+# The core checks the settings, the CLI reports its error.
 @pytest.mark.parametrize(
     ("flag", "value", "name", "message"),
     [
@@ -361,7 +358,7 @@ def test_output_writes_the_json_payload(cache_dir, capsys, tmp_path):
     assert f"Wrote {target}" in capsys.readouterr().err
 
 
-# LOG-DECISION-172: roundtrip shares the --output writer and its exit 2.
+# Roundtrip shares the --output writer and its exit 2.
 @pytest.mark.parametrize("base", [BASE, ROUNDTRIP_BASE], ids=["oneway", "roundtrip"])
 def test_output_below_a_regular_file_reports_an_error(
     cache_dir, capsys, tmp_path, base
@@ -408,7 +405,7 @@ def test_best_per_city_explicitly_requests_the_default_summary(cache_dir, capsys
     assert capsys.readouterr().out == default_output
 
 
-# --- Budget and dry run like roundtrip (LOG-DECISION-39: max_requests) --------
+# --- Budget and dry run like roundtrip (max_requests) ------------------------
 
 
 def test_cold_cache_sends_the_estimate_and_warm_cache_none(
@@ -506,7 +503,7 @@ def test_more_than_thirteen_origins_abort(cache_dir, capsys, transport):
     assert transport.calls == []
 
 
-# --- LOG-DECISION-42: --add-dest unites, --dest is exclusive ------------------
+# --- --add-dest unites, --dest is exclusive ----------------------------------
 
 
 def test_add_dest_unites_airports_with_countries_and_fetches_them_alone(
@@ -534,7 +531,7 @@ def test_unknown_dest_code_warns(cache_dir, capsys, transport):
     assert transport.destinations == {"PMI"}
 
 
-# --- LOG-DECISION-49: --dest with another selection aborts ---------------------
+# --- --dest with another selection aborts ------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -569,7 +566,7 @@ def test_dest_conflicts_even_when_a_selection_flag_is_empty(
     assert transport.calls == []
 
 
-# --- LOG-DECISION-87: --exclude, --include-small, upper-case codes ------------
+# --- --exclude, --include-small, upper-case codes ----------------------------
 
 
 def test_explicit_codes_are_upper_cased(cache_dir, capsys, transport):
@@ -636,7 +633,7 @@ def test_query_include_small_adds_small_airports_of_broad_choices():
     assert "REU" in {a.iata for a in _core_plan(include_small=True).destinations}
 
 
-# --- LOG-DECISION-99 and -103: config, regions, --top, --verbose -------------
+# --- Config, regions, --top, --verbose ---------------------------------------
 
 CONFIG = """
 home_airports = "FRA"
@@ -948,7 +945,7 @@ def test_oneway_output_matches_golden(case, cache_dir, capsys):
     _check_golden(f"{case}.stderr.txt", captured.err)
 
 
-# --- review B round 1: usage, total failure, Ctrl-C ---------------------------
+# --- Usage, total failure, Ctrl-C ---------------------------------------------
 
 
 def test_a_missing_destination_shows_the_usage_of_oneway(cache_dir, capsys):

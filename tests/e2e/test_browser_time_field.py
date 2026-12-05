@@ -1,13 +1,13 @@
-"""The time fields of the search filters (design note P2, §2, §7).
+"""The time fields of the search filters.
 
-LOG-REQUIREMENT-14: the × empties the field and takes the focus away from it.
-The jump back into the field happened in Safari (LOG-DECISION-49); its causes
+The × empties the field and takes the focus away from it.
+The jump back into the field happened in Safari; its causes
 are a click on the × read as a click on the field's label, and the focus the ×
 takes on mousedown. These tests run in Chromium only, so the
 label cause is checked through the markup; WebKit is installed locally and in
-CI since LOG-DECISION-111.
+CI (ADR 0001).
 
-LOG-REQUIREMENT-23: the clock of an empty time field does not cover its "any".
+The clock of an empty time field does not cover its "any".
 """
 
 import json
@@ -125,10 +125,10 @@ def test_clock_leaves_any_free_with_open_filters_and_a_form_error(
 
     fields = clock_room(page)
 
-    # The clock of Chromium is 24 px wide with its margin (design note §7).
+    # The clock of Chromium is 24 px wide with its margin.
     assert all(field["room"] >= 24 for field in fields.values()), fields
     # Headless Chromium draws the clock just beside "any" at
-    # 95 px, so the room alone does not fail today; the note sets the time
-    # fields to at least 9.5rem (§9), which keeps the clock clear of "any"
-    # also with the wider fonts of macOS.
+    # 95 px, so the room alone does not fail today; the time fields are at
+    # least 9.5rem wide so that the clock stays clear of "any" also with the
+    # wider fonts of macOS.
     assert all(field["rem"] >= 9.5 - 0.01 for field in fields.values()), fields

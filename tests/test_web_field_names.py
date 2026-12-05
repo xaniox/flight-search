@@ -1,10 +1,10 @@
-"""The JSON API names its fields like the shareable link (LOG-DECISION-112).
+"""The JSON API names its fields like the shareable link.
 
 The request body of ``/api/estimate`` and ``/api/searches`` and the defaults of
 ``/api/catalogs`` use ``from``, ``airlines``, ``region``, ``countries`` and
-``dest``; the core keeps its own names. An old name is not read
-(LOG-REQUIREMENT-36): a body with one is rejected instead of searching with
-the configured destination behind the sender's back.
+``dest``; the core keeps its own names. An old name is not read: a body with
+one is rejected instead of searching with the configured destination behind
+the sender's back.
 """
 
 from unittest.mock import Mock
@@ -71,7 +71,7 @@ def test_max_requests_is_an_unknown_search_field(fetch):
     "destination", [None, DEST_PRESET], ids=["region", "configured-preset"]
 )
 def test_catalog_defaults_are_a_valid_request_body(destination):
-    """LOG-DECISION-114: ``defaults`` holds exactly
+    """``defaults`` holds exactly the
     fields of the request body, also with a configured destination preset."""
     client = client_for(Mock(), destination)
     defaults = client.get("/api/catalogs").get_json()["defaults"]

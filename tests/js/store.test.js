@@ -100,8 +100,8 @@ test('showing a new run resets the view and the loading cities', () => {
   assert.deepEqual(store.runs.roundtrip.errors, {});
 });
 
-// Design note P3 §5.2: the chosen return flight lives beside the chosen
-// outbound flight in the view of each mode (LOG-DECISION-78).
+// The chosen return flight lives beside the chosen
+// outbound flight in the view of each mode.
 test('a new run starts without a chosen return flight', () => {
   const store = createStore();
   showRun(store, RUN, result(1, 'Rome'));
@@ -114,8 +114,8 @@ test('a new run starts without a chosen return flight', () => {
   assert.equal(store.view.selectedReturn, null);
 });
 
-// Design note P4 §3, §5.1: the round-trip link of a combination asks the run
-// for the booking of both flights, by their ids (LOG-DECISION-81, -88).
+// The round-trip link of a combination asks the run
+// for the booking of both flights, by their ids.
 test('the round-trip link of a combination names the run and both flight ids', () => {
   assert.equal(
     bookingLink(RUN, 'out-1105', 'ret-0825'),
@@ -123,7 +123,7 @@ test('the round-trip link of a combination names the run and both flight ids', (
   );
 });
 
-// Design note P4 §5.2, LOG-DECISION-93: the chosen combination and the open
+// The chosen combination and the open
 // list of each date pair live in the view, fresh for each run.
 test('a new run starts without chosen or opened combinations', () => {
   const store = createStore();
@@ -159,14 +159,12 @@ test('toggling the active sort key reverses it and a different key starts ascend
   ]);
 });
 
-// The shareable link and the saved form share one format (LOG-REQUIREMENT-18,
-// LOG-DECISION-48, -62, -64, -65, design note P2 §5.3): `?mode=<mode>&` plus
+// The shareable link and the saved form share one format: `?mode=<mode>&` plus
 // the fields under the names of the CLI options in snake_case, lists separated
 // by commas, empty fields left out; a missing field is empty. Opening a link
 // restores the same form through restoreForm. The form, the request body and
 // the defaults of /api/catalogs use the names of the link, and the form holds
-// the destination as the three lists region, countries and dest
-// (LOG-DECISION-112, -113).
+// the destination as the three lists region, countries and dest.
 
 const DEFAULTS = {
   from: ['FRA'],
@@ -198,7 +196,7 @@ const EDITED =
   '&airlines=A3&depart_days=thu,fri&return_days=sun&min_nights=2' +
   '&max_nights=4&depart_after=07:30&return_arrive_before=23:00' +
   '&allow_codeshare=true';
-// The example of LOG-DECISION-65.
+// An example link of a round trip.
 const EXAMPLE =
   '?mode=roundtrip&from=MUC&start=2027-02-10&end=2027-03-01&countries=GR' +
   '&airlines=A3,OA&depart_days=thu,fri&return_days=mon,sun&min_nights=3' +
@@ -367,7 +365,7 @@ test('a linked picker value the catalogs do not offer is dropped', () => {
 });
 
 test('unknown parameters of a link are ignored, the old names too', () => {
-  // LOG-REQUIREMENT-36: no conversion of the former names.
+  // No conversion of the former names.
   assert.deepEqual(
     opened('?mode=oneway&watchlist=1&from=BCN&home=FRA&utm_source=x'),
     opened('?mode=oneway&from=BCN'),
@@ -375,7 +373,7 @@ test('unknown parameters of a link are ignored, the old names too', () => {
 });
 
 // The configured destination is the region `configured` in the form and in
-// the query; config.toml cannot name a region so (LOG-DECISION-68), and every
+// the query; config.toml cannot name a region so, and every
 // other region keeps its name.
 const REGIONS = ['configured', 'europe', 'levant', '@configured', '@levant'];
 
@@ -409,8 +407,7 @@ for (const region of REGIONS.slice(1)) {
 }
 
 // Allowed codeshares are `allow_codeshare=true`, as in config.toml and the
-// JSON API; off, the parameter is missing; only `true` reads as on
-// (LOG-DECISION-70).
+// JSON API; off, the parameter is missing; only `true` reads as on.
 
 test('a link writes allowed codeshares as allow_codeshare=true', () => {
   const form = opened(`${EXAMPLE}&allow_codeshare=true`);
@@ -441,8 +438,7 @@ for (const value of ['on', 'off', 'false', '1', '']) {
 }
 
 // The destination picker shows the three lists of the form in one list of
-// `<field>:<code>` values, and its choice sets the three lists again
-// (LOG-DECISION-113, design note R §5, §6.3).
+// `<field>:<code>` values, and its choice sets the three lists again.
 
 test('the destination pick lists region, countries and dest with their field names', () => {
   assert.deepEqual(
