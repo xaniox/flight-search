@@ -122,6 +122,42 @@ def batch_key(
     }
 
 
+DiscoveryJob = tuple[str, date, tuple[str, ...], dict]
+"""(direction, day, destination codes, cache key) of one discovery fetch."""
+
+
+def discovery_jobs(
+    home: tuple[str, ...],
+    batches: list[tuple[str, ...]],
+    singles: list[str],
+    depart_dates: Iterable[date],
+    return_dates: Iterable[date],
+    settings: SearchSettings,
+    depart_window: DepartureWindow,
+    return_window: ReturnWindow,
+) -> list[DiscoveryJob]:
+    """Every discovery fetch with its cache key, for the run and the estimate.
+
+    The batches, then the single fetches, for every departure date and then
+    every return date.
+    """
+    groups = [*batches, *((code,) for code in singles)]
+    legs = [
+        *(("out", day, depart_window.restrictions()) for day in depart_dates),
+        *(("ret", day, return_window.restrictions()) for day in return_dates),
+    ]
+    return [
+        (
+            direction,
+            day,
+            group,
+            batch_key(home, group, day, direction, settings, restrictions),
+        )
+        for direction, day, restrictions in legs
+        for group in groups
+    ]
+
+
 def run_discovery(
     destinations: tuple[str, ...],
     home: tuple[str, ...],
@@ -155,7 +191,16 @@ def run_discovery(
     per_request = fli_api.destination_batch_size(len(home), batch_size)
     batches, singles = plan_batches(destinations, explicit, per_request)
     explicit = frozenset(singles)
-    batches += [(code,) for code in singles]
+    jobs = discovery_jobs(
+        home,
+        batches,
+        singles,
+        depart_dates,
+        return_dates,
+        settings,
+        depart_window,
+        return_window,
+    )
 
     out_restrictions = depart_window.restrictions()
     ret_restrictions = return_window.restrictions()
@@ -167,13 +212,6 @@ def run_discovery(
     singles: dict[SingleKey, tuple[FlightOption, ...]] = {}
     outbound_prices: dict[OutboundPriceKey, float] = {}
     failed: set[FetchKey] = set()
-    jobs: list[tuple[str, date, tuple[str, ...]]] = []
-    for day in depart_dates:
-        for batch in batches:
-            jobs.append(("out", day, batch))
-    for day in return_dates:
-        for batch in batches:
-            jobs.append(("ret", day, batch))
 
     discovery_started = monotonic()
     logger.debug(
@@ -186,11 +224,10 @@ def run_discovery(
     done = 0
     request_count = 0
 
-    def worker(direction: str, day: date, batch: tuple[str, ...]):
+    def worker(direction: str, day: date, batch: tuple[str, ...], key: dict):
         nonlocal request_count
         started = monotonic()
         restrictions = out_restrictions if direction == "out" else ret_restrictions
-        key = batch_key(home, batch, day, direction, settings, restrictions)
         source = "cache"
         error = None
         received = within_window = matched = 0

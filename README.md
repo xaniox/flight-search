@@ -259,7 +259,7 @@ uv run flight-search oneway \
 | `--max-stops` | `ANY`, `0`/`NON_STOP`, `1`/`ONE_STOP`, `2+`. |
 | `--top`, `--best-per-city`, `--per-city` | Display count and city diversity in the confirmed shortlist. |
 | `--compare-roundtrip` | Also price a conventional same-airport round-trip across all airlines, even with `--airlines`. |
-| `--max-candidates` | How many city/date-pair candidates are confirmed exactly (default 60). |
+| `--max-candidates` | How many city/date-pair candidates are confirmed exactly with requests (default 60); pairs known without a request are confirmed on top (step 3 of [How it works](#how-it-works)). |
 | `--cache-ttl`, `--cache`/`--no-cache` | Disk cache lifetime (default 12h) in `~/.cache/flight-search`; `--no-cache` bypasses it, `--cache` undoes `cache = false` from the config file. |
 | `--concurrency`, `--max-requests` | Parallelism and a search request budget before transport retries. |
 | `--batch-size` | Discovery destinations per request, capped at 10 destinations and 14 airports total including the home airports. |
@@ -351,7 +351,11 @@ destination of the browser) stops the run with exit code 2.
    (all city airports × all home airports) are run for both legs. Legs are then
    cross-combined: the cheapest outbound and return per airport pair, summed
    over every home/destination airport combination. Open-jaw is detected at
-   both ends.
+   both ends. Then every pair of a city with a phase-1 candidate whose two
+   legs are known without a request is confirmed as well: legs still fresh in
+   the cache from an earlier search, or legs whose airports were all fetched
+   alone in discovery. So more pairs than `--max-candidates` can be
+   confirmed, without extra requests.
 
 Because phase 1 only returns the cheapest page rows per batch, its prices are
 an estimate, not a provable lower bound. The result is therefore the best of

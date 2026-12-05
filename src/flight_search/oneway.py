@@ -492,6 +492,8 @@ def run_oneway(
     no further fetch starts; running ones finish, then OnewayCancelled is raised.
     A cancel set only after every fetch has started does not discard the result;
     the caller (the web server) checks the event itself before publishing.
+    Unless the search was cancelled, the cached single fetches of the cities
+    found are added (``load_cached``).
     """
     tally = _Tally(failure_ratio, min_consecutive_failures)
 
@@ -549,7 +551,7 @@ def run_oneway(
         if matching:
             cities.append(OnewayCity(group, tuple(matching)))
     cities.sort(key=lambda city: _flight_rank(city.best))
-    return OnewayResult(
+    result = OnewayResult(
         cities=tuple(cities),
         failures=tuple(o.failure for o in outcomes if o.failure is not None),
         requests=sum(o.requested for o in outcomes),
@@ -559,6 +561,36 @@ def run_oneway(
             if len(codes) == 1 and outcome.failure is None
         ),
     )
+    if cancel is not None and cancel.is_set():
+        return result
+    return load_cached(plan, result, cache)
+
+
+def load_cached(plan: OnewayPlan, result: OnewayResult, cache: Cache) -> OnewayResult:
+    """Add each single fetch of a city in the result that is fresh in the cache.
+
+    A deep search fetches every airport of a city alone; a new search with the
+    same plan loads those fetches, so the city keeps its flights and has
+    nothing left to fetch. Sends no request; cities not in the result stay out.
+    """
+    if not cache.active:
+        return result
+    for entry in result.cities:
+        outcomes = [
+            (day, code, outcome)
+            for day in plan.days
+            for code in entry.city.codes
+            if (day, code) not in result.alone
+            and (outcome := cached_oneway(plan, day, (code,), cache)) is not None
+        ]
+        if outcomes:
+            result = add_city_flights(result, entry.city, outcomes)
+    return result
+
+
+def uncached_requests(plan: OnewayPlan, cache: Cache) -> int:
+    """The planned fetches whose answer is not fresh in the cache."""
+    return sum(not cache.fresh(_key(plan, day, codes)) for day, codes in plan.fetches)
 
 
 def add_city_flights(

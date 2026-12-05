@@ -7,7 +7,6 @@ of several cities can run side by side.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -31,6 +30,7 @@ from flight_search.search import (
     fetch_unconfirmed,
     missing_fetches,
     next_candidates,
+    unpriced_candidate,
 )
 
 ROUNDTRIP_KINDS = ("next", "all", "pair")
@@ -136,7 +136,7 @@ def _candidate(result: SearchResult, city: CityGroup, pair: DatePair) -> Candida
     for candidate in result.candidates:
         if candidate.city.key == city.key and candidate.pair == pair:
             return candidate
-    return Candidate(city, pair, math.inf, math.inf, math.inf)
+    return unpriced_candidate(city, pair)
 
 
 def plan_deep_search(
