@@ -30,7 +30,11 @@ export const timeFields = [
 ];
 export const dayValues = dayOptions.map(([code]) => code);
 const timeNames = timeFields.map(({ name }) => name);
-const pickerFields = ['home', 'destination', 'airline_codes'];
+// The form, the request body, the defaults of /api/catalogs and the link share
+// the names of the fields (LOG-DECISION-112). The destination is three lists,
+// in the order of the link and of the destination picker (LOG-DECISION-113).
+const destinationFields = ['region', 'countries', 'dest'];
+const pickerFields = ['from', ...destinationFields, 'airlines'];
 const textFields = ['start', 'end', 'min_nights', 'max_nights'];
 const commonFields = [
   ...pickerFields,
@@ -47,12 +51,13 @@ export const roundtripOnly = new Set([
   'return_depart_after',
   'return_arrive_before',
 ]);
+// The fields in the order of the link.
 const fieldOrder = [
-  'home',
+  'from',
   'start',
   'end',
-  'destination',
-  'airline_codes',
+  ...destinationFields,
+  'airlines',
   'depart_days',
   'return_days',
   'min_nights',
@@ -134,9 +139,12 @@ function restoredForm(mode, defaults, choices, saved, source) {
         ? [...source[name]]
         : source[name];
   }
-  form.destinationChanged =
-    form.destination.length !== defaults.destination.length ||
-    form.destination.some((value) => !defaults.destination.includes(value));
+  // Each destination list is compared with its default as a set.
+  form.destinationChanged = destinationFields.some(
+    (name) =>
+      form[name].length !== defaults[name].length ||
+      form[name].some((value) => !defaults[name].includes(value)),
+  );
   if (!saved && source?.destinationChanged) form.destinationChanged = true;
   return form;
 }
@@ -186,24 +194,6 @@ export function saveForm(store) {
 // -65, design note P2 §5.3): `mode` and the fields under the names of the CLI
 // options in snake_case, lists separated by commas, empty fields left out. A
 // field the query leaves out is empty, not the default (LOG-DECISION-62).
-// formLink and linkedForm are the only place that translates between the
-// query and the form; the form and the JSON API keep their names.
-const queryFields = [
-  { param: 'from', field: 'home' },
-  { param: 'start', field: 'start' },
-  { param: 'end', field: 'end' },
-  { param: 'region', field: 'destination', prefix: 'region:' },
-  { param: 'countries', field: 'destination', prefix: 'country:' },
-  { param: 'dest', field: 'destination', prefix: 'airport:' },
-  { param: 'airlines', field: 'airline_codes' },
-  ...[
-    'depart_days',
-    'return_days',
-    'min_nights',
-    'max_nights',
-    ...timeNames,
-  ].map((name) => ({ param: name, field: name })),
-];
 // A region keeps its name: the configured destination of config.toml is the
 // region `configured` in the form and in the query, a name config.toml cannot
 // give a region (LOG-DECISION-66, -68).
@@ -212,14 +202,10 @@ const queryFields = [
 // colons stay unescaped, so that the address reads like the CLI.
 export function formLink(form, mode) {
   const params = [['mode', mode]];
-  for (const { param, field, prefix = '' } of queryFields) {
-    if (mode === 'oneway' && roundtripOnly.has(field)) continue;
-    const values = [form[field]]
-      .flat()
-      .map(String)
-      .filter((value) => value && value.startsWith(prefix))
-      .map((value) => value.slice(prefix.length));
-    if (values.length) params.push([param, values.join(',')]);
+  for (const name of fieldOrder) {
+    if (mode === 'oneway' && roundtripOnly.has(name)) continue;
+    const values = [form[name]].flat().map(String).filter(Boolean);
+    if (values.length) params.push([name, values.join(',')]);
   }
   // Codeshares are `allow_codeshare=true` while allowed (LOG-DECISION-70).
   if (form.allow_codeshare) params.push(['allow_codeshare', 'true']);
@@ -234,9 +220,9 @@ export function linkedForm(search) {
   const mode = params.get('mode');
   if (!Object.hasOwn(formKeys, mode)) return null;
   const entries = new URLSearchParams();
-  for (const { param, field, prefix = '' } of queryFields) {
-    for (const value of params.getAll(param).flatMap((list) => list.split(',')))
-      if (value) entries.append(field, prefix + value);
+  for (const name of fieldOrder) {
+    for (const value of params.getAll(name).flatMap((list) => list.split(',')))
+      if (value) entries.append(name, value);
   }
   // Only `true` allows codeshares; any other value is off.
   if (params.get('allow_codeshare') === 'true')
@@ -270,16 +256,39 @@ function showLink(store) {
   }
 }
 
-// The body of search and estimate requests. Regions, countries and airports go
-// along only once the destination differs from, or was changed away from, the
+// The destination picker shows the three destination lists as one list of
+// `<field>:<code>` values, so that a region named like a country code stays
+// apart from it (design note R §5).
+export function destinationValue(name, code) {
+  return `${name}:${code}`;
+}
+
+export function destinationPick(form) {
+  return destinationFields.flatMap((name) =>
+    form[name].map((code) => destinationValue(name, code)),
+  );
+}
+
+// The three destination lists of the values a destination picker chose.
+export function pickedDestination(values) {
+  const lists = Object.fromEntries(destinationFields.map((name) => [name, []]));
+  for (const value of values) {
+    const colon = value.indexOf(':');
+    lists[value.slice(0, colon)]?.push(value.slice(colon + 1));
+  }
+  return lists;
+}
+
+// The body of search and estimate requests. The destination lists go along
+// only once the destination differs from, or was changed away from, the
 // configured one.
 export function searchFields(form, mode = 'roundtrip') {
   const fields = {
     start: form.start,
     end: form.end,
-    home: [...form.home],
+    from: [...form.from],
     depart_days: [...form.depart_days],
-    airline_codes: [...form.airline_codes],
+    airlines: [...form.airlines],
     allow_codeshare: form.allow_codeshare,
   };
   if (mode === 'roundtrip') {
@@ -288,15 +297,7 @@ export function searchFields(form, mode = 'roundtrip') {
     fields.max_nights = form.max_nights === '' ? null : Number(form.max_nights);
   }
   if (form.destinationChanged) {
-    fields.regions = form.destination
-      .filter((value) => value.startsWith('region:'))
-      .map((value) => value.slice(7));
-    fields.countries = form.destination
-      .filter((value) => value.startsWith('country:'))
-      .map((value) => value.slice(8));
-    fields.airports = form.destination
-      .filter((value) => value.startsWith('airport:'))
-      .map((value) => value.slice(8));
+    for (const name of destinationFields) fields[name] = [...form[name]];
   }
   for (const name of timeNames) {
     if (mode === 'roundtrip' || !roundtripOnly.has(name))

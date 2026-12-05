@@ -26,7 +26,7 @@ def test_browser_rejects_too_many_date_pairs_before_expanding_them(monkeypatch):
             "return_days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
             "min_nights": 0,
             "max_nights": 3000,
-            "regions": [],
+            "region": [],
             "countries": ["PT"],
         },
     )

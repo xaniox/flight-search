@@ -190,7 +190,7 @@ def test_chosen_options_reach_the_request_and_survive_a_reload(
     )
     with page.expect_request("**/api/searches") as request:
         page.get_by_role("button", name="Search flights").click()
-    assert sorted(request.value.post_data_json["airline_codes"]) == ["LH", "OA"]
+    assert sorted(request.value.post_data_json["airlines"]) == ["LH", "OA"]
 
 
 # Backspace removes chips one at a time (LOG-REQUIREMENT-13).

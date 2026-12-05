@@ -77,11 +77,11 @@ def test_missing_home_airport_is_an_error_at_the_home_picker(page: Page, app_url
 
     unchoose(page, "Home airports", "FRA")
 
-    error = page.locator("#error-home")
+    error = page.locator("#error-from")
     expect(error).to_have_text("At least one home airport is required.")
     box = combobox(page, "Home airports")
     expect(box).to_have_attribute("aria-invalid", "true")
-    expect(box).to_have_attribute("aria-describedby", described_by("error-home"))
+    expect(box).to_have_attribute("aria-describedby", described_by("error-from"))
     # Outside every label, so the message does not become part of the name.
     assert error.evaluate("element => element.closest('label') === null")
     assert stands_below(error, field(page, "Home airports"))
@@ -104,7 +104,7 @@ def test_home_error_stays_at_its_picker_with_open_filters(page: Page, app_url: s
 
     unchoose(page, "Home airports", "FRA")
 
-    error = page.locator("#error-home")
+    error = page.locator("#error-from")
     expect(error).to_be_visible()
     assert error.evaluate("element => element.closest('.form-footer') === null")
     assert stands_below(error, field(page, "Home airports"))
@@ -212,13 +212,13 @@ def test_rejected_search_shows_its_error_at_the_field_not_in_the_status(
     page.route(
         "**/api/searches",
         lambda route: route.fulfill(
-            status=400, json={"error": "Test answer", "field": "home"}
+            status=400, json={"error": "Test answer", "field": "from"}
         ),
     )
 
     with page.expect_response("**/api/searches"):
         submit_button(page).click()
 
-    expect(page.locator("#error-home")).to_have_text("Test answer")
+    expect(page.locator("#error-from")).to_have_text("Test answer")
     expect(combobox(page, "Home airports")).to_have_attribute("aria-invalid", "true")
     expect(page.locator("#status")).to_be_hidden()

@@ -54,3 +54,66 @@ for (const [failure, answer, message] of [
     assert.equal(store.answer?.field, null);
   });
 }
+
+const answer = (requests) =>
+  new Response(JSON.stringify({ requests, over_limit: false }));
+
+// An edit waits for 300 ms without further edits; only the last fields are
+// asked for (LOG-DECISION-47).
+test('the estimate waits for 300 ms without edits and asks for the last fields', async () => {
+  const sent = [];
+  const store = createStore();
+  await withFetch(
+    async (url, options) => {
+      sent.push(JSON.parse(options.body));
+      return answer(14);
+    },
+    async () => {
+      updateEstimate(store, { ...FIELDS, max_nights: 3 });
+      mock.timers.tick(150);
+      updateEstimate(store, { ...FIELDS, max_nights: 4 });
+      mock.timers.tick(299);
+      assert.deepEqual(sent, []);
+      mock.timers.tick(1);
+      await settle();
+    },
+  );
+
+  assert.deepEqual(
+    sent.map((fields) => fields.max_nights),
+    [4],
+  );
+  assert.equal(store.estimate?.requests, 14);
+});
+
+// The answer to older fields comes after the answer to newer ones: its
+// request is aborted, and it does not replace the newer count.
+test('a late estimate does not replace the count of newer fields', async () => {
+  const pending = [];
+  const store = createStore();
+  await withFetch(
+    (url, options) =>
+      new Promise((resolve) =>
+        pending.push({
+          signal: options.signal,
+          resolve: (requests) => resolve(answer(requests)),
+        }),
+      ),
+    async () => {
+      updateEstimate(store, { ...FIELDS, max_nights: 2 });
+      mock.timers.tick(300);
+      updateEstimate(store, { ...FIELDS, max_nights: 3 });
+      mock.timers.tick(300);
+      assert.equal(pending.length, 2);
+
+      pending[1].resolve(22);
+      await settle();
+      assert.equal(store.estimate?.requests, 22);
+      assert.equal(pending[0].signal.aborted, true);
+      pending[0].resolve(11);
+      await settle();
+    },
+  );
+
+  assert.equal(store.estimate?.requests, 22);
+});

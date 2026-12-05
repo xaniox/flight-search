@@ -42,15 +42,15 @@ def catalogs(configured_regions):
 
 
 def test_configured_destination_is_the_region_configured():
-    catalog = catalogs({})
-
-    assert catalog["defaults"]["configured_destination"]["id"] == "configured"
-    assert catalog["defaults"]["regions"] == ["configured"]
-    assert catalog["regions"][0] == "configured"
-
-
-def test_a_region_of_the_config_never_shifts_the_configured_name():
     catalog = catalogs({"@configured": frozenset({"PT"})})
 
-    assert catalog["defaults"]["configured_destination"]["id"] == "configured"
+    # LOG-DECISION-114: the label of the region sits beside the regions, not
+    # among the defaults, which hold only fields of the request body.
+    assert catalog["configured_destination"] == {
+        "id": "configured",
+        "label": "Configured · LIS, SXB",
+    }
+    assert "configured_destination" not in catalog["defaults"]
+    assert catalog["defaults"]["region"] == ["configured"]
+    # A region of the config keeps its name, after the built-in ones.
     assert catalog["regions"] == ["configured", "europe", "weekend", "@configured"]
