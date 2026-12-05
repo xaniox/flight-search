@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 from flight_search.airports import AirportInfo, load_airports
+from flight_search.cache import Cache
 from flight_search.candidates import request_estimate
 from flight_search.config import Coordinate, SearchSettings
 from flight_search.dates import (
@@ -23,6 +24,7 @@ from flight_search.destinations import (
     explicit_codes,
     select_destinations,
 )
+from flight_search.discover import discovery_jobs, plan_batches
 from flight_search.fli_api import destination_batch_size, resolve_airport
 from flight_search.search import SearchRequest
 from flight_search.search_setup import (
@@ -256,3 +258,28 @@ def prepare_roundtrip(
         depart_dates=tuple(depart_dates),
         return_dates=tuple(return_dates),
     )
+
+
+def uncached_requests(plan: RoundtripPlan, cache: Cache) -> int:
+    """The estimate with only the discovery fetches not fresh in the cache.
+
+    The confirmations stay an upper bound: which of them the cache answers
+    depends on the outcome of discovery.
+    """
+    request = plan.request
+    size = destination_batch_size(len(request.home), request.batch_size)
+    batches, singles = plan_batches(
+        (a.iata for a in request.destinations), request.explicit, size
+    )
+    jobs = discovery_jobs(
+        request.home,
+        batches,
+        singles,
+        plan.depart_dates,
+        plan.return_dates,
+        request.settings,
+        request.depart_window,
+        request.return_window,
+    )
+    discovery = sum(not cache.fresh(key) for *_, key in jobs)
+    return discovery + (request.max_candidates * 2 if batches else 0)
