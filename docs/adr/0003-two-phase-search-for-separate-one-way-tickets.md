@@ -1,6 +1,6 @@
 # ADR 0003 · Two-phase search for separate one-way tickets
 
-**Status:** Proposed
+**Status:** Accepted
 
 ## Context
 
@@ -18,34 +18,32 @@ How the search works for the user is in [behaviour](../behaviour.md#how-it-works
 1. **Two phases.** Phase 1 (`discover.py`) fetches outbound and return
    one-way prices in batches. `candidates.py` ranks the combinations and
    keeps a shortlist that requests are spent on, by default at most 60, at
-   most 3 per city (`max_candidates`, `per_city` of the query). Phase 2
-   (`detail.py`) confirms the shortlist with detailed fetches; pairs already
-   known without a fetch are added on top (`search.load_known`). The result
-   is the best of these, not a proven optimum; the deep search in the browser exists
-   to confirm more of one city.
-2. **Two separate one-way tickets.** The price of a trip is the sum of two
+   most 3 per city. Phase 2 (`detail.py`) confirms the shortlist with
+   detailed fetches; pairs already known without a fetch are added on top.
+   The result is the best of these, not a proven optimum.
+2. **Deep search is a follow-up, not a third phase.** In the browser the
+   user can deepen one city of a finished search: it starts from that
+   search's result and plan, fetches only that city, merges its flights
+   into the result and keeps what it fetched before a failure or cancel.
+   Its cost is in ADR 0005, its jobs in ADR 0009.
+3. **Two separate one-way tickets.** The price of a trip is the sum of two
    one-way prices; an open jaw combines any outbound and return airport
    within one city or metro area (`combine.py`). Real round-trip fares
-   are fetched only for comparison (`--compare-roundtrip`, `detail.py`).
-3. **Tolerate single failures, abort on many.** One failed fetch never
-   ends a run: below the abort thresholds the run keeps going and reports
-   its result with a warning about the failures. Discovery and one-way abort
-   after 8 consecutive failures, or when more than 10 % of at least 20
-   finished fetches failed; serial discovery (`--concurrency 1`) checks
-   only the consecutive failures (`discover.run_discovery`,
-   `oneway.run_oneway`). An abort raises `DiscoveryAborted` or
-   `OnewayAborted`, discards the partial result and reports the failure
-   causes; the CLI exits 2.
-4. **Threads where requests are independent.** Discovery and one-way use
-   a thread pool (`--concurrency`, default 6; `fli` is synchronous).
-   Confirmation runs sequentially.
-5. **Ctrl-C cancels queued requests.** In the CLI, a `KeyboardInterrupt`
-   during submission, collection or the round-trip comparison cancels every
-   queued request and is re-raised; running fetches finish, and `cli.py`
-   prints "Cancelled." and exits 130 for round trip and one-way alike. The
-   CLI passes no cancel event. The browser cancels through a cancel event
-   instead (ADR 0009), which stops new fetches with
-   `leg_options.SearchCancelled`.
+   are fetched only for comparison (`--compare-roundtrip`).
+4. **Tolerate single failures in discovery and one-way, abort on many.**
+   There one failed fetch never ends a run: below the abort thresholds the
+   run keeps going and reports its result with a warning about the
+   failures. Discovery and one-way abort after 8 consecutive failures, or
+   when more than 10 % of at least 20 finished fetches failed; serial
+   discovery checks only the consecutive failures. An abort discards the
+   partial result and reports the failure causes. Round-trip confirmation
+   has no such tolerance: a fetch that still fails there ends the run with
+   an error.
+5. **Threads where requests are independent.** Discovery and one-way use
+   a thread pool (`fli` is synchronous); confirmation runs sequentially.
+6. **Cancelling stops new requests, not running ones.** Ctrl-C in the CLI
+   cancels every queued request and lets running fetches finish; the
+   browser cancels through a cancel event (ADR 0009).
 
 ## Considered options
 
@@ -60,8 +58,9 @@ How the search works for the user is in [behaviour](../behaviour.md#how-it-works
 
 The estimate holds an upper-bound term for confirmation. A result can miss
 a cheaper trip that discovery ranked outside the shortlist. Booking needs
-two tickets, and combining legs needs airport time zones (ADR 0008).
+two tickets, and the stay between legs needs airport time zones (ADR 0013).
 Results can be incomplete below the thresholds; the CLI and the browser
-show the warning. Many failures cost the whole result. Shared
-objects (request budget, cache statistics) must be thread-safe. The
-thresholds are defaults of `run_discovery` and `run_oneway`.
+show the warning. Many failures in discovery or one-way, or one persistent
+failure in confirmation, cost the whole result. Shared objects (request
+budget, cache statistics) must be thread-safe. The thresholds are defaults
+of `discover.run_discovery` and `oneway.run_oneway`.

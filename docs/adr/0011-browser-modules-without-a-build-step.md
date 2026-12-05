@@ -1,14 +1,14 @@
 # ADR 0011 · Browser modules without a build step
 
-**Status:** Proposed
+**Status:** Accepted
 
 ## Context
 
 The browser app (`src/flight_search/web_assets/`) is served as static files
 by Flask from the installed Python package (ADR 0009). It has forms, a
 shared store, result views and keyboard-driven pickers. A build toolchain
-would add a second package ecosystem to install, run and keep current for
-every change and for `uv tool install` users.
+would add a second package ecosystem to install, run and keep current, and
+a build step before every release.
 
 ## Decision
 
@@ -43,8 +43,9 @@ milliseconds instead of through Playwright (ADR 0001).
 - **Preact + HTM.** HTM templates were not wanted; Preact with `h()` makes
   tables verbose and shared state needs signals.
 - **Structured vanilla JS.** Store and diff rendering would be hand-built.
-- **Vite and single-file components.** A build step and Node at install
-  time; adopted only when a demonstrated benefit outweighs that.
+- **Vite and single-file components.** A build and release step that
+  produces the assets, with Node needed to build them; adopted only when a
+  demonstrated benefit outweighs that.
 - **Biome.** Does not format HTML inside template strings.
 - **Deno fmt/lint.** A large runtime for two checks.
 - **A UI library for the picker** (Vue-Select, Headless UI). Needs a build

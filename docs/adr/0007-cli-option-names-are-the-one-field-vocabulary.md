@@ -1,15 +1,15 @@
 # ADR 0007 · CLI option names are the one field vocabulary
 
-**Status:** Proposed
+**Status:** Accepted
 
 ## Context
 
 A search is described in five places: the command line, the config file,
 the shareable browser link, the form saved in `localStorage`, and the JSON
-bodies of `POST /api/estimate` and `POST /api/searches` (plus the `defaults`
-of `GET /api/catalogs`). Each extra naming scheme needs a codec, tests and a
-migration story, and drifts when an option is added. Only the maintainers use
-flight-search, so stored data from an older format has no users to protect.
+bodies the browser sends (plus the defaults the server hands the form).
+Each extra naming scheme needs a codec, tests and a migration story, and
+drifts when an option is added. Only the maintainers use flight-search, so
+stored data from an older format has no users to protect.
 
 ## Decision
 
@@ -17,30 +17,22 @@ The CLI options are the one vocabulary, in two spellings: the config file
 uses their argparse `dest` names, the browser their flag names. They differ
 where a flag sets another `dest`: round trip's `--from` is `home_airports`
 in the config file, one-way's required `--from` (`origins`) has no config
-key, and the browser calls both `from`.
+key, and the browser calls both `from`. The search mode is the one name
+outside the options: `mode` in link and saved form, `type` in the request
+body.
 
-- **Config file.** Top-level keys of `$XDG_CONFIG_HOME/flight-search/config.toml`
-  are argparse `dest` names; `settings_file.apply_defaults` sets them as
+- **Config file.** Its top-level keys are argparse `dest` names, set as
   parser defaults, so precedence is CLI > file > built-in default without
-  merge code. Lists may be TOML lists or comma strings. An unknown key, a
-  wrong type or a reserved region name raises `ConfigError`, which `cli.main`
-  turns into `parser.error` (exit 2). Two tables are not options:
-  `[home]` (`lat`, `lon` of the home coordinate) and
-  `[regions.<name>]` (own regions); `settings_file.load` takes them out
-  before the keys are checked. The file is read only for the commands
-  it configures (`CONFIGURED_COMMANDS` in `cli.py`), so the top-level
-  `--help`, `--version` and `refresh-airports` work with a broken file;
-  the help of a configured command, such as `roundtrip --help`, reads the
-  file and fails with it. There is no `--config`;
-  tests isolate `XDG_CONFIG_HOME`.
-- **Browser.** Link (`formLink`/`linkedForm` in `web_assets/store.js`, a
-  query string with comma lists, empty fields left out), saved form (one
-  `localStorage` key per mode, carrying `mode`), form model, JSON bodies and
-  catalog defaults all use the same flag names in snake_case (`from`, `start`, `end`,
-  `region`, `countries`, `dest`, `airlines`, ...); [behaviour](../behaviour.md#form-and-link)
-  describes how an opened link
-  fills the form. The web defaults come from
-  parsing a synthetic `roundtrip` command (`_run_web` in `cli.py`).
+  merge code. An unknown key, a wrong type or a reserved region name is an
+  error. Two tables are not options: `[home]` (the home coordinate) and
+  `[regions.<name>]` (own regions). There is no `--config`; tests isolate
+  `XDG_CONFIG_HOME`.
+- **Browser.** Link, saved form, form model, JSON bodies and form defaults
+  all use the same flag names in snake_case (`from`, `start`, `end`,
+  `region`, `countries`, `dest`, `airlines`, ...);
+  [behaviour](../behaviour.md#form-and-link) describes how an opened link
+  fills the form. The web defaults come from parsing a synthetic
+  `roundtrip` command.
 - **One exception: `dest` in the browser.** The browser has no exclusive
   destination: its `dest` field adds single airports to the chosen regions
   and countries, like `--add-dest` of the CLI, and a configured `add_dest`
@@ -48,19 +40,16 @@ key, and the browser calls both `from`.
   config file. The shorter name stays, because the browser has nothing that
   `add_` would set it apart from.
 - **Core names stay.** The core keeps its own attribute names; `web.py`
-  translates once at its boundary (`_CORE_NAME`: `from` → `home`,
-  `airlines` → `airline_codes`). An unknown body field answers 400
-  `Unknown search field: <name>.`
-- **Reserved regions.** `europe` and `weekend` are built in
-  (`BUILT_IN_REGIONS`); `configured` is the browser's name for the
-  config file's destination (`CONFIGURED_REGION`). The config file cannot
-  define regions with these names.
+  translates once at its boundary. An unknown body field is rejected.
+- **Reserved regions.** `europe` and `weekend` are built in; `configured`
+  is the browser's name for the config file's destination. The config file
+  cannot define regions with these names.
 - **No migration.** An older format is replaced, not converted: a stored
-  form without `mode` is not read (`readSaved` in `store.js`), old field
-  names get the 400 above.
+  form without `mode` is not read, a link parameter the form does not know
+  is ignored, an old body field name is rejected.
 
-Why: one name per field means a new CLI option is configurable and
-linkable without a second schema, and a link reads like the command line.
+Why: one name per field means config file and links need no second
+schema, and a link reads like the command line.
 
 ## Considered options
 
@@ -77,14 +66,14 @@ linkable without a second schema, and a link reads like the command line.
 
 ## Consequences
 
-- Renaming a CLI option renames a config key, a link parameter and an API
-  field at once; old links and saved forms stop working.
-- `apply_defaults` reads the private `parser._actions`; an argparse change
-  there breaks the config file.
+- The names are shared by convention, not generated: the browser lists its
+  fields in `web_assets/store.js` and `web.py` parses them separately, so
+  renaming a CLI option means renaming its config key, link parameter and
+  API field by hand; old links and saved forms then stop working.
+- The config defaults read argparse's private `parser._actions`; an
+  argparse change there breaks the config file.
 - The browser inherits `roundtrip` semantics for its defaults.
 - Result fields such as `query.origins` keep their names; only form, request
   body, saved form and link share the option names.
-- A missing destination field in the API takes its default, while a missing
-  link field is empty (`_DESTINATION_FIELDS` in `web.py`).
-- Enforced by `tests/test_web_field_names.py` and `tests/test_settings_file.py`; user
-  documentation in [Configuration](../behaviour.md#configuration).
+- Enforced by `tests/test_web_field_names.py`; user documentation in
+  [Configuration](../behaviour.md#configuration).

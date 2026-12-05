@@ -1,6 +1,6 @@
 # ADR 0009 · Local browser app with server-side search jobs
 
-**Status:** Proposed
+**Status:** Accepted
 
 ## Context
 
@@ -8,30 +8,29 @@ A search takes from seconds to minutes and sends many requests to Google
 Flights. The browser front end (`flight-search web`, [Browser](../behaviour.md#browser)) serves one user on one
 machine and reuses the Python search core (ADR 0006). The browser must show
 progress, allow cancelling, and add deep searches for single cities to a
-finished result.
+finished result. Routes, status codes and the polling interval are in
+[docs/architecture.md](../architecture.md).
 
 ## Decision
 
-- **Flask on Waitress, loopback only.** `cli._run_web` serves
-  `web.create_app` with Waitress on `127.0.0.1`. The app sets
-  `TRUSTED_HOSTS = ["localhost", "127.0.0.1"]` (other hosts get 400),
-  `MAX_CONTENT_LENGTH = 16 KiB` (413), and every POST route rejects a
-  request whose `Origin` header names another origin (`same_origin`, 403).
-  A request without an `Origin` header passes this check, as browsers
-  send one with every cross-origin POST. There is no authentication.
-- **Searches are background jobs.** `POST /api/searches` validates and plans,
-  starts a daemon thread and answers 202 with an id; the browser polls
-  `GET /api/searches/<id>` every 350 ms (`POLL_INTERVAL_MS` in
-  `web_assets/api.js`) and gives up after repeated failed polls. `POST
-  .../cancel` sets a flag checked between fetches; fetches in flight finish,
-  and a cancelled main search keeps no result.
-- **In-memory registry until restart.** `runs` in `create_app` holds every
-  run; nothing evicts it. A restart forgets all runs.
-- **Deep search is a job per city.** `POST .../cities/<city>/deep-search`
-  starts one job per city (a second start while one runs answers 409),
-  fetches outside the run's lock and merges under it; cancel is by path
-  (`.../deep-search/cancel`) with no job id. A fetch error (`FetchFailed`)
-  keeps what was fetched before it and ends the job with status `error`.
+- **Flask on Waitress, loopback only.** The app is served on `127.0.0.1`,
+  accepts only the hosts `localhost` and `127.0.0.1`, limits the request
+  size, and every POST route rejects a request whose `Origin` header names
+  another origin. A request without an `Origin` header passes this check,
+  as browsers send one with every cross-origin POST. There is no
+  authentication.
+- **Searches are background jobs.** Starting a search validates and plans,
+  starts a daemon thread and answers with an id; the browser polls the
+  search's snapshot and gives up after repeated failed polls. Cancel sets
+  a flag checked between fetches; fetches in flight finish, and a
+  cancelled main search keeps no result.
+- **In-memory registry until restart.** The app holds every run; nothing
+  evicts it. A restart forgets all runs.
+- **Deep search is a job per city.** A city has at most one running deep
+  search; it fetches outside the run's lock, merges under it, and is
+  cancelled by its city, with no job id. What it fetched before a cancel
+  or failure is kept. A failed fetch ends a round-trip deep search with an
+  error; a one-way deep search goes on and shows the failed cells.
 
 Why: one process with plain routes is testable in-process with the Flask
 test client and needs no separate API service. Polling of full snapshots
@@ -63,7 +62,7 @@ user's runs are small, so eviction would only add a failure mode.
   never bind to a public interface.
 - Memory grows with each search until restart.
 - The browser has no request budget (ADR 0005); the store cancels the
-  deep searches of a run it replaces (`web_assets/store.js`).
+  deep searches of a run it replaces.
 - Thread, lock and registry ownership stays in `web.py`, not in the core
   (ADR 0006).
 - Enforced by `tests/test_web_deep_search.py` and the other `tests/test_web_*.py`
