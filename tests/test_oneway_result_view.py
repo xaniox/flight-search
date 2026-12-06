@@ -7,6 +7,7 @@ from airport_factory import airport
 
 from flight_search.airports import build_city_groups
 from flight_search.combine import FlightOption, LegInfo
+from flight_search.config import SearchSettings
 from flight_search.oneway import (
     OnewayCity,
     OnewayFailure,
@@ -61,6 +62,7 @@ def one_way_search():
         end=DEPARTURES[-1].isoformat(),
         depart_days=("fri", "sun", "mon", "tue"),
         countries=frozenset({"IT", "PT"}),
+        settings=SearchSettings(adults=2),
         batch_size=1,
     )
     plan = prepare_oneway(
@@ -99,6 +101,7 @@ def test_oneway_matrix_minimizes_each_origin_and_day_across_city_airports(
     view = build_oneway_view(result, plan=plan, per_city=1)
 
     assert not {"type", "revision", "query"} & set(view)
+    assert view["adults"] == 2
     assert list(view["origins"]) == list(ORIGINS)
     assert list(view["axis"]["depart"]) == [day.isoformat() for day in DEPARTURES]
     rome = cities["Rome"].key

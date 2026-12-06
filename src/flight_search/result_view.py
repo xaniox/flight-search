@@ -86,6 +86,7 @@ def build_oneway_view(
         **view,
         "v": 1,
         "currency": plan.settings.currency,
+        "adults": plan.settings.adults,
         "per_city": per_city,
         "origins": list(plan.origins),
         "axis": {"depart": [day.isoformat() for day in axis]},

@@ -9,7 +9,7 @@ from fake_flights import fake_detail_results, use_provider
 from test_web import start_search, wait_for_final_state
 from test_web_deep_search import browser_client
 
-from flight_search import market_compare
+from flight_search import market_compare, web
 from flight_search.booking_browser import BrowserBooking
 from flight_search.markets import Market
 
@@ -61,12 +61,15 @@ def wait_for_comparison(client, path, status):
 def test_estimate_and_start_rank_vendor_prices(monkeypatch):
     client = client_for(monkeypatch)
     path = start_search(client, type="roundtrip")
-    pair = wait_for_final_state(client, path)["result"]["pairs"][0]
+    state = wait_for_final_state(client, path)
+    assert state["result"]["adults"] == 1
+    pair = state["result"]["pairs"][0]
 
     estimate = client.get(
         f"{path}/market-comparison?kind=pair&row={pair['id']}"
     ).get_json()
     assert estimate["markets"] == 2
+    assert estimate["target"]["adults"] == 1
     assert estimate["vendor_requests"] == 4
     assert estimate["vendor_requests_max"] == 8
     assert estimate["over_limit"] is True  # this client's max_requests is 1
@@ -81,6 +84,65 @@ def test_estimate_and_start_rank_vendor_prices(monkeypatch):
     assert comparison["winner"] in {"DE", "US"}
     assert comparison["phase"] == "done"
     assert all(market["confirmed_total"] == 160.0 for market in comparison["markets"])
+
+
+def test_a_comparison_prices_the_chosen_adult_count(monkeypatch):
+    seen = []
+
+    class RecordingBookingBrowser(FakeBookingBrowser):
+        def __init__(self, settings, **kwargs):
+            super().__init__(settings, **kwargs)
+            seen.append(settings.adults)
+
+    client = client_for(monkeypatch)
+    monkeypatch.setattr(market_compare, "BookingBrowser", RecordingBookingBrowser)
+    path = start_search(client, type="roundtrip")
+    pair = wait_for_final_state(client, path)["result"]["pairs"][0]
+
+    estimate = client.get(
+        f"{path}/market-comparison?kind=pair&row={pair['id']}&adults=2"
+    ).get_json()
+    assert estimate["target"]["adults"] == 2
+
+    response = client.post(
+        f"{path}/market-comparison",
+        json={"kind": "pair", "row": pair["id"], "adults": 2},
+    )
+    assert response.status_code == 202, response.get_json()
+    assert response.get_json()["target"]["adults"] == 2
+
+    comparison = wait_for_comparison(client, path, "done")
+    assert comparison["target"]["adults"] == 2
+    assert seen == [2]
+
+
+@pytest.mark.parametrize(
+    "value", ["0", "10", "1.5", "two", "", "²", True, False, 1.5, 10]
+)
+def test_adults_field_rejects_values_outside_whole_ascii_1_to_9(value):
+    with pytest.raises(ValueError, match="adults must be a whole number from 1 to 9."):
+        web._adults_field(value, 1)
+
+
+@pytest.mark.parametrize(("value", "expected"), [("1", 1), ("9", 9), (2, 2), (None, 3)])
+def test_adults_field_accepts_whole_ascii_1_to_9(value, expected):
+    assert web._adults_field(value, 3) == expected
+
+
+def test_invalid_adults_are_400(monkeypatch):
+    client = client_for(monkeypatch)
+    path = start_search(client, type="roundtrip")
+    wait_for_final_state(client, path)
+
+    response = client.get(
+        f"{path}/market-comparison",
+        query_string={"kind": "pair", "row": "missing", "adults": "0"},
+    )
+
+    assert response.status_code == 400
+    assert response.get_json() == {
+        "error": "adults must be a whole number from 1 to 9."
+    }
 
 
 def test_thorough_estimate_doubles_pages_and_passes(monkeypatch):
