@@ -1,8 +1,8 @@
 """The ``oneway`` command of the CLI.
 
-Of the config file, ``airlines``, ``exclude_countries``, ``allow_codeshare``,
-``max_requests``, the cache keys and the market keys apply, its regions only
-through ``--region NAME``; the JSON keeps the envelope of ``roundtrip`` with
+Of the config file, the destination keys, ``airlines``, ``exclude_countries``,
+``allow_codeshare``, ``max_requests``, the cache keys and the market keys apply;
+the JSON keeps the envelope of ``roundtrip`` with
 one-way hits; ``--top`` limits cities; ``--verbose`` shows further flights of the
 shown cities.
 
@@ -552,41 +552,6 @@ def test_unknown_dest_code_warns(cache_dir, capsys, transport):
     assert transport.destinations == {"PMI"}
 
 
-# --- --dest with another selection aborts ------------------------------------
-
-
-@pytest.mark.parametrize(
-    "other",
-    [("--region", "europe"), ("--countries", "IT"), ("--add-dest", "LIS")],
-)
-def test_dest_with_another_selection_aborts_and_names_add_dest(
-    cache_dir, capsys, transport, other
-):
-    code = _run(cache_dir, "--dest", "PMI", *other)
-
-    assert code == 2
-    assert "--add-dest" in capsys.readouterr().err
-    assert transport.calls == []
-
-
-@pytest.mark.parametrize(
-    ("dest", "other"),
-    [
-        ("", ("--countries", "IT")),
-        ("PMI", ("--countries", "")),
-        ("PMI", ("--region", "")),
-        ("PMI", ("--add-dest", "")),
-    ],
-)
-def test_dest_conflicts_even_when_a_selection_flag_is_empty(
-    cache_dir, capsys, transport, dest, other
-):
-    assert _run(cache_dir, "--dest", dest, *other) == 2
-
-    assert cli.DEST_CONFLICT in capsys.readouterr().err
-    assert transport.calls == []
-
-
 # --- --exclude, --include-small, upper-case codes ----------------------------
 
 
@@ -641,7 +606,7 @@ countries = ["ES", "PT"]
 """
 
 
-def test_config_gives_filters_and_market_but_no_destinations(
+def test_command_line_destination_drops_the_files_and_config_gives_filters_and_market(
     cache_dir, capsys, transport, xdg_config_home
 ):
     _write_config(xdg_config_home, CONFIG)
@@ -654,27 +619,34 @@ def test_config_gives_filters_and_market_but_no_destinations(
     assert payload["query"]["airlines"] == ["FR", "LH", "VY"]
     assert payload["query"]["allow_codeshare"] is True
     assert payload["query"]["settings"]["currency"] == "USD"
-    # exclude_countries = IT applies; countries = PT does not.
+    # exclude_countries = IT applies; --countries drops the file's countries = PT.
     assert transport.destinations == {"BCN", "GRO", "PMI"}
 
 
-def test_config_gives_no_destination_and_no_origin(
+def test_config_destination_is_oneways_destination_but_gives_no_origin(
     cache_dir, capsys, transport, xdg_config_home
 ):
     _write_config(xdg_config_home, CONFIG)
 
-    assert _run(cache_dir) == 2
-    assert "destination" in capsys.readouterr().err
+    assert _run(cache_dir) == 0
+    assert transport.destinations == {"LIS"}
 
+    transport.calls.clear()
     code = _run(
-        cache_dir,
-        "--countries",
-        "ES",
-        base=("oneway", "--start", "2027-03-05", "--end", "2027-03-07"),
+        cache_dir, base=("oneway", "--start", "2027-03-05", "--end", "2027-03-07")
     )
     assert code == 2
     assert "--origin" in capsys.readouterr().err
     assert transport.calls == []
+
+
+def test_config_exclude_and_include_small_apply(cache_dir, transport, xdg_config_home):
+    _write_config(
+        xdg_config_home, 'countries = ["ES"]\nexclude = ["GRO"]\ninclude_small = true\n'
+    )
+
+    assert _run(cache_dir) == 0
+    assert transport.destinations == {"BCN", "PMI", "REU"}
 
 
 def test_config_max_requests_is_the_budget(
@@ -861,12 +833,6 @@ def test_oneway_output_matches_golden(case, cache_dir, capsys):
 
 
 # --- Usage, total failure, Ctrl-C ---------------------------------------------
-
-
-def test_a_dest_conflict_shows_the_usage_of_oneway(cache_dir, capsys):
-    assert _run(cache_dir, "--dest", "PMI", "--countries", "IT") == 2
-
-    assert "usage: flight-search oneway" in capsys.readouterr().err
 
 
 def _offline(*_args, **_kwargs):

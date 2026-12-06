@@ -1,8 +1,8 @@
-"""``--add-dest`` and the exclusive ``--dest`` of roundtrip.
+"""``--add-dest`` of roundtrip.
 
-``--add-dest`` unites airports with the regions and the countries; ``--dest``
-stays exclusive: together with ``--region`` or ``--countries`` it aborts
-with an error naming ``--add-dest``.
+``--add-dest`` unites airports with the regions and the countries; that
+``--dest`` stays exclusive is tested for every command in
+``test_region_selection``.
 Calls without explicit airports keep their fetches (project rule: the
 maintainer's request count does not change unnoticed).
 """
@@ -131,33 +131,6 @@ def test_dry_run_estimate_counts_the_single_fetches(offline, capsys):
 
     assert code == 0
     assert f"up to ~{6 * (1 + 1) + 2 * 60} requests" in capsys.readouterr().out
-
-
-# --- --dest stays exclusive --------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "selection",
-    [("--region", "europe"), ("--countries", "IT"), ("--add-dest", "LIS")],
-)
-def test_dest_with_another_selection_aborts_and_names_add_dest(
-    monkeypatch, offline, capsys, selection
-):
-    fetches = []
-    monkeypatch.setattr(
-        fli_api, "fetch_leg", lambda *args, **kwargs: fetches.append(args) or []
-    )
-
-    try:
-        code = cli.main(_args(offline, "--dest", "PMI", *selection))
-    except SystemExit as exc:  # argparse reports usage errors by exiting
-        code = exc.code
-
-    err = capsys.readouterr().err
-    assert code == 2
-    assert "--add-dest" in err
-    assert "unrecognized arguments" not in err
-    assert fetches == []
 
 
 # --- parity: calls without explicit airports keep their fetches ----------------
