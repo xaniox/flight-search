@@ -7,7 +7,7 @@ import sys
 
 import waitress
 from fake_flights import fake_detail_results, use_provider
-from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
+from test_cli_golden import AIRPORTS, BASE_ARGS, REGION_ARGS, FrozenDate
 from test_confirm_more import LISBON
 from test_web import start_search, wait_for_final_state
 from test_web_deep_search import current_revision, deep_url, wait_for_completion
@@ -41,9 +41,9 @@ def test_web_debug_defaults_and_overrides(monkeypatch, capsys):
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
 
-    assert cli.main([*BASE_ARGS, "--dry-run"]) == 0
+    assert cli.main([*BASE_ARGS, *REGION_ARGS, "--dry-run"]) == 0
     assert " DEBUG " not in capsys.readouterr().err
-    assert cli.main([*BASE_ARGS, "--dry-run", "--debug"]) == 0
+    assert cli.main([*BASE_ARGS, *REGION_ARGS, "--dry-run", "--debug"]) == 0
     roundtrip_debug = capsys.readouterr().err
     assert re.search(
         r"^\d{4}-\d{2}-\d{2} .* DEBUG +Search +\|", roundtrip_debug, re.MULTILINE

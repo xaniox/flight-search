@@ -36,10 +36,7 @@ const weekdays = [
   { name: 'depart_days', legend: 'Departure days', id: 'departure-days' },
   { name: 'return_days', legend: 'Return days', id: 'return-days' },
 ];
-const regions = new Map([
-  ['europe', 'Europe and neighbouring countries'],
-  ['weekend', 'Weekend radius'],
-]);
+const regions = new Map([['europe', 'Europe and neighbouring countries']]);
 
 // The fields inside "More search filters".
 const filterFields = new Set([

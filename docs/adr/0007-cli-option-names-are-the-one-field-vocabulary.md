@@ -23,7 +23,10 @@ body.
 
 - **Config file.** Its top-level keys are argparse `dest` names, set as
   parser defaults, so precedence is CLI > file > built-in default without
-  merge code. An unknown key, a wrong type or a reserved region name is an
+  merge code. The destination options are the one exception: a destination
+  option on the command line drops the file's `region`, `countries`, `dest`
+  and `add_dest` together, so the two selections are never united
+  (ADR 0016). An unknown key, a wrong type or a reserved region name is an
   error. Two tables are not options: `[home]` (the home coordinate) and
   `[regions.<name>]` (own regions). There is no `--config`; tests isolate
   `XDG_CONFIG_HOME`.
@@ -51,8 +54,8 @@ body.
   an option the core has no shared name for keeps a name of its own that
   does not clash with the core's: `query.dest` holds the `--dest` codes,
   because `destinations` means every resolved target.
-- **Reserved regions.** `europe` and `weekend` are built in; `configured`
-  is the browser's name for the config file's destination. The config file
+- **Reserved regions.** Only `europe` is built in (ADR 0016); `configured`
+  is the browser's name for the config file's `dest`. The config file
   cannot define regions with these names.
 - **No migration.** An older format is replaced, not converted: a stored
   form without `mode` is not read, a link parameter the form does not know

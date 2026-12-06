@@ -290,8 +290,8 @@ def _plan(destination, **changes):
     return prepare_roundtrip(query, today=TODAY, airport_loader=lambda **_: CATALOGUE)
 
 
-def test_added_codes_join_the_countries_and_are_explicit():
-    plan = _plan(DestinationChoice(countries=frozenset({"PT"}), added_codes=("MAD",)))
+def test_codes_join_the_countries_and_are_explicit():
+    plan = _plan(DestinationChoice(countries=frozenset({"PT"}), codes=("MAD",)))
 
     assert {a.iata for a in plan.request.destinations} == {"LIS", "OPO", "MAD"}
     assert plan.request.explicit == frozenset({"MAD"})
@@ -299,18 +299,18 @@ def test_added_codes_join_the_countries_and_are_explicit():
     assert plan.estimated_requests == 4 * (1 + 1) + 2 * 3
 
 
-def test_an_added_code_inside_a_country_is_kept_once_and_fetched_alone():
-    plan = _plan(DestinationChoice(countries=frozenset({"PT"}), added_codes=("LIS",)))
+def test_a_code_inside_a_country_is_kept_once_and_fetched_alone():
+    plan = _plan(DestinationChoice(countries=frozenset({"PT"}), codes=("LIS",)))
 
     assert sorted(a.iata for a in plan.request.destinations) == ["LIS", "OPO"]
     assert plan.request.explicit == frozenset({"LIS"})
 
 
-def test_unknown_and_excluded_added_codes_are_not_explicit():
+def test_unknown_and_excluded_codes_are_not_explicit():
     plan = _plan(
         DestinationChoice(
             countries=frozenset({"PT"}),
-            added_codes=("MAD", "ZZZ"),
+            codes=("MAD", "ZZZ"),
             exclude_codes=frozenset({"MAD"}),
         )
     )
@@ -320,11 +320,11 @@ def test_unknown_and_excluded_added_codes_are_not_explicit():
     assert "Unknown or unsupported destination code: ZZZ" in plan.warnings
 
 
-def test_added_codes_survive_excluded_countries():
+def test_codes_survive_excluded_countries():
     plan = _plan(
         DestinationChoice(
             countries=frozenset({"PT"}),
-            added_codes=("MAD",),
+            codes=("MAD",),
             exclude_countries=frozenset({"ES"}),
         )
     )

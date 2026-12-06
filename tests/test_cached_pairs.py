@@ -15,7 +15,7 @@ from typing import Any
 
 from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
-from test_cli_golden import BASE_ARGS, offline  # noqa: F401
+from test_cli_golden import BASE_ARGS, REGION_ARGS, offline  # noqa: F401
 from test_confirm_more import (
     BARCELONA,
     LISBON,
@@ -32,7 +32,7 @@ from test_web_deep_search import deep_url, launch_all, wait_for_completion
 from flight_search import cli, detail, leg_options, roundtrip
 from flight_search.airports import build_city_groups
 from flight_search.cache import Cache
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.deep_search import deep_search_choices, plan_deep_search
 from flight_search.destinations import DestinationChoice
 from flight_search.discover import batch_key
@@ -384,7 +384,7 @@ def roundtrip_query(start: date, **changes) -> RoundtripQuery:
         "min_nights": 2,
         "max_nights": 2,
         "origins": ("FRA",),
-        "destination": DestinationChoice(region="europe"),
+        "destination": DestinationChoice(regions={"europe": EUROPE}),
         "center": KARLSRUHE,
         "settings": SearchSettings(currency="EUR"),
         "max_requests": 1,
@@ -434,7 +434,7 @@ def cached_client(tmp_path):
     start += timedelta(days=(4 - start.weekday()) % 7)
     app = create_app(
         roundtrip_query(start),
-        configured_regions={},
+        known_regions=BUILT_IN_REGIONS,
         airport_loader=lambda *, include_small: AIRPORTS,
         cache_dir=tmp_path,
         cache_enabled=True,
@@ -488,7 +488,9 @@ def test_web_estimate_drops_the_fetches_a_search_cached(monkeypatch, tmp_path):
 
 
 def cli_results(capsys, *args):
-    code = cli.main([*BASE_ARGS, "--format", "json", "--top", "100", *args])
+    code = cli.main(
+        [*BASE_ARGS, *REGION_ARGS, "--format", "json", "--top", "100", *args]
+    )
     captured = capsys.readouterr()
     assert code == 0, captured.err
     return json.loads(captured.out)

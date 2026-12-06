@@ -5,12 +5,11 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from functools import partial
 from pathlib import Path
 from time import monotonic
 from typing import ClassVar
@@ -29,24 +28,26 @@ from rich.text import Text
 
 from flight_search.airports import (
     AirportDataError,
-    AirportInfo,
     build_city_groups,
     display_city,
     distance_km,
     load_airports,
 )
 from flight_search.config import (
+    BUILT_IN_REGIONS,
     DEFAULT_COUNTRY,
     DEFAULT_CURRENCY,
     DEFAULT_HOME_AIRPORTS,
     DEFAULT_LANGUAGE,
-    DEFAULT_MAX_DISTANCE_KM,
     KARLSRUHE,
+    Region,
     SearchSettings,
 )
 from flight_search.destinations import (
     BrowserDestinationChoice,
     DestinationChoice,
+    UnknownRegionError,
+    resolve_regions,
     select_destinations,
 )
 from flight_search.detail import add_roundtrip_comparison
@@ -75,7 +76,6 @@ from flight_search.render import (
 from flight_search.roundtrip import (
     RoundtripQuery,
     prepare_roundtrip,
-    resolve_roundtrip_destinations,
     uncached_requests,
 )
 from flight_search.search import run_search
@@ -85,7 +85,6 @@ from flight_search.search_setup import (
     create_search_resources,
 )
 from flight_search.settings_file import (
-    BUILT_IN_REGIONS,
     ConfigError,
     Settings,
     apply_defaults,
@@ -230,8 +229,13 @@ class Reporter:
 
 
 REGION_HELP = (
-    "europe = Europe including Cyprus, the Greek islands and the Canaries, plus "
-    "North Africa, Turkey and the Caucasus; weekend = the same within --max-distance-km."
+    "Destination regions (comma-separated), united with --countries and "
+    "--add-dest: europe = Europe including Cyprus, the Greek islands and the "
+    "Canaries, plus North Africa, Turkey and the Caucasus."
+)
+COUNTRIES_HELP = (
+    "Destination countries by ISO code (comma-separated), united with --region "
+    "and --add-dest, e.g. ES,IT,IL."
 )
 EXCLUDE_COUNTRIES_HELP = (
     "Leave out whole countries by ISO code (comma-separated), e.g. RU,BY; "
@@ -249,8 +253,6 @@ AIRLINES_HELP = (
     "shown is the cheapest matching flight Google returned in a batch, so "
     "cheaper matching flights or whole destinations can be missing."
 )
-MAX_DISTANCE_HELP = "Radius used by --region weekend (default: %(default)g)."
-
 # The options that choose the destinations; their file values give way to any
 # of them on the command line (see _drop_file_selection).
 SELECTION_OPTIONS = frozenset({"dest", "countries", "region", "add_dest"})
@@ -258,6 +260,10 @@ DEST_CONFLICT = (
     "--dest cannot be combined with --region, --countries or --add-dest; "
     "use --add-dest to add airports to a region or countries."
 )
+NO_DESTINATION = (
+    "{command} needs a destination: --region, --countries, --add-dest or --dest."
+)
+DESTINATION_COMMANDS = ("roundtrip", "oneway", "airports")
 
 
 class _DefaultsHelpFormatter(argparse.HelpFormatter):
@@ -285,28 +291,37 @@ class _StoreGiven(argparse.Action):
         namespace.given = namespace.given | {self.dest}
 
 
-def _add_dest_options(parser: argparse.ArgumentParser) -> None:
+def _add_destination_options(
+    parser: argparse.ArgumentParser, regions: Mapping[str, Region], *, named: str
+) -> None:
+    """The destination options, alike for every command that chooses
+    destinations (ADR 0016); ``regions`` are the known ones."""
+    own = [name for name in regions if name not in BUILT_IN_REGIONS]
+    region_help = REGION_HELP
+    if own:
+        region_help += f" From the config file: {', '.join(own)}."
+    parser.add_argument("--region", action=_StoreGiven, default="", help=region_help)
+    parser.add_argument(
+        "--countries", action=_StoreGiven, default="", help=COUNTRIES_HELP
+    )
+    parser.add_argument(
+        "--add-dest",
+        action=_StoreGiven,
+        default="",
+        help=(
+            "Destination airport codes (comma-separated), united with --region and "
+            "--countries; each is fetched alone."
+        ),
+    )
     parser.add_argument(
         "--dest",
         action=_StoreGiven,
-        default=None,
+        default="",
         help=(
             "Only these destination airport codes (comma-separated), each fetched "
             "alone; cannot be combined with --region, --countries or --add-dest."
         ),
     )
-    parser.add_argument(
-        "--add-dest",
-        action=_StoreGiven,
-        default=None,
-        help=(
-            "Add destination airport codes (comma-separated) to the region or the "
-            "countries; each is fetched alone."
-        ),
-    )
-
-
-def _add_exclude_options(parser: argparse.ArgumentParser, *, named: str) -> None:
     parser.add_argument(
         "--exclude",
         default="",
@@ -465,10 +480,9 @@ def _add_run_options(parser: argparse.ArgumentParser, *, verbose_help: str) -> N
     )
 
 
-# oneway takes only these keys of config.toml as defaults (ADR 0007), named
-# regions only through --region NAME, and the region weekend with the radius
-# and home of roundtrip. Origins, destinations and
-# every other key stay with roundtrip.
+# oneway takes only these keys of config.toml as defaults (ADR 0007) and the
+# file's regions through --region NAME. Origins, destinations and every other
+# key stay with roundtrip.
 ONEWAY_CONFIG_KEYS = (
     "airlines",
     "exclude_countries",
@@ -480,16 +494,6 @@ ONEWAY_CONFIG_KEYS = (
     "currency",
     "country",
     "language",
-)
-ONEWAY_NO_DESTINATION = (
-    "oneway needs a destination: --countries, --region, --add-dest or --dest."
-)
-ONEWAY_REGION_HELP = (
-    "Destination regions (comma-separated), united with --countries and "
-    "--add-dest: europe = Europe including Cyprus, the Greek islands and the "
-    "Canaries, plus North Africa, Turkey and the Caucasus; weekend = the same "
-    "within the radius of roundtrip (max_distance_km and home of the config "
-    "file)."
 )
 
 
@@ -507,9 +511,6 @@ def _oneway_settings(settings: Settings) -> Settings:
 
 def _add_oneway_parser(subparsers, settings: Settings) -> argparse.ArgumentParser:
     """The ``oneway`` command; ``settings`` are the applicable part of the file."""
-    region_help = ONEWAY_REGION_HELP
-    if settings.regions:
-        region_help += f" From the config file: {', '.join(settings.regions)}."
     oneway = subparsers.add_parser(
         "oneway",
         help="Search one-way flights from any airports across a date range.",
@@ -521,18 +522,9 @@ def _add_oneway_parser(subparsers, settings: Settings) -> argparse.ArgumentParse
         required=True,
         help="Comma-separated origin airports, at most 13.",
     )
-    _add_dest_options(oneway)
-    oneway.add_argument("--region", action=_StoreGiven, default=None, help=region_help)
-    oneway.add_argument(
-        "--countries",
-        action=_StoreGiven,
-        default="",
-        help=(
-            "Choose destinations by ISO country code from the worldwide dataset "
-            "(comma-separated), e.g. ES,IT,IL."
-        ),
+    _add_destination_options(
+        oneway, settings.regions, named="--dest, --add-dest or --origin"
     )
-    _add_exclude_options(oneway, named="--dest, --add-dest or --origin")
     oneway.add_argument(
         "--depart-days",
         default="",
@@ -559,13 +551,6 @@ def _add_oneway_parser(subparsers, settings: Settings) -> argparse.ArgumentParse
         oneway,
         verbose_help="Also print further flights of each city with full leg details.",
     )
-    oneway.set_defaults(
-        regions=settings.regions,
-        given=frozenset(),
-        airlines_config_path=settings.path,
-        # A usage error of oneway shows the usage of oneway.
-        usage_error=oneway.error,
-    )
     apply_defaults(settings, {"oneway": oneway})
     return oneway
 
@@ -573,13 +558,6 @@ def _add_oneway_parser(subparsers, settings: Settings) -> argparse.ArgumentParse
 def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
     """The parser; ``settings`` from the config file add regions and defaults."""
     settings = settings or Settings()
-    region_choices = (*BUILT_IN_REGIONS, *settings.regions)
-    region_help = REGION_HELP
-    if settings.regions:
-        region_help += (
-            f" From the config file: {', '.join(settings.regions)}"
-            " (their countries, no radius)."
-        )
     parser = argparse.ArgumentParser(
         prog="flight-search",
         description=(
@@ -592,7 +570,6 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
 
     roundtrip = subparsers.add_parser(
         "roundtrip",
-        aliases=["weekend"],
         help="Search round trips and open jaws across a date range.",
         formatter_class=_DefaultsHelpFormatter,
     )
@@ -603,30 +580,9 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         default=",".join(DEFAULT_HOME_AIRPORTS),
         help="Comma-separated origin airports (default: %(default)s).",
     )
-    _add_dest_options(roundtrip)
-    roundtrip.add_argument(
-        "--region",
-        action=_StoreGiven,
-        choices=region_choices,
-        default="europe",
-        help=region_help,
+    _add_destination_options(
+        roundtrip, settings.regions, named="--dest, --add-dest or --origin"
     )
-    roundtrip.add_argument(
-        "--max-distance-km",
-        type=float,
-        default=DEFAULT_MAX_DISTANCE_KM,
-        help=MAX_DISTANCE_HELP,
-    )
-    roundtrip.add_argument(
-        "--countries",
-        action=_StoreGiven,
-        default="",
-        help=(
-            "Choose destinations by ISO country code from the worldwide dataset "
-            "instead of the default region, e.g. ES,IT,IL; --region weekend keeps its radius."
-        ),
-    )
-    _add_exclude_options(roundtrip, named="--dest, --add-dest or --origin")
     roundtrip.add_argument(
         "--depart-days",
         default="fri",
@@ -703,46 +659,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         help="List the airport dataset.",
         formatter_class=_DefaultsHelpFormatter,
     )
-    airports.add_argument(
-        "--countries",
-        action=_StoreGiven,
-        default="",
-        help=(
-            "Show the airports of these ISO country codes (comma-separated) "
-            "instead of the default region; --region weekend keeps its radius."
-        ),
-    )
-    airports.add_argument(
-        "--exclude-countries", default="", help=EXCLUDE_COUNTRIES_HELP
-    )
-    airports.add_argument(
-        "--include-small",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help=INCLUDE_SMALL_HELP.format(named="--dest"),
-    )
-    airports.add_argument(
-        "--region",
-        action=_StoreGiven,
-        choices=region_choices,
-        default="europe",
-        help=region_help,
-    )
-    airports.add_argument(
-        "--max-distance-km",
-        type=float,
-        default=DEFAULT_MAX_DISTANCE_KM,
-        help=MAX_DISTANCE_HELP,
-    )
-    airports.add_argument(
-        "--dest",
-        action=_StoreGiven,
-        default=None,
-        help=(
-            "Only show these codes (comma-separated); overrides --countries, "
-            "the region and the radius of --region weekend."
-        ),
-    )
+    _add_destination_options(airports, settings.regions, named="--dest or --add-dest")
 
     web = subparsers.add_parser(
         "web", help="Serve the round-trip and one-way search in a local browser."
@@ -763,38 +680,29 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
     )
     refresh.add_argument("--url", default=None)
 
-    for subparser in (roundtrip, airports):
+    for subparser in (roundtrip, oneway, airports):
         subparser.set_defaults(
             center=settings.home or KARLSRUHE,
             regions=settings.regions,
             given=frozenset(),
+            config_path=settings.path,
+            # A usage error shows the usage of the command.
+            usage_error=subparser.error,
         )
-    roundtrip.set_defaults(airlines_config_path=settings.path)
     apply_defaults(settings, {"roundtrip": roundtrip, "airports": airports})
-    # The region weekend of oneway is the radius of roundtrip.
-    oneway.set_defaults(
-        center=roundtrip.get_default("center"),
-        max_distance_km=roundtrip.get_default("max_distance_km"),
-    )
     return parser
 
 
 def _drop_file_selection(args) -> None:
-    """Let a destination choice on the command line beat the file's.
+    """Let a destination choice on the command line replace the file's.
 
-    ``countries`` takes precedence over ``region`` whatever their source, and a
-    ``dest`` of the file beats the file's region, so a ``countries`` or
-    ``dest`` from the config file would beat a ``--region`` on the command
-    line. Once the command line names any of the four selection options, the
-    file's ``countries``, ``dest`` and ``add_dest`` are dropped.
+    Once the command line names any of the four selection options, the file's
+    ``region``, ``countries``, ``dest`` and ``add_dest`` are dropped, so the
+    command line's choice is not united with the file's (ADR 0007).
     """
     if args.given & SELECTION_OPTIONS:
-        if "countries" not in args.given:
-            args.countries = ""
-        if "dest" not in args.given:
-            args.dest = None
-        if "add_dest" not in args.given and hasattr(args, "add_dest"):
-            args.add_dest = None
+        for name in SELECTION_OPTIONS - args.given:
+            setattr(args, name, "")
 
 
 def _dest_conflict(args) -> bool:
@@ -802,81 +710,55 @@ def _dest_conflict(args) -> bool:
 
     On the command line, ``--dest`` conflicts with any other selection option
     given, even an empty one, and an empty ``--dest`` with any of them. A
-    ``--dest`` alone beats the file's region; the file's ``countries`` and
-    ``add_dest`` were dropped already. A ``dest`` of the file conflicts with
-    the file's ``countries``, ``add_dest`` or named region, and beats its
-    built-in region. Every command that chooses destinations checks here.
+    ``dest`` of the file conflicts with the file's ``region``, ``countries``
+    or ``add_dest``; a choice on the command line dropped all of them already.
     """
     if "dest" in args.given:
         return bool(args.given & (SELECTION_OPTIONS - {"dest"}))
-    return bool(args.dest) and bool(getattr(args, "add_dest", None) or _countries(args))
+    return bool(args.dest) and bool(args.region or args.countries or args.add_dest)
 
 
-def _countries(args) -> frozenset[str]:
-    """``--countries``, else the countries of a named region from the config file."""
-    region = args.regions.get(args.region)
-    return frozenset(_csv_tuple(args.countries)) or (
-        region.countries if region else frozenset()
-    )
+def _has_destination(args) -> bool:
+    """Whether the selection options name anything once their lists are split."""
+    return any(_csv(getattr(args, name)) for name in SELECTION_OPTIONS)
 
 
-def _destination_choice(args, **extra) -> DestinationChoice:
-    """The destination options of ``roundtrip`` and ``airports`` as one choice."""
-    added = getattr(args, "add_dest", None)
+def _destination_choice(args) -> DestinationChoice:
+    """The destination options as one choice; an unknown region raises
+    ``UnknownRegionError``."""
     return DestinationChoice(
-        codes=_csv_tuple(args.dest) if args.dest else (),
-        added_codes=_csv_tuple(added) if added else (),
-        countries=_countries(args),
-        region=args.region,
-        max_distance_km=args.max_distance_km,
+        regions=resolve_regions(_csv(args.region), args.regions),
+        countries=frozenset(_csv_tuple(args.countries)),
+        # --dest stands alone (DEST_CONFLICT), so both name the explicit airports.
+        codes=(*_csv_tuple(args.dest), *_csv_tuple(args.add_dest)),
+        exclude_codes=frozenset(_csv_tuple(args.exclude)),
         include_small=args.include_small,
         exclude_countries=frozenset(_csv_tuple(args.exclude_countries)),
-        **extra,
     )
 
 
-def _roundtrip_regions(args) -> list[str] | None:
-    """The region a round-trip selection applies, for the JSON ``query``.
-
-    Codes replace the region, and so do countries given directly, except for
-    ``weekend``, whose radius still cuts them (``_select_choice``). The
-    countries of a config region are that region (``_countries``).
-    """
-    choice = _destination_choice(args)
-    if choice.codes:
-        return None
-    if _csv_tuple(args.countries) and choice.region != "weekend":
-        return None
-    return [choice.region]
+def _region_error(args, exc: UnknownRegionError) -> str:
+    """The message of an unknown region, naming the file when it came from there."""
+    if args.config_path is not None and "region" not in args.given:
+        return f"{args.config_path}: 'region': {exc}"
+    return str(exc)
 
 
-def _destination_query(args, regions: list[str] | None) -> dict:
+def _destination_query(args) -> dict:
     """The destination options in the JSON ``query``, alike in both modes.
 
-    ``regions`` is the mode's list of regions, None when none applies. The
+    ``regions`` are the chosen regions, None when none is chosen. The
     ``--dest`` codes go under ``dest``, as ``destinations`` names every
     resolved target in the core (ADR 0007).
     """
     return {
-        "regions": regions,
+        "regions": list(_destination_choice(args).regions) or None,
         "countries": list(_csv_tuple(args.countries)) if args.countries else None,
         "dest": list(_csv_tuple(args.dest)) if args.dest else None,
         "added_destinations": (
             list(_csv_tuple(args.add_dest)) if args.add_dest else None
         ),
     }
-
-
-def _select_airports(
-    args, origins: tuple[str, ...]
-) -> tuple[tuple[AirportInfo, ...], list[str]]:
-    return resolve_roundtrip_destinations(
-        origins,
-        _destination_choice(args, exclude_codes=frozenset(_csv_tuple(args.exclude))),
-        center=args.center,
-        airport_loader=load_airports,
-        warn_unknown_origins=True,
-    )
 
 
 def _build_settings(args) -> SearchSettings:
@@ -899,9 +781,7 @@ def _roundtrip_query(args) -> RoundtripQuery:
         min_nights=args.min_nights,
         max_nights=args.max_nights,
         origins=_csv_tuple(args.home_airports),
-        destination=_destination_choice(
-            args, exclude_codes=frozenset(_csv_tuple(args.exclude))
-        ),
+        destination=_destination_choice(args),
         center=args.center,
         settings=_build_settings(args),
         max_requests=args.max_requests,
@@ -920,8 +800,8 @@ def _roundtrip_query(args) -> RoundtripQuery:
 
 def _airline_source(args) -> str:
     """Where ``--airlines`` came from, for the message of an invalid code."""
-    if args.airlines_config_path is not None and "airlines" not in args.given:
-        return f"{args.airlines_config_path}: 'airlines'"
+    if args.config_path is not None and "airlines" not in args.given:
+        return f"{args.config_path}: 'airlines'"
     return "--airlines"
 
 
@@ -968,7 +848,8 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
         plan = prepare_roundtrip(
             query,
             today=date.today(),
-            destination_resolver=partial(_select_airports, args, query.origins),
+            airport_loader=load_airports,
+            warn_unknown_origins=True,
             airline_source=airline_source,
         )
     except SearchInputError as exc:
@@ -1177,7 +1058,7 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
         "end": end.isoformat(),
         "min_nights": args.min_nights,
         "max_nights": args.max_nights,
-        **_destination_query(args, _roundtrip_regions(args)),
+        **_destination_query(args),
         "airlines": sorted(airlines),
         "allow_codeshare": bool(airlines) and args.allow_codeshare,
         "settings": settings.cache_key(),
@@ -1244,17 +1125,7 @@ def _oneway_query(args) -> OnewayQuery:
         start=args.start,
         end=args.end,
         depart_days=(args.depart_days,) if args.depart_days else (),
-        destination=BrowserDestinationChoice(
-            regions=_csv(args.region or ""),
-            countries=frozenset(_csv_tuple(args.countries)),
-            # --dest is alone (DEST_CONFLICT), so both name the explicit airports.
-            codes=_csv_tuple(args.dest or args.add_dest or ""),
-            configured_regions=args.regions,
-            max_distance_km=args.max_distance_km,
-            exclude_codes=frozenset(_csv_tuple(args.exclude)),
-            include_small=args.include_small,
-            exclude_countries=frozenset(_csv_tuple(args.exclude_countries)),
-        ),
+        destination=_browser_choice(_destination_choice(args)),
         center=args.center,
         depart_after=args.depart_after,
         depart_before=args.depart_before,
@@ -1263,6 +1134,21 @@ def _oneway_query(args) -> OnewayQuery:
         settings=_build_settings(args),
         batch_size=args.batch_size,
         concurrency=args.concurrency,
+    )
+
+
+def _browser_choice(
+    choice: DestinationChoice, *, configured_default: tuple[str, ...] = ()
+) -> BrowserDestinationChoice:
+    """``choice`` as the choice of one-way and the browser."""
+    return BrowserDestinationChoice(
+        regions=choice.regions,
+        countries=choice.countries,
+        codes=choice.codes,
+        configured_default=configured_default,
+        exclude_codes=choice.exclude_codes,
+        include_small=choice.include_small,
+        exclude_countries=choice.exclude_countries,
     )
 
 
@@ -1462,7 +1348,7 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
         "depart_days": sorted(plan.depart_days),
         "start": plan.start.isoformat(),
         "end": plan.end.isoformat(),
-        **_destination_query(args, list(_csv(args.region)) if args.region else None),
+        **_destination_query(args),
         "airlines": sorted(plan.airlines),
         "allow_codeshare": bool(plan.airlines) and plan.allow_codeshare,
         "settings": plan.settings.cache_key(),
@@ -1517,11 +1403,9 @@ def _run_airports(args) -> int:
         console.print(f"[bold red]Error:[/bold red] {exc}")
         return 2
     # The listing leaves unknown codes out without a warning.
-    selected, _ = select_destinations(
-        _destination_choice(args),
-        airports=airports,
-        center=args.center,
-    )
+    selected = select_destinations(
+        _destination_choice(args), airports=airports, center=args.center
+    ).destinations
     table = Table(box=None)
     table.add_column("IATA", style="cyan")
     table.add_column("City")
@@ -1555,8 +1439,7 @@ def _run_refresh(args) -> int:
     return 0
 
 
-ROUNDTRIP_COMMANDS = ("roundtrip", "weekend")
-CONFIGURED_COMMANDS = (*ROUNDTRIP_COMMANDS, "oneway", "airports", "web")
+CONFIGURED_COMMANDS = (*DESTINATION_COMMANDS, "web")
 
 
 def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
@@ -1580,11 +1463,26 @@ def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
             (today + timedelta(days=13)).isoformat(),
         ]
     )
+    # The form may open without a destination, so only a conflict or an
+    # unknown region stops the start.
     if _dest_conflict(defaults):
         parser.error(DEST_CONFLICT)
+    try:
+        query = _roundtrip_query(defaults)
+    except UnknownRegionError as exc:
+        parser.error(_region_error(defaults, exc))
+    if defaults.dest:
+        # The file's dest is the browser's configured destination (ADR 0007).
+        choice = _destination_choice(defaults)
+        query = replace(
+            query,
+            destination=_browser_choice(
+                replace(choice, codes=()), configured_default=choice.codes
+            ),
+        )
     app = create_app(
-        _roundtrip_query(defaults),
-        configured_regions=defaults.regions,
+        query,
+        known_regions=defaults.regions,
         cache_dir=defaults.cache_dir,
         cache_ttl=defaults.cache_ttl,
         cache_enabled=defaults.cache,
@@ -1594,6 +1492,20 @@ def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
     # Loopback only: a personal tool with the user's config and cache (ADR 0009).
     serve(app, host="127.0.0.1", port=port)
     return 0
+
+
+def _check_destination(args) -> None:
+    """The same steps for every command that chooses destinations (ADR 0016);
+    a failing step is a usage error."""
+    _drop_file_selection(args)
+    if _dest_conflict(args):
+        args.usage_error(DEST_CONFLICT)
+    if not _has_destination(args):
+        args.usage_error(NO_DESTINATION.format(command=args.command))
+    try:
+        _destination_choice(args)
+    except UnknownRegionError as exc:
+        args.usage_error(_region_error(args, exc))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1611,20 +1523,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "web":
         with _debug_logging(args.debug):
             return _run_web(parser, args.port)
-    if args.command in (*ROUNDTRIP_COMMANDS, "airports"):
-        _drop_file_selection(args)
-    if args.command in ROUNDTRIP_COMMANDS:
-        if _dest_conflict(args):
-            parser.error(DEST_CONFLICT)
+    if args.command in DESTINATION_COMMANDS:
+        _check_destination(args)
+    if args.command == "roundtrip":
         if not args.debug:
             return _run_roundtrip(args)
         with _debug_logging(args.debug) as error_console:
             return _run_roundtrip(args, error_console=error_console)
     if args.command == "oneway":
-        if _dest_conflict(args):
-            args.usage_error(DEST_CONFLICT)
-        if not (args.dest or args.add_dest or args.region or args.countries):
-            args.usage_error(ONEWAY_NO_DESTINATION)
         if args.top < 1:
             args.usage_error("--top must be at least 1")
         if not args.debug:

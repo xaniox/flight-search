@@ -4,7 +4,7 @@
 
 ## Context
 
-Destinations come from a region or countries (many airports, the user
+Destinations come from regions or countries (many airports, the user
 wants the cheapest ones) or from airports the user named (few airports, the
 user wants exactly them). A batch answer of the search page carries only
 the cheapest flights per destination and can drop a named airport's
@@ -23,7 +23,8 @@ options when the batch is full. The options are described in
    single fetches of the search. Codes of `--dest` count as named like
    those of `--add-dest`.
 2. **`--add-dest` unites, `--dest` stands alone.** `--add-dest` adds
-   airports to a region or countries; `--dest` replaces the selection, and
+   airports to regions and countries (ADR 0016); `--dest` replaces the
+   selection, and
    an ambiguous combination is an error, not a guess. The browser has no
    replacing mode: its `dest` field adds like `--add-dest` (ADR 0007). The
    rules are in behaviour, [Destinations](../behaviour.md#destinations) and

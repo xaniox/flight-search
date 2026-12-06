@@ -35,7 +35,7 @@ from flight_search.config import (
 from flight_search.dates import parse_date, parse_weekdays
 from flight_search.destinations import (
     BrowserDestinationChoice,
-    explicit_codes,
+    Selection,
     select_destinations,
 )
 from flight_search.discover import batch_key, plan_batches
@@ -216,24 +216,17 @@ def _dates(
 
 def _destinations(
     query: OnewayQuery, origins: tuple[str, ...], catalogue: tuple[AirportInfo, ...]
-) -> tuple[tuple[AirportInfo, ...], tuple[AirportInfo, ...], list[str]]:
-    """All destinations, the explicit ones among them, and the warnings.
+) -> Selection:
+    """The query's destinations without its origins.
 
     The codes named one by one, chosen or from the configured preset, are
-    explicit as in roundtrip (``explicit_codes``).
+    explicit as in roundtrip (``Selection.explicit``).
     """
     choice = replace(
         query.destination,
         exclude_codes=frozenset(origins) | query.destination.exclude_codes,
     )
-    try:
-        selected, warnings = select_destinations(
-            choice, airports=catalogue, center=query.center
-        )
-    except ValueError as exc:
-        raise OnewayError(str(exc), field="destination") from exc
-    named = explicit_codes(choice)
-    return selected, tuple(a for a in selected if a.iata in named), warnings
+    return select_destinations(choice, airports=catalogue, center=query.center)
 
 
 def prepare_oneway(
@@ -260,29 +253,30 @@ def prepare_oneway(
     origins = _origins(query.origins)
 
     catalogue = airport_loader(include_small=True)
-    selected, explicit, warnings = _destinations(query, origins, catalogue)
-    if not selected:
+    selection = _destinations(query, origins, catalogue)
+    if not selection.destinations:
         raise OnewayError(
             "No destination airports selected.",
-            warnings=tuple(warnings),
+            warnings=selection.warnings,
             field="destination",
         )
 
     size = destination_batch_size(len(origins), query.batch_size)
     batches, _ = plan_batches(
-        (a.iata for a in selected), {a.iata for a in explicit}, size
+        (a.iata for a in selection.destinations), selection.explicit, size
     )
+    explicit = tuple(a for a in selection.destinations if a.iata in selection.explicit)
     return OnewayPlan(
         start=start,
         end=end,
         depart_days=depart_days,
         origins=origins,
         days=days,
-        destinations=tuple(sorted(selected, key=lambda a: a.iata)),
+        destinations=selection.destinations,
         explicit=explicit,
         batches=tuple(batches),
         estimated_requests=len(days) * (len(batches) + len(explicit)),
-        warnings=tuple(warnings),
+        warnings=selection.warnings,
         window=window,
         airlines=airlines,
         allow_codeshare=query.allow_codeshare,

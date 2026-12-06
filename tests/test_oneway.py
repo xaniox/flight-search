@@ -1,12 +1,10 @@
 """The standalone one-way search core.
 
-Its destinations, date windows, request budget and ranking; up to 13 origins,
-regions and countries united, and the region ``weekend`` selects the airports
-of the round-trip radius.
+Its destinations, date windows, request budget and ranking, with up to 13
+origins.
 
-The module is imported inside each test, so each test fails on its own until
-``flight_search.oneway`` exists. Every test is offline: the transport is a
-recording fake behind ``fake_flights.use_provider``.
+Every test is offline: the transport is a recording fake behind
+``fake_flights.use_provider``.
 """
 
 from __future__ import annotations
@@ -23,7 +21,7 @@ from gated_pool import Gate
 
 from flight_search.cache import Cache
 from flight_search.combine import FlightOption
-from flight_search.config import Region, SearchSettings
+from flight_search.config import SearchSettings
 from flight_search.destinations import BrowserDestinationChoice
 from flight_search.fli_api import RequestBudget
 
@@ -220,62 +218,6 @@ def test_explicit_airports_alone_are_a_destination():
     assert plan.batches == ()
 
 
-def test_regions_and_countries_are_united():
-    plan = _prepare(
-        destination=BrowserDestinationChoice(
-            regions=("europe",), countries=frozenset({"LB"})
-        )
-    )
-
-    assert _codes(plan.destinations) == sorted([*GREECE, "BEY", "CIA", "FCO"])
-
-
-def test_configured_region_resolves_to_its_countries():
-    plan = _prepare(
-        destination=BrowserDestinationChoice(
-            regions=("levant",),
-            configured_regions={"levant": Region(countries=frozenset({"LB"}))},
-        )
-    )
-
-    assert _codes(plan.destinations) == ["BEY"]
-
-
-def test_region_weekend_selects_the_roundtrip_radius_and_unites_with_countries():
-    from flight_search.config import KARLSRUHE
-    from flight_search.destinations import DestinationChoice, select_destinations
-
-    roundtrip, _ = select_destinations(
-        DestinationChoice(region="weekend", max_distance_km=1200.0),
-        airports=CATALOGUE,
-        center=KARLSRUHE,
-    )
-
-    alone = _prepare(
-        destination=BrowserDestinationChoice(
-            regions=("weekend",), max_distance_km=1200.0
-        )
-    )
-    united = _prepare(destination=_greece(regions=("weekend",), max_distance_km=1200.0))
-
-    assert _codes(alone.destinations) == _codes(roundtrip) == ["CIA", "FCO"]
-    assert _codes(united.destinations) == sorted([*GREECE, "CIA", "FCO"])
-
-
-def test_region_weekend_follows_the_centre_and_the_radius():
-    from flight_search.config import Coordinate
-
-    plan = _prepare(
-        destination=BrowserDestinationChoice(
-            regions=("weekend",), max_distance_km=400.0
-        ),
-        center=Coordinate(37.94, 23.94),
-    )
-
-    # Athens and its neighbours; the origins LCA and PFO stay out.
-    assert _codes(plan.destinations) == ["ATH", "HER", "SKG"]
-
-
 def test_origins_are_never_destinations():
     plan = _prepare(
         destination=BrowserDestinationChoice(countries=frozenset({"CY", "GR"}))
@@ -283,16 +225,6 @@ def test_origins_are_never_destinations():
 
     assert "LCA" not in _codes(plan.destinations)
     assert "PFO" not in _codes(plan.destinations)
-
-
-def test_excluded_countries_leave_broad_choices_but_not_explicit_airports():
-    plan = _prepare(
-        destination=BrowserDestinationChoice(
-            regions=("europe",), codes=("SKG",), exclude_countries=frozenset({"GR"})
-        )
-    )
-
-    assert _codes(plan.destinations) == ["CIA", "FCO", "SKG"]
 
 
 def test_unknown_explicit_airport_gives_a_warning():
@@ -805,28 +737,11 @@ def test_the_order_of_the_origins_shares_the_cache(monkeypatch, tmp_path):
     assert transport.calls == []
 
 
-@pytest.mark.parametrize(
-    ("preset", "batches", "singles"),
-    [
-        ({"codes": ("ATH", "SKG")}, (), (("ATH",), ("SKG",))),
-        (
-            {"region": "weekend", "max_distance_km": 1000, "added_codes": ("BEY",)},
-            (("CIA", "FCO"),),
-            (("BEY",),),
-        ),
-    ],
-)
-def test_configured_destination_fetches_preset_codes_separately(
-    tmp_path, preset, batches, singles
-):
-    from flight_search.destinations import DestinationChoice
-
+def test_configured_destination_fetches_preset_codes_separately(tmp_path):
     plan = _prepare(
         start=FRI.isoformat(),
         end=FRI.isoformat(),
-        destination=BrowserDestinationChoice(
-            configured_default=DestinationChoice(**preset)
-        ),
+        destination=BrowserDestinationChoice(configured_default=("ATH", "SKG")),
         concurrency=1,
     )
     calls = []
@@ -842,8 +757,8 @@ def test_configured_destination_fetches_preset_codes_separately(
         transport=transport,
     )
 
-    assert plan.batches == batches
-    assert calls == [(FRI, codes) for codes in (*batches, *singles)]
+    assert plan.batches == ()
+    assert calls == [(FRI, ("ATH",)), (FRI, ("SKG",))]
 
 
 def test_a_deep_search_refetches_only_the_days_no_single_fetch_brought(

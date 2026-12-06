@@ -9,7 +9,7 @@ from fake_flights import fake_detail_results, use_provider
 from test_web import AIRPORTS, app_for, start_search, wait_for_final_state
 
 from flight_search import web
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.leg_options import SearchCancelled
 from flight_search.oneway import run_oneway
@@ -147,13 +147,13 @@ def test_cancel_stops_queued_fetches_and_discards_the_main_search_result(
             min_nights=2,
             max_nights=2,
             origins=("FRA",),
-            destination=DestinationChoice(region="europe"),
+            destination=DestinationChoice(regions={"europe": EUROPE}),
             center=KARLSRUHE,
             settings=SearchSettings(currency="EUR"),
             max_requests=10,
             concurrency=1,
         ),
-        configured_regions={},
+        known_regions=BUILT_IN_REGIONS,
         search_runner=roundtrip_runner,
         airport_loader=lambda *, include_small: AIRPORTS,
         cache_enabled=False,

@@ -67,7 +67,7 @@ def test_empty_search_lists_groups_and_typing_lists_ranked_matches_with_their_ki
     for heading in ("Regions", "Countries", "Airports"):
         expect(groups.get_by_text(heading, exact=True)).to_be_visible()
     # The whole group is there to scroll, without Show more.
-    expect(options(page, "Destinations")).to_have_count(12)
+    expect(options(page, "Destinations")).to_have_count(11)
     expect(page.get_by_role("button", name="Show more")).to_have_count(0)
 
     box.fill("lis")

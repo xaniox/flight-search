@@ -28,25 +28,10 @@ def fake_airports(monkeypatch):
 
 
 def _select(*codes):
-    selected, warnings = select_destinations(
+    selection = select_destinations(
         DestinationChoice(codes=codes), airports=AIRPORTS, center=KARLSRUHE
     )
-    return {a.iata for a in selected}, list(warnings)
-
-
-def _roundtrip_args(*extra):
-    return cli._build_parser().parse_args(
-        [
-            "roundtrip",
-            "--start",
-            "2026-12-04",
-            "--end",
-            "2026-12-20",
-            "--origin",
-            "FRA",
-            *extra,
-        ]
-    )
+    return {a.iata for a in selection.destinations}, list(selection.warnings)
 
 
 def test_only_unknown_code_selects_no_airport_and_warns_once():
@@ -62,15 +47,6 @@ def test_several_unknown_codes_warn_once_each():
     assert len(warnings) == 2
     assert "ZZZ" in warnings[0]
     assert "YYY" in warnings[1]
-
-
-def test_roundtrip_dest_unknown_selects_no_airport_and_warns():
-    args = _roundtrip_args("--dest", "ZZZ")
-    destinations, warnings = cli._select_airports(
-        args, cli._roundtrip_query(args).origins
-    )
-    assert destinations == ()
-    assert any("ZZZ" in w for w in warnings)
 
 
 def test_roundtrip_dest_unknown_ends_with_exit_2_and_no_destination_message(

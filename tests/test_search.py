@@ -385,7 +385,7 @@ def test_run_search_with_max_candidates_below_one_confirms_nothing(
 def test_roundtrip_max_candidates_0_prints_no_itineraries_confirmed_and_exits_1(
     monkeypatch, tmp_path, capsys
 ):
-    from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
+    from test_cli_golden import AIRPORTS, BASE_ARGS, REGION_ARGS, FrozenDate
 
     from flight_search import cli
 
@@ -400,6 +400,7 @@ def test_roundtrip_max_candidates_0_prints_no_itineraries_confirmed_and_exits_1(
     code = cli.main(
         [
             *BASE_ARGS,
+            *REGION_ARGS,
             "--cache-dir",
             str(tmp_path / "cache"),
             "--max-candidates",

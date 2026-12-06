@@ -3,7 +3,7 @@
 import pytest
 from airport_factory import airport as _airport
 
-from flight_search.config import EUROPE
+from flight_search.config import EUROPE, KARLSRUHE
 from flight_search.destinations import in_region
 
 
@@ -36,4 +36,7 @@ from flight_search.destinations import in_region
     ],
 )
 def test_europe_by_continent_or_country(iata, country, continent, expected):
-    assert in_region(_airport(iata, country, continent), EUROPE) is expected
+    assert (
+        in_region(_airport(iata, country, continent), EUROPE, center=KARLSRUHE)
+        is expected
+    )

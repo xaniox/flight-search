@@ -1,10 +1,9 @@
 """The ``oneway`` command of the CLI.
 
 Of the config file, ``airlines``, ``exclude_countries``, ``allow_codeshare``,
-``max_requests``, the cache keys and the market keys apply, named regions only
-through ``--region NAME``; ``--region weekend`` selects the airports of the
-round-trip radius; the JSON keeps the envelope of ``roundtrip`` with one-way
-hits; ``--top`` limits cities; ``--verbose`` shows further flights of the
+``max_requests``, the cache keys and the market keys apply, its regions only
+through ``--region NAME``; the JSON keeps the envelope of ``roundtrip`` with
+one-way hits; ``--top`` limits cities; ``--verbose`` shows further flights of the
 shown cities.
 
 Every test is offline: a recording fake stands behind
@@ -147,16 +146,6 @@ def test_origin_is_required(cache_dir, capsys):
     assert "--origin" in capsys.readouterr().err
 
 
-def test_a_destination_is_required(cache_dir, capsys, transport):
-    code = _run(cache_dir)
-
-    assert code == 2
-    err = capsys.readouterr().err
-    assert "destination" in err
-    assert "oneway" in err or "Error" in err
-    assert transport.calls == []
-
-
 def test_every_day_of_the_range_is_searched_without_depart_days(cache_dir, transport):
     assert _run(cache_dir, "--countries", "IT,ES") == 0
 
@@ -187,7 +176,6 @@ def test_a_one_day_range_searches_that_day(cache_dir, transport):
         ("--max-candidates", "5"),
         ("--per-city", "2"),
         ("--compare-roundtrip",),
-        ("--max-distance-km", "500"),
     ],
 )
 def test_round_trip_options_are_not_offered(cache_dir, capsys, transport, option):
@@ -326,18 +314,20 @@ def test_both_modes_write_the_shared_query_keys_alike(cache_dir, capsys, selecti
     ("config", "selection", "regions"),
     [
         ("", ("--countries", "IL"), None),
-        ("", ("--region", "weekend", "--countries", "ES"), ["weekend"]),
+        (
+            '[regions.levant]\ncountries = ["IL", "LB", "JO"]\n',
+            ("--region", "europe,levant", "--countries", "IL"),
+            ["europe", "levant"],
+        ),
         ("", ("--dest", "TLV"), None),
-        ("", ("--dest", ","), ["europe"]),
         ('region = "iberia"\n[regions.iberia]\ncountries = ["ES"]\n', (), ["iberia"]),
     ],
-    ids=["countries", "weekend-and-countries", "dest", "empty-dest", "config-region"],
+    ids=["countries", "regions-and-countries", "dest", "config-region"],
 )
-def test_roundtrip_json_names_the_region_it_applies(
+def test_roundtrip_json_names_the_chosen_regions(
     cache_dir, capsys, xdg_config_home, config, selection, regions
 ):
-    """Codes and directly chosen countries replace the region; ``weekend``
-    keeps cutting countries by its radius."""
+    """The chosen regions, in their order, or null without a region."""
     _write_config(xdg_config_home, config)
     base = ("roundtrip", "--origin", "FRA,STR", "--start", "2027-03-05")
     shared = ("--end", "2027-03-07", "--depart-days", "fri", "--format", "json")
@@ -635,38 +625,6 @@ def test_small_airports_count_only_with_include_small(cache_dir, transport):
     assert "REU" in transport.destinations
 
 
-def _core_plan(**destination):
-    """The plan of a one-way query to Spain, with ``destination`` changes."""
-    from flight_search.destinations import BrowserDestinationChoice
-    from flight_search.oneway import OnewayQuery, prepare_oneway
-
-    query = OnewayQuery(
-        origins=("FRA",),
-        start="2027-03-05",
-        end="2027-03-05",
-        destination=replace(
-            BrowserDestinationChoice(countries=frozenset({"ES"})), **destination
-        ),
-    )
-    return prepare_oneway(
-        query,
-        today=FrozenDate.today(),
-        airport_loader=lambda include_small: AIRPORTS,
-    )
-
-
-def test_query_exclude_codes_leave_broad_and_explicit_airports():
-    plan = _core_plan(exclude_codes=frozenset({"BCN", "LIS"}), codes=("LIS", "PMI"))
-
-    assert {a.iata for a in plan.destinations} == {"GRO", "PMI"}
-    assert {a.iata for a in plan.explicit} == {"PMI"}
-
-
-def test_query_include_small_adds_small_airports_of_broad_choices():
-    assert "REU" not in {a.iata for a in _core_plan().destinations}
-    assert "REU" in {a.iata for a in _core_plan(include_small=True).destinations}
-
-
 # --- Config, regions, --top, --verbose ---------------------------------------
 
 CONFIG = """
@@ -740,70 +698,6 @@ def test_named_config_region_is_chosen_by_name(cache_dir, transport, xdg_config_
     assert transport.destinations == {"BCN", "GRO", "LIS", "PMI"}
 
 
-def test_regions_and_countries_are_united(cache_dir, transport, xdg_config_home):
-    _write_config(xdg_config_home, "[regions.iberia]\ncountries = ['ES', 'PT']\n")
-
-    assert _run(cache_dir, "--region", "iberia", "--countries", "IL") == 0
-    assert transport.destinations == {"BCN", "GRO", "LIS", "PMI", "TLV"}
-
-    transport.calls.clear()
-    assert _run(cache_dir, "--region", "europe,iberia", "--countries", "IL") == 0
-    assert transport.destinations == {
-        "BCN",
-        "CIA",
-        "FCO",
-        "GRO",
-        "LIS",
-        "PMI",
-        "TLV",
-    }
-
-
-def test_region_weekend_selects_the_airports_of_roundtrip(cache_dir, capsys, transport):
-    # The round-trip radius of 1200 km around Karlsruhe; FRA and STR are origins.
-    weekend = {"BCN", "CIA", "FCO", "GRO", "PMI"}
-    roundtrip = cli._build_parser().parse_args(
-        [
-            "roundtrip",
-            "--region",
-            "weekend",
-            "--start",
-            "2027-03-05",
-            "--end",
-            "2027-03-07",
-        ]
-    )
-    chosen, _ = cli.select_destinations(
-        cli._destination_choice(roundtrip),
-        airports=AIRPORTS,
-        center=roundtrip.center,
-    )
-    assert {a.iata for a in chosen} - {"FRA", "STR"} == weekend
-
-    assert _run(cache_dir, "--region", "weekend") == 0
-    assert transport.destinations == weekend
-
-    transport.calls.clear()
-    assert _run(cache_dir, "--region", "weekend", "--countries", "IL") == 0
-    assert transport.destinations == {*weekend, "TLV"}
-
-
-def test_region_weekend_follows_the_radius_and_home_of_the_config(
-    cache_dir, transport, xdg_config_home
-):
-    _write_config(xdg_config_home, "max_distance_km = 900\n")
-    assert _run(cache_dir, "--region", "weekend") == 0
-    assert transport.destinations == {"CIA", "FCO"}
-
-    transport.calls.clear()
-    # Around Rome: Girona lies within 850 km, Barcelona and Palma do not.
-    _write_config(
-        xdg_config_home, "max_distance_km = 850\n[home]\nlat = 41.9\nlon = 12.5\n"
-    )
-    assert _run(cache_dir, "--region", "weekend") == 0
-    assert transport.destinations == {"CIA", "FCO", "GRO"}
-
-
 MARKET_AND_CACHE_CONFIG = """
 cache_dir = "{cache}"
 cache_ttl = "2d"
@@ -864,13 +758,6 @@ def test_config_cache_dir_is_where_oneway_caches(
     payload = json.loads(capsys.readouterr().out)
     assert payload["query"]["settings"]["currency"] == "USD"
     assert any(cache.rglob("*.json"))
-
-
-def test_unknown_region_is_rejected(cache_dir, capsys, transport):
-    assert _run(cache_dir, "--region", "atlantis") == 2
-
-    assert "atlantis" in capsys.readouterr().err
-    assert transport.calls == []
 
 
 def test_top_limits_the_cities(cache_dir, capsys):
@@ -974,14 +861,6 @@ def test_oneway_output_matches_golden(case, cache_dir, capsys):
 
 
 # --- Usage, total failure, Ctrl-C ---------------------------------------------
-
-
-def test_a_missing_destination_shows_the_usage_of_oneway(cache_dir, capsys):
-    assert _run(cache_dir) == 2
-
-    err = capsys.readouterr().err
-    assert cli.ONEWAY_NO_DESTINATION in err
-    assert "usage: flight-search oneway" in err
 
 
 def test_a_dest_conflict_shows_the_usage_of_oneway(cache_dir, capsys):

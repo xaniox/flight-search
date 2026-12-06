@@ -16,8 +16,8 @@ from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
 from test_web import start_search, wait_for_final_state
 
-from flight_search.config import KARLSRUHE, SearchSettings
-from flight_search.destinations import DestinationChoice
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
+from flight_search.destinations import BrowserDestinationChoice, DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.search import run_search
 from flight_search.web import create_app
@@ -44,13 +44,13 @@ def client_for(runner, destination=None):
             min_nights=2,
             max_nights=2,
             origins=("FRA",),
-            destination=destination or DestinationChoice(region="europe"),
+            destination=destination or DestinationChoice(regions={"europe": EUROPE}),
             center=KARLSRUHE,
             settings=SearchSettings(),
             max_requests=200,
             max_candidates=4,
         ),
-        configured_regions={},
+        known_regions=BUILT_IN_REGIONS,
         search_runner=runner,
         airport_loader=lambda *, include_small: AIRPORTS,
         cache_enabled=False,
@@ -116,7 +116,7 @@ def test_oneway_estimate_and_search_fetch_chosen_airports_alone_beside_countries
 def test_oneway_fetches_configured_added_airports_only_when_kept(
     monkeypatch, airport_fields, expected_groups
 ):
-    configured = DestinationChoice(countries=frozenset({"ES"}), added_codes=("LIS",))
+    configured = DestinationChoice(countries=frozenset({"ES"}), codes=("LIS",))
     client = client_for(run_search, configured)
     fetch = Mock(side_effect=fake_detail_results)
     use_provider(monkeypatch, fetch)
@@ -188,7 +188,7 @@ def test_roundtrip_start_marks_chosen_airports_explicit_and_unites_them_once():
 
 
 def test_configured_added_airports_are_form_defaults_that_stay_explicit_or_go():
-    configured = DestinationChoice(countries=frozenset({"ES"}), added_codes=("LIS",))
+    configured = DestinationChoice(countries=frozenset({"ES"}), codes=("LIS",))
     runner = Mock(return_value=SimpleNamespace(itineraries=list))
     client = client_for(runner, configured)
     catalog = client.get("/api/catalogs").get_json()
@@ -234,7 +234,7 @@ def test_start_and_estimate_reject_dest_that_is_no_list_of_codes(mode, dest):
 
 def test_request_without_dest_keeps_the_configured_added_airport():
     """A body without ``dest`` keeps the default."""
-    configured = DestinationChoice(countries=frozenset({"ES"}), added_codes=("LIS",))
+    configured = DestinationChoice(countries=frozenset({"ES"}), codes=("LIS",))
     runner = Mock(return_value=SimpleNamespace(itineraries=list))
     client = client_for(runner, configured)
 
@@ -244,7 +244,7 @@ def test_request_without_dest_keeps_the_configured_added_airport():
     assert request.explicit == frozenset({"LIS"})
 
 
-DEST_PRESET = DestinationChoice(codes=("BCN", "LIS"))
+DEST_PRESET = BrowserDestinationChoice(configured_default=("BCN", "LIS"))
 
 
 def preset_fields(client, mode):

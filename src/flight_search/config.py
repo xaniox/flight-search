@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,19 +17,19 @@ class Coordinate:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Region:
-    """A named set of airports: those on its continents or in its countries.
+    """A named set of airports: those on its continents, in its countries or
+    within ``within_km`` of home (ADR 0016).
 
     Continents are OurAirports' codes (``EU``, ``AS`` ...), countries ISO codes.
     """
 
     countries: frozenset[str] = frozenset()
     continents: frozenset[str] = frozenset()
+    within_km: float | None = None
 
 
 # Karlsruhe (city centre) — the home coordinate distances are measured from.
 KARLSRUHE = Coordinate(49.013, 8.404)
-# The radius of the region "weekend" around the home coordinate.
-DEFAULT_MAX_DISTANCE_KM = 1200.0
 
 DEFAULT_HOME_AIRPORTS = ("FKB", "STR", "SXB", "FRA")
 
@@ -48,6 +50,8 @@ EUROPE_COUNTRIES = frozenset(
     }
 )
 EUROPE = Region(continents=frozenset({"EU"}), countries=EUROPE_COUNTRIES)
+# The only built-in region; the config file adds its own (ADR 0016).
+BUILT_IN_REGIONS: Mapping[str, Region] = MappingProxyType({"europe": EUROPE})
 
 MEDIUM_LARGE = frozenset({"large_airport", "medium_airport"})
 

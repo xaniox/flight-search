@@ -7,7 +7,7 @@ from airport_factory import airport
 from fake_flights import fake_option, use_provider
 from test_web import start_search, wait_for_final_state
 
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app
@@ -58,13 +58,13 @@ def test_roundtrip_matrix_keeps_estimates_per_outbound_origin_and_prefers_checke
             min_nights=1,
             max_nights=2,
             origins=("FRA", "STR"),
-            destination=DestinationChoice(region="europe"),
+            destination=DestinationChoice(regions={"europe": EUROPE}),
             center=KARLSRUHE,
             settings=SearchSettings(currency="EUR"),
             max_requests=10,
             max_candidates=1,
         ),
-        configured_regions={},
+        known_regions=BUILT_IN_REGIONS,
         airport_loader=lambda *, include_small: (
             airport("FRA", municipality="Frankfurt"),
             airport("STR", municipality="Stuttgart"),

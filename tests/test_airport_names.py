@@ -1,7 +1,7 @@
 import pytest
 
 from flight_search.airports import display_city, load_airports
-from flight_search.config import EUROPE
+from flight_search.config import EUROPE, KARLSRUHE
 from flight_search.destinations import in_region
 
 
@@ -28,7 +28,7 @@ def test_display_city_uses_common_name(by_iata, iata, expected):
 
 
 def test_ercan_stays_in_europe(by_iata):
-    assert in_region(by_iata["ECN"], EUROPE)
+    assert in_region(by_iata["ECN"], EUROPE, center=KARLSRUHE)
 
 
 @pytest.mark.parametrize(

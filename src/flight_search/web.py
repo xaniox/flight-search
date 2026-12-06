@@ -25,7 +25,10 @@ from flight_search.deep_search import (
     deep_search_choices,
     plan_deep_search,
 )
-from flight_search.destinations import BrowserDestinationChoice, DestinationChoice
+from flight_search.destinations import (
+    BrowserDestinationChoice,
+    resolve_regions,
+)
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import SearchCancelled
 from flight_search.oneway import (
@@ -38,7 +41,7 @@ from flight_search.oneway import (
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import FetchFailed, SearchResult, run_search
-from flight_search.settings_file import BUILT_IN_REGIONS, CONFIGURED_REGION
+from flight_search.settings_file import CONFIGURED_REGION
 from flight_search.web_results import (
     OutboundProjection,
     confirmed_pairs,
@@ -56,8 +59,8 @@ _TIME_FIELDS = frozenset(
     {"depart_after", "depart_before", "return_depart_after", "return_arrive_before"}
 )
 _INT_FIELDS = frozenset({"min_nights", "max_nights"})
-# The destination fields; a missing one takes its default (ADR 0007). `dest`
-# adds single airports to regions and countries like the CLI's --add-dest; the
+# The destination fields; a missing one takes its default (ADR 0007). They
+# unite like the CLI's --region, --countries and --add-dest (ADR 0016); the
 # browser has no exclusive --dest.
 _DESTINATION_FIELDS = frozenset({"region", "countries", "dest"})
 # Body names whose core attribute has another name.
@@ -404,11 +407,9 @@ def _input_error(exc: ValueError) -> dict[str, str]:
     return answer
 
 
-def _json_defaults(
-    defaults: RoundtripQuery, configured_regions: Mapping[str, Region]
-) -> tuple[dict, dict | None]:
+def _json_defaults(defaults: RoundtripQuery) -> tuple[dict, dict | None]:
     """The form defaults under the names of the request body, and the
-    configured destination preset, if the config names one."""
+    configured destination preset, if the config names a ``dest``."""
     fields = {
         name: getattr(defaults, name)
         for name in _TIME_FIELDS | _INT_FIELDS | {"start", "end", "allow_codeshare"}
@@ -422,53 +423,27 @@ def _json_defaults(
     fields["airlines"] = [code.upper() for code in fields["airlines"]]
 
     choice = defaults.destination
-    regions = []
-    countries = sorted(choice.countries)
+    regions = list(choice.regions)
     preset = None
-    # add_dest of the config is a form default.
-    airports = list(
-        dict.fromkeys(
-            code.upper()
-            for code in (
-                choice.codes
-                if isinstance(choice, BrowserDestinationChoice)
-                else choice.added_codes
-            )
-        )
-    )
-    if isinstance(choice, BrowserDestinationChoice):
-        regions = list(choice.regions)
-    elif choice.codes or (choice.region == "weekend" and countries):
+    if isinstance(choice, BrowserDestinationChoice) and choice.configured_default:
         # config.toml cannot name a region so (ADR 0007).
-        preset_id = CONFIGURED_REGION
-        caption = (
-            ", ".join(choice.codes)
-            if choice.codes
-            else (f"Weekend radius · {', '.join(countries)}")
-        )
-        preset = {"id": preset_id, "label": f"Configured · {caption}"}
-        regions = [preset_id]
-        countries = []
-    elif (
-        choice.region in configured_regions
-        and configured_regions[choice.region].countries == choice.countries
-    ):
-        regions = [choice.region]
-        countries = []
-    elif choice.region == "weekend" or not countries:
-        regions = [choice.region]
+        preset = {
+            "id": CONFIGURED_REGION,
+            "label": f"Configured · {', '.join(choice.configured_default)}",
+        }
+        regions = [CONFIGURED_REGION, *regions]
     return {
         **fields,
         "region": regions,
-        "countries": countries,
-        "dest": airports,
+        "countries": sorted(choice.countries),
+        "dest": list(dict.fromkeys(code.upper() for code in choice.codes)),
     }, preset
 
 
 def _parse_fields(
     fields: dict,
     defaults: RoundtripQuery,
-    configured_regions: Mapping[str, Region],
+    known_regions: Mapping[str, Region],
     default_fields: dict,
     preset: dict | None,
     *,
@@ -512,12 +487,12 @@ def _parse_fields(
         regions = changes.pop("region", default_fields["region"])
         preset_id = preset["id"] if preset else None
         changes["destination"] = BrowserDestinationChoice(
-            regions=tuple(region for region in regions if region != preset_id),
-            # The added codes of the preset travel in `dest`, so the form can
-            # remove them.
-            configured_default=replace(source, added_codes=())
-            if isinstance(source, DestinationChoice) and preset_id in regions
-            else None,
+            regions=resolve_regions(
+                (region for region in regions if region != preset_id), known_regions
+            ),
+            configured_default=source.configured_default
+            if isinstance(source, BrowserDestinationChoice) and preset_id in regions
+            else (),
             countries=frozenset(
                 code.upper()
                 for code in changes.pop("countries", default_fields["countries"])
@@ -527,8 +502,6 @@ def _parse_fields(
                     code.upper() for code in changes.pop("dest", default_fields["dest"])
                 )
             ),
-            configured_regions=configured_regions,
-            max_distance_km=source.max_distance_km,
             include_small=source.include_small,
             exclude_codes=source.exclude_codes,
             exclude_countries=source.exclude_countries,
@@ -537,7 +510,7 @@ def _parse_fields(
 
 
 def _oneway_query(query: RoundtripQuery) -> OnewayQuery:
-    """The one-way query of a parsed form; the config's choice is the preset."""
+    """The one-way query of a parsed form."""
     source = query.destination
     return OnewayQuery(
         origins=query.origins,
@@ -547,8 +520,9 @@ def _oneway_query(query: RoundtripQuery) -> OnewayQuery:
         destination=source
         if isinstance(source, BrowserDestinationChoice)
         else BrowserDestinationChoice(
-            configured_default=source,
-            max_distance_km=source.max_distance_km,
+            regions=source.regions,
+            countries=source.countries,
+            codes=source.codes,
             exclude_codes=source.exclude_codes,
             include_small=source.include_small,
             exclude_countries=source.exclude_countries,
@@ -567,7 +541,7 @@ def _oneway_query(query: RoundtripQuery) -> OnewayQuery:
 def create_app(
     defaults: RoundtripQuery,
     *,
-    configured_regions: Mapping[str, Region],
+    known_regions: Mapping[str, Region],
     search_runner=run_search,
     airport_loader=load_airports,
     cache_dir: Path | None = None,
@@ -580,8 +554,8 @@ def create_app(
     app.config.update(
         MAX_CONTENT_LENGTH=16 * 1024, TRUSTED_HOSTS=["localhost", "127.0.0.1"]
     )
-    configured_regions = dict(configured_regions)
-    default_fields, preset = _json_defaults(defaults, configured_regions)
+    known_regions = dict(known_regions)
+    default_fields, preset = _json_defaults(defaults)
     runs: dict[str, _SearchRun] = {}
     runs_lock = Lock()
     comparison_lock = Lock()
@@ -622,7 +596,7 @@ def create_app(
             return jsonify(error=str(exc)), 500
 
         query_defaults = current_defaults(date.today())
-        region_ids = [*BUILT_IN_REGIONS, *configured_regions]
+        region_ids = list(known_regions)
         if preset:
             region_ids.insert(0, preset["id"])
         return jsonify(
@@ -671,7 +645,7 @@ def create_app(
             query = _parse_fields(
                 fields,
                 query_defaults,
-                configured_regions,
+                known_regions,
                 default_fields,
                 preset,
                 search_type=search_type,
