@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from flight_search.config import Coordinate
+from flight_search.config import Coordinate, Region
 
 BUILT_IN_REGIONS = ("europe", "weekend")
 # The browser's name for the configured destination, in its form and its link
@@ -31,7 +31,7 @@ class Settings:
     path: Path | None = None
     options: Mapping[str, object] = field(default_factory=dict)
     home: Coordinate | None = None
-    regions: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    regions: Mapping[str, Region] = field(default_factory=dict)
 
 
 def config_path() -> Path:
@@ -132,7 +132,7 @@ def _home(value: object, path: Path) -> Coordinate | None:
     return Coordinate(float(lat), float(lon))
 
 
-def _regions(value: object, path: Path) -> dict[str, frozenset[str]]:
+def _regions(value: object, path: Path) -> dict[str, Region]:
     if not isinstance(value, dict):
         raise ConfigError(f"{path}: 'regions' must be a table of [regions.<name>]")
     regions = {}
@@ -152,5 +152,7 @@ def _regions(value: object, path: Path) -> dict[str, frozenset[str]]:
             and all(isinstance(code, str) for code in countries)
         ):
             raise ConfigError(f"{path}: region {name!r} needs a list of countries")
-        regions[name] = frozenset(code.strip().upper() for code in countries)
+        regions[name] = Region(
+            countries=frozenset(code.strip().upper() for code in countries)
+        )
     return regions

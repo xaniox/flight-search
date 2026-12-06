@@ -1,6 +1,8 @@
 import pytest
 
-from flight_search.airports import display_city, in_default_region, load_airports
+from flight_search.airports import display_city, load_airports
+from flight_search.config import EUROPE
+from flight_search.destinations import in_region
 
 
 @pytest.fixture(scope="module")
@@ -25,8 +27,8 @@ def test_display_city_uses_common_name(by_iata, iata, expected):
     assert display_city(by_iata[iata]) == expected
 
 
-def test_ercan_stays_in_default_region(by_iata):
-    assert in_default_region(by_iata["ECN"])
+def test_ercan_stays_in_europe(by_iata):
+    assert in_region(by_iata["ECN"], EUROPE)
 
 
 @pytest.mark.parametrize(

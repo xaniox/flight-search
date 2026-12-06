@@ -5,12 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 
-from flight_search.airports import (
-    AirportInfo,
-    filter_airports,
-    in_default_region,
-)
-from flight_search.config import Coordinate
+from flight_search.airports import AirportInfo, filter_airports
+from flight_search.config import EUROPE, Coordinate, Region
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,12 +41,18 @@ class BrowserDestinationChoice:
     regions: tuple[str, ...] = ()
     countries: frozenset[str] = frozenset()
     codes: tuple[str, ...] = ()
-    configured_regions: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    configured_regions: Mapping[str, Region] = field(default_factory=dict)
     configured_default: DestinationChoice | None = None
     max_distance_km: float | None = None
     exclude_codes: frozenset[str] = frozenset()
     include_small: bool = False
     exclude_countries: frozenset[str] = frozenset()
+
+
+def in_region(airport: AirportInfo, region: Region) -> bool:
+    """Whether ``airport`` lies on one of the region's continents or in one of
+    its countries."""
+    return airport.continent in region.continents or airport.country in region.countries
 
 
 def _destination_pool(
@@ -64,7 +66,7 @@ def _destination_pool(
 
     Small airports count only when named by code or when ``include_small`` is
     set. Explicit codes or countries choose from the whole snapshot; otherwise
-    the default region applies. ``exclude_countries`` applies only when no
+    the region ``europe`` applies. ``exclude_countries`` applies only when no
     codes are given, so explicit codes are always kept.
     """
     if not include_small:
@@ -76,7 +78,7 @@ def _destination_pool(
         airports = tuple(a for a in airports if a.country not in exclude_countries)
     if countries:
         return airports
-    return tuple(a for a in airports if in_default_region(a))
+    return tuple(a for a in airports if in_region(a, EUROPE))
 
 
 def explicit_codes(
@@ -192,7 +194,7 @@ def _select_browser_destinations(
         if region in ("europe", "weekend"):
             subsets.append(replace(common, region=region))
         elif region in choice.configured_regions:
-            countries = choice.configured_regions[region]
+            countries = choice.configured_regions[region].countries
             if countries:
                 subsets.append(replace(common, countries=countries))
         else:

@@ -1,10 +1,8 @@
-"""The shipped dataset is worldwide; its default region."""
+"""The shipped dataset is worldwide; the region europe within it."""
 
-from flight_search.airports import (
-    build_city_groups,
-    in_default_region,
-    load_airports,
-)
+from flight_search.airports import build_city_groups, load_airports
+from flight_search.config import EUROPE
+from flight_search.destinations import in_region
 
 
 def _codes(airports) -> set[str]:
@@ -16,18 +14,18 @@ def test_shipped_dataset_contains_the_aegean_and_tel_aviv_codes():
     assert {"RHO", "KGS", "LCA", "PFO", "TFS", "TLV"} <= codes
 
 
-def test_default_region_contains_the_missing_aegean_destinations():
+def test_europe_contains_the_missing_aegean_destinations():
     region = _codes(
-        a for a in load_airports(include_small=True) if in_default_region(a)
+        a for a in load_airports(include_small=True) if in_region(a, EUROPE)
     )
     assert {"RHO", "KGS", "LCA", "PFO", "TFS"} <= region
 
 
-def test_default_region_excludes_tel_aviv_and_new_york():
+def test_europe_excludes_tel_aviv_and_new_york():
     airports = load_airports(include_small=True)
     codes = _codes(airports)
     assert {"TLV", "JFK"} <= codes
-    region = _codes(a for a in airports if in_default_region(a))
+    region = _codes(a for a in airports if in_region(a, EUROPE))
     assert "TLV" not in region
     assert "JFK" not in region
 

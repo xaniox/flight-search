@@ -7,7 +7,7 @@ from unittest.mock import Mock
 from airport_factory import airport
 
 from flight_search.combine import FlightOption, Itinerary, LegInfo
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import KARLSRUHE, Region, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 
@@ -41,7 +41,7 @@ def app_for(runner, *, per_city=None, **options):
             airline_codes=("LH",),
             **({} if per_city is None else {"per_city": per_city}),
         ),
-        configured_regions={"transatlantic": frozenset({"US"})},
+        configured_regions={"transatlantic": Region(countries=frozenset({"US"}))},
         search_runner=runner,
         airport_loader=lambda *, include_small: AIRPORTS,
         **options,
