@@ -1,0 +1,356 @@
+import { computed, onMounted, ref } from '../vendor/vue.esm-browser.prod.js';
+import {
+  cancelMarketCompare,
+  closeMarketCompare,
+  sameComparisonTarget,
+  setMarketCompareThorough,
+  startMarketCompare,
+  useStore,
+} from '../store.js';
+import {
+  countLabel,
+  countryName,
+  dateLabel,
+  duration,
+  money,
+} from '../format.js';
+import {
+  confirmedLabel,
+  deltaLabel,
+  estimateDuration,
+  isRanked,
+  itineraryLines,
+  legLabel,
+  marketLinkAria,
+  marketLinkLabel,
+  progressOf,
+  stopLabel,
+  totalLabel,
+  usesShoppingFallback,
+  vendorLinks,
+  vendorPagesLabel,
+  winnerText,
+} from '../market-compare.js';
+
+// The dialog of one market comparison. It stays mounted
+// while the job streams and only reads its rows from the run's comparison.
+export default {
+  name: 'MarketCompareDialog',
+  setup() {
+    const store = useStore();
+    const element = ref(null);
+    onMounted(() => element.value.showModal());
+    const showAll = ref(false);
+    const dialog = store.marketDialog;
+    const comparison = computed(() => {
+      const current = store.runs[dialog.mode]?.comparison;
+      return current && sameComparisonTarget(current.target, dialog)
+        ? current
+        : null;
+    });
+    const target = computed(
+      () => comparison.value?.target ?? dialog.estimate?.target ?? null,
+    );
+    const currency = computed(
+      () =>
+        comparison.value?.currency ||
+        dialog.estimate?.currency ||
+        target.value?.currency ||
+        'EUR',
+    );
+    const hasReturn = computed(() => Boolean(target.value?.return));
+    const itinerary = computed(() => {
+      if (!target.value) return [];
+      return [
+        { label: 'Outbound', leg: target.value.outbound },
+        target.value.return
+          ? { label: 'Return', leg: target.value.return }
+          : null,
+      ].filter(Boolean);
+    });
+    const markets = computed(() => comparison.value?.markets ?? []);
+    const rows = computed(() =>
+      markets.value.filter((market) => showAll.value || isRanked(market)),
+    );
+    const hiddenCount = computed(
+      () => markets.value.filter((market) => !isRanked(market)).length,
+    );
+    const progress = computed(() =>
+      comparison.value ? progressOf(comparison.value) : { done: 0, total: 0 },
+    );
+    const canStart = computed(
+      () =>
+        !dialog.blocked &&
+        comparison.value?.status !== 'running' &&
+        (Boolean(dialog.estimate) || Boolean(comparison.value)),
+    );
+    const startLabel = computed(() => {
+      if (dialog.starting) return 'Comparison starting …';
+      return comparison.value ? 'Compare again' : 'Start comparison';
+    });
+    return {
+      dialog,
+      comparison,
+      target,
+      currency,
+      hasReturn,
+      itinerary,
+      rows,
+      hiddenCount,
+      progress,
+      canStart,
+      startLabel,
+      showAll,
+      element,
+      countryName,
+      dateLabel,
+      duration,
+      money,
+      countLabel,
+      legLabel,
+      confirmedLabel,
+      vendorLinks,
+      itineraryLines,
+      stopLabel,
+      marketLinkLabel,
+      marketLinkAria,
+      deltaLabel,
+      totalLabel,
+      usesShoppingFallback,
+      estimateDuration,
+      vendorPagesLabel,
+      winnerText,
+      close: () => closeMarketCompare(store),
+      start: () => startMarketCompare(store),
+      cancel: () => cancelMarketCompare(store),
+      setThorough: (value) => setMarketCompareThorough(store, value),
+    };
+  },
+  template: /* HTML */ `
+    <dialog
+      ref="element"
+      class="market-dialog"
+      aria-labelledby="market-dialog-title"
+      @close="close"
+    >
+      <h3 id="market-dialog-title">
+        Market prices<template v-if="target"> · {{ target.label }}</template>
+      </h3>
+      <p v-if="target" class="muted market-target">
+        {{ target.outbound.route }} · {{ dateLabel(target.outbound.date) }}
+        <template v-if="target.return">
+          – {{ target.return.route }} · {{ dateLabel(target.return.date) }}
+        </template>
+        · {{ money(target.shopping_total, target.currency) }}
+      </p>
+      <div v-if="itinerary.length" class="market-itinerary">
+        <section v-for="entry in itinerary" :key="entry.label">
+          <h4>
+            {{ entry.label }} · {{ dateLabel(entry.leg.date) }} · {{
+            duration(entry.leg.duration) }} · {{ stopLabel(entry.leg) }}
+          </h4>
+          <ul class="segments">
+            <li v-for="line in itineraryLines(entry.leg)" :key="line">
+              {{ line }}
+            </li>
+          </ul>
+        </section>
+      </div>
+      <label
+        v-if="comparison?.status !== 'running'"
+        class="check market-thorough"
+      >
+        <input
+          type="checkbox"
+          :checked="Boolean(dialog.thorough)"
+          @change="setThorough($event.target.checked)"
+        />
+        <span class="check-box"></span>
+        Thorough: check every vendor page a second time
+      </label>
+      <p v-if="dialog.estimate" class="market-estimate">
+        {{ countLabel(dialog.estimate.markets, 'market', 'markets') }} · ≈ {{
+        dialog.estimate.requests }} search requests<template
+          v-if="dialog.estimate.over_limit"
+        >
+          (above the request limit)</template
+        >
+        · ≈ {{ vendorPagesLabel(dialog.estimate) }} vendor pages · about {{
+        estimateDuration(dialog.estimate.estimated_seconds) }}
+        <template v-if="dialog.estimate.passes > 1"> · 2 passes</template>
+      </p>
+      <p v-else-if="!comparison && !dialog.error" class="muted">
+        Requests are being estimated …
+      </p>
+      <p class="muted market-note">
+        An offscreen Chrome window (not headless) opens the booking page of
+        every eligible market; this takes several minutes. Pages with an
+        incomplete vendor list are reloaded once, which can reveal more or
+        cheaper OTAs and make the run longer. If a vendor page fails, the row
+        falls back to the Google shopping price and is marked. A comparison
+        sends many requests from your IP; Google may answer with an
+        unusual-traffic page or block that address for a while, which also
+        affects normal Google use. Google can personalise prices by IP; the
+        cheapest market may require a local billing address or payment method.
+        Prices move while the comparison runs. “Not seen” means not on the
+        single returned page, not that the flight is not sold. Card-issuer
+        foreign-exchange fees, local taxes or payment restrictions can make the
+        cheapest price impractical.
+      </p>
+
+      <template v-if="comparison">
+        <p class="market-progress" aria-live="polite">
+          <template v-if="comparison.status === 'running'">
+            <template v-if="comparison.phase === 'vendors'">
+              Vendor prices … {{ progress.done }}/{{ progress.total }}
+              <template v-if="comparison.passes > 1"
+                >· {{ comparison.passes }} passes</template
+              >
+            </template>
+            <template v-else>
+              Checking markets … {{ progress.done }}/{{ progress.total }}
+            </template>
+          </template>
+          <template v-else-if="comparison.status === 'cancelled'"
+            >cancelled</template
+          >
+          <template v-else-if="comparison.status === 'error'">failed</template>
+          <template v-else>Comparison finished</template>
+        </p>
+        <progress
+          v-if="comparison.status === 'running'"
+          :value="progress.done"
+          :max="Math.max(1, progress.total)"
+        ></progress>
+        <p v-if="comparison.error" class="error" role="alert">
+          {{ comparison.error }}
+        </p>
+        <p v-if="comparison.vendor_error" class="error" role="alert">
+          Vendor prices incomplete: {{ comparison.vendor_error }}. Rows without
+          confirmation use the Google shopping price and are marked.
+        </p>
+        <p v-if="comparison.shopping_error" class="error" role="alert">
+          Market check incomplete: {{ comparison.shopping_error }}. Markets not
+          checked are missing from the table.
+        </p>
+
+        <p
+          v-if="comparison.status === 'done' && comparison.winner"
+          class="winner-summary"
+        >
+          {{ winnerText(comparison) }}
+        </p>
+        <p v-else-if="comparison.status === 'done'" class="muted">
+          No market with a comparable price.
+        </p>
+      </template>
+
+      <p v-if="dialog.error" class="error" role="alert">{{ dialog.error }}</p>
+
+      <table v-if="rows.length" class="market-table">
+        <thead>
+          <tr>
+            <th>Market</th>
+            <th>Outbound</th>
+            <th v-if="hasReturn">Return</th>
+            <th>Total</th>
+            <th>Confirmed</th>
+            <th>Saving</th>
+            <th>Vendor</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="market in rows"
+            :key="market.code"
+            :class="{
+              winner: market.code === comparison.winner,
+              current: market.code === comparison.current,
+            }"
+          >
+            <td>
+              <strong>{{ countryName(market.code) }}</strong>
+              <span
+                v-if="market.code === comparison.winner"
+                class="badge winner-badge"
+                >Cheapest</span
+              >
+              <span
+                v-if="market.code === comparison.current"
+                class="badge current-badge"
+                >current</span
+              >
+              <span
+                v-if="usesShoppingFallback(market)"
+                class="badge fallback-badge"
+                >Google price</span
+              >
+              <a
+                v-if="market.booking_url"
+                class="market-open"
+                :href="market.booking_url"
+                target="_blank"
+                rel="noopener noreferrer"
+                :aria-label="marketLinkAria(market)"
+                >{{ marketLinkLabel(market) }} ↗</a
+              >
+            </td>
+            <td>{{ legLabel(market.outbound, currency) }}</td>
+            <td v-if="hasReturn">{{ legLabel(market.return, currency) }}</td>
+            <td>{{ totalLabel(market, currency) }}</td>
+            <td>{{ confirmedLabel(market, currency) }}</td>
+            <td>{{ deltaLabel(market.delta_to_current, currency) }}</td>
+            <td class="vendor">
+              <template v-if="vendorLinks(market).length">
+                <template
+                  v-for="vendor in vendorLinks(market)"
+                  :key="vendor.label + (vendor.url ?? '')"
+                >
+                  <a
+                    v-if="vendor.url"
+                    :href="vendor.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >{{ vendor.label }} ↗</a
+                  >
+                  <span v-else>{{ vendor.label }}</span>
+                </template>
+              </template>
+              <template v-else>—</template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <button
+        v-if="hiddenCount"
+        type="button"
+        class="dialog-link"
+        @click="showAll = !showAll"
+      >
+        {{ showAll ? 'Show fewer' : 'Show all markets' }}
+      </button>
+
+      <div class="market-controls">
+        <button
+          v-if="comparison?.status === 'running'"
+          type="button"
+          class="outline"
+          @click="cancel"
+        >
+          Cancel
+        </button>
+        <button
+          v-else-if="canStart"
+          type="button"
+          class="primary"
+          :disabled="dialog.starting"
+          @click="start"
+        >
+          {{ startLabel }}
+        </button>
+        <button type="button" class="outline" @click="close">Close</button>
+      </div>
+    </dialog>
+  `,
+};

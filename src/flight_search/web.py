@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from threading import Event, Lock, Thread
 from time import monotonic
@@ -15,9 +15,10 @@ from uuid import uuid4
 from flask import Flask, jsonify, redirect, request
 from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 
-from flight_search import fli_api, oneway, roundtrip, search_setup
+from flight_search import fli_api, market_compare, oneway, roundtrip, search_setup
 from flight_search.airports import AirportDataError, load_airports
 from flight_search.cache import Cache
+from flight_search.config import SearchSettings
 from flight_search.deep_search import (
     DeepSearchError,
     UnknownCity,
@@ -77,6 +78,7 @@ class _SearchRun:
         plan: RoundtripPlan | OnewayPlan,
         search_type: str,
         per_city: int,
+        max_requests: int,
     ) -> None:
         self._lock = Lock()
         self.loading = Lock()
@@ -85,8 +87,11 @@ class _SearchRun:
         self.plan = plan
         self.type = search_type
         self.per_city = per_city
+        self.max_requests = max_requests
         self._actions: dict[str, dict] = {}
         self._action_cancels: dict[str, Event] = {}
+        self.comparison: dict[str, Any] | None = None
+        self._comparison_cancel: Event | None = None
         self.result: SearchResult | OnewayResult | None = None
         self._outbound: OutboundProjection | None = None
         self._revision = 0
@@ -189,6 +194,94 @@ class _SearchRun:
                 self.result = merged
             self._actions[city_key] = action
 
+    def begin_comparison(
+        self,
+        target: dict,
+        total: int,
+        requests: int,
+        vendor_requests: int,
+        estimated_seconds: int,
+        *,
+        passes: int = 1,
+        currency: str | None = None,
+    ) -> Event | None:
+        """Start the run's one market comparison; None if one runs already."""
+        with self._lock:
+            if self.comparison and self.comparison["status"] == "running":
+                return None
+            cancel = Event()
+            self.comparison = {
+                "status": "running",
+                "target": target,
+                "currency": currency,
+                "phase": "searching",
+                "search": {"done": 0, "total": total},
+                "vendors": {"done": 0, "total": 0},
+                "vendor_requests": vendor_requests,
+                "estimated_seconds": estimated_seconds,
+                "passes": passes,
+                "vendor_error": None,
+                "requests": requests,
+                "markets": [],
+                "winner": None,
+                "error": None,
+                "started_at": datetime.now(UTC).isoformat(),
+            }
+            self._comparison_cancel = cancel
+            return cancel
+
+    def comparison_phase(self, phase: str, done: int, total: int) -> None:
+        """Record the progress of the shopping or vendor phase."""
+        with self._lock:
+            if self.comparison is None or self.comparison["status"] != "running":
+                return
+            self.comparison["phase"] = phase
+            if phase == "searching":
+                self.comparison["search"] = {"done": done, "total": total}
+            elif phase == "vendors":
+                self.comparison["vendors"] = {"done": done, "total": total}
+
+    def comparison_update(self, market: dict) -> None:
+        """Replace the row of the same market, or append a new market."""
+        with self._lock:
+            if self.comparison is None or self.comparison["status"] != "running":
+                return
+            markets = self.comparison["markets"]
+            for index, existing in enumerate(markets):
+                if existing.get("code") == market.get("code"):
+                    markets[index] = market
+                    break
+            else:
+                markets.append(market)
+
+    def comparison_finish(self, payload: dict) -> None:
+        """Record the terminal state built by ``comparison_payload``."""
+        with self._lock:
+            if self.comparison is None:
+                return
+            self.comparison.update(payload)
+            now = payload.get("checked_at") or datetime.now(UTC).isoformat()
+            self.comparison["checked_at"] = now
+            self.comparison["finished_at"] = now
+
+    def cancel_comparison(self) -> bool:
+        """Ask the running comparison to stop; False when none is running."""
+        with self._lock:
+            if (
+                self.comparison is None
+                or self.comparison["status"] != "running"
+                or self._comparison_cancel is None
+            ):
+                return False
+            self._comparison_cancel.set()
+            return True
+
+    @property
+    def outbound_projection(self) -> OutboundProjection | None:
+        """The stored return combinations behind the browser's option IDs."""
+        with self._lock:
+            return self._outbound
+
     @property
     def query(self) -> dict:
         """The run parameters the browser shows, read from the plan."""
@@ -218,6 +311,11 @@ class _SearchRun:
                     "actions": {
                         key: action.copy() for key, action in self._actions.items()
                     },
+                }
+            if self.comparison is not None:
+                state["comparison"] = {
+                    **self.comparison,
+                    "markets": [market.copy() for market in self.comparison["markets"]],
                 }
             return state
 
@@ -274,6 +372,27 @@ def _city_name(payload: dict, city_key: str) -> str:
 # The field of a core error in the form; the destination picker `destination`
 # stands for the three destination fields (ADR 0012).
 _FORM_FIELD = {"home": "from", "origins": "from", "regions": "destination"}
+
+
+def _plan_settings(plan: RoundtripPlan | OnewayPlan) -> SearchSettings:
+    return plan.settings if isinstance(plan, OnewayPlan) else plan.request.settings
+
+
+def _estimated_seconds(vendor_requests: int) -> int:
+    """The expected browser time at the reference machine's ~0.7 pages/s."""
+    return max(1, round(vendor_requests / 0.7) + 60)
+
+
+def _plan_concurrency(plan: RoundtripPlan | OnewayPlan) -> int:
+    """The search run's ``--concurrency``, also used by a comparison."""
+    if isinstance(plan, OnewayPlan):
+        return plan.concurrency
+    return max(1, plan.request.concurrency)
+
+
+def _flag(value: object) -> bool:
+    """Read a JSON boolean or a query-string flag."""
+    return value in (True, 1, "1", "true", "True", "on", "yes")
 
 
 def _input_error(exc: ValueError) -> dict[str, str]:
@@ -468,6 +587,8 @@ def create_app(
     default_fields, preset = _json_defaults(defaults, configured_regions)
     runs: dict[str, _SearchRun] = {}
     runs_lock = Lock()
+    comparison_lock = Lock()
+    comparison_owner: str | None = None
     if rolling_dates:
         window = date.fromisoformat(defaults.end) - date.fromisoformat(defaults.start)
 
@@ -599,6 +720,7 @@ def create_app(
             plan,
             search_type,
             max(1, query.per_city),
+            query.max_requests,
         )
         with runs_lock:
             runs[search_id] = run
@@ -749,6 +871,212 @@ def create_app(
                 409,
             )
         return run, None
+
+    def comparison_target(run, fields):
+        """Resolve the target described by query arguments or a JSON body."""
+        kind = fields.get("kind")
+        if not isinstance(kind, str) or kind not in (
+            "pair",
+            "combination",
+            "oneway",
+        ):
+            return None, (jsonify(error="Unknown market comparison kind."), 400)
+        for name in ("row", "outbound", "return"):
+            value = fields.get(name)
+            if value is not None and not isinstance(value, str):
+                return None, (jsonify(error=f"{name} must be a string."), 400)
+        try:
+            target = market_compare.resolve_target(
+                run.result,
+                kind=kind,
+                settings=_plan_settings(run.plan),
+                row=fields.get("row"),
+                outbound=fields.get("outbound"),
+                return_id=fields.get("return"),
+                outbound_projection=run.outbound_projection,
+            )
+        except market_compare.UnknownTarget as exc:
+            return None, (jsonify(error=str(exc)), 404)
+        return target, None
+
+    @app.get("/api/searches/<search_id>/market-comparison")
+    def market_comparison_estimate(search_id: str):
+        run, failure = finished_run(search_id)
+        if failure:
+            return failure
+        target, failure = comparison_target(run, request.args)
+        if failure:
+            return failure
+        settings = _plan_settings(run.plan)
+        markets = market_compare.load_markets()
+        thorough = _flag(request.args.get("thorough"))
+        plan = market_compare.plan_market_comparison(target, markets, thorough=thorough)
+        vendor_requests = plan.vendor_requests
+        return jsonify(
+            target=target.summary(),
+            currency=settings.currency,
+            markets=len(markets),
+            requests=plan.requests,
+            over_limit=plan.requests > run.max_requests,
+            vendor_requests=vendor_requests,
+            vendor_requests_max=plan.vendor_requests_max,
+            estimated_seconds=_estimated_seconds(vendor_requests),
+            passes=plan.passes,
+            thorough=thorough,
+        )
+
+    @app.post("/api/searches/<search_id>/market-comparison")
+    def start_market_comparison(search_id: str):
+        nonlocal comparison_owner
+        if not same_origin():
+            return jsonify(
+                error="Market comparisons must start from the local flight-search page."
+            ), 403
+        run, failure = finished_run(search_id)
+        if failure:
+            return failure
+        fields = request.get_json(silent=True)
+        if not isinstance(fields, dict):
+            return jsonify(error="Send a JSON object with comparison fields."), 400
+        target, failure = comparison_target(run, fields)
+        if failure:
+            return failure
+        settings = _plan_settings(run.plan)
+        markets = market_compare.load_markets()
+        thorough = _flag(fields.get("thorough"))
+        plan = market_compare.plan_market_comparison(target, markets, thorough=thorough)
+        vendor_requests = plan.vendor_requests
+        estimated_seconds = _estimated_seconds(vendor_requests)
+        with comparison_lock:
+            if comparison_owner is not None:
+                return jsonify(error="A market comparison is already running."), 409
+            cancel = run.begin_comparison(
+                target.summary(),
+                len(markets),
+                plan.requests,
+                vendor_requests,
+                estimated_seconds,
+                passes=plan.passes,
+                currency=settings.currency,
+            )
+            if cancel is None:
+                return jsonify(error="A market comparison is already running."), 409
+            comparison_owner = search_id
+
+        def execute() -> None:
+            nonlocal comparison_owner
+            try:
+                streamed: dict[str, market_compare.MarketResult] = {}
+
+                def progress(result: market_compare.MarketResult) -> None:
+                    streamed[result.code] = result
+                    run.comparison_update(
+                        market_compare.market_payload(result, target, settings)
+                    )
+
+                status = "done"
+                error = None
+                vendor_error = None
+                shopping_error = None
+                results: list[market_compare.MarketResult] = []
+                job: market_compare.MarketComparisonJob | None = None
+                try:
+                    concurrency = _plan_concurrency(run.plan)
+                    job = market_compare.MarketComparisonJob(
+                        plan,
+                        settings,
+                        workers=concurrency,
+                        browser_concurrency=concurrency,
+                        thorough=thorough,
+                    )
+                    results = job.run(
+                        cancel=cancel,
+                        progress=progress,
+                        on_phase=run.comparison_phase,
+                    )
+                    if cancel.is_set():
+                        status = "cancelled"
+                    elif results and all(
+                        result.status == "failed" for result in results
+                    ):
+                        status = "error"
+                        error = "No market could be compared."
+                except Exception as exc:
+                    logger.exception("Market comparison failed")
+                    status = "error"
+                    error = str(exc) or type(exc).__name__
+                    results = list(streamed.values())
+                finally:
+                    if job is not None:
+                        vendor_error = job.vendor_error
+                        shopping_error = job.shopping_error
+
+                try:
+                    live = run.snapshot().get("comparison") or {}
+                    payload = market_compare.comparison_payload(
+                        target,
+                        results,
+                        settings,
+                        status=status,
+                        winner=market_compare.winner_code(results),
+                        error=error,
+                        search=live.get("search"),
+                        vendors=live.get("vendors"),
+                        vendor_requests=vendor_requests,
+                        estimated_seconds=estimated_seconds,
+                        passes=plan.passes,
+                        vendor_error=vendor_error,
+                        shopping_error=shopping_error,
+                    )
+                except Exception as exc:
+                    logger.exception("Market comparison finalisation failed")
+                    payload = {
+                        "status": "error",
+                        "phase": "done",
+                        "error": str(exc) or type(exc).__name__,
+                        "winner": None,
+                        "current": settings.country,
+                        "checked_at": datetime.now(UTC).isoformat(),
+                    }
+
+                run.comparison_finish(payload)
+            finally:
+                with comparison_lock:
+                    if comparison_owner == search_id:
+                        comparison_owner = None
+
+        Thread(
+            target=execute,
+            name=f"market-compare-{search_id[:8]}",
+            daemon=True,
+        ).start()
+        return jsonify(
+            status="running",
+            target=target.summary(),
+            currency=settings.currency,
+            phase="searching",
+            total=len(markets),
+            requests=plan.requests,
+            vendor_requests=vendor_requests,
+            estimated_seconds=estimated_seconds,
+            passes=plan.passes,
+            thorough=thorough,
+            started_at=run.snapshot().get("comparison", {}).get("started_at"),
+        ), 202
+
+    @app.post("/api/searches/<search_id>/market-comparison/cancel")
+    def cancel_market_comparison(search_id: str):
+        if not same_origin():
+            return jsonify(
+                error="Cancel requests must come from the local flight-search page."
+            ), 403
+        with runs_lock:
+            run = runs.get(search_id)
+        if run is None:
+            return jsonify(error="Search not found."), 404
+        if not run.cancel_comparison():
+            return jsonify(error="No market comparison is running."), 409
+        return jsonify(status="cancelling"), 202
 
     @app.get("/api/searches/<search_id>/cities/<path:city_key>/deep-search")
     def deep_search_estimate(search_id: str, city_key: str):
