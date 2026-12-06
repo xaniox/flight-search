@@ -462,7 +462,7 @@ one-ways the displayed price is made of.
 airports worldwide, intersected with the airports `fli` can query. The snapshot
 holds 3835 airports (3173 medium and large, 662 small).
 
-The default region (`--region europe`) is applied at runtime: Europe
+The region `europe`, the default of `--region`, is applied at runtime: Europe
 (`continent = EU`, which includes the European part of Russia), North Africa
 (`MA, DZ, TN, LY, EG, EH`), Turkey (`TR`) and the Caucasus (`GE, AZ, AM`), plus
 all of Greece, Cyprus, Spain and Portugal whatever their OurAirports continent

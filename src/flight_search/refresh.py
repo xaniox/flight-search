@@ -1,7 +1,7 @@
 """Regenerate the vendored airport snapshot from OurAirports.
 
-The snapshot keeps scheduled-service airports worldwide; the default region is
-applied at runtime (``airports.in_default_region``).
+The snapshot keeps scheduled-service airports worldwide; regions are applied
+at runtime (``destinations.in_region``).
 """
 
 from __future__ import annotations

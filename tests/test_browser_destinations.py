@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from flight_search.airports import AirportInfo
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import KARLSRUHE, Region, SearchSettings
 from flight_search.destinations import select_destinations
 from flight_search.roundtrip import RoundtripQuery, prepare_roundtrip
 
@@ -68,7 +68,7 @@ def test_prepared_browser_destinations_union_regions_and_countries():
     mixed = replace(
         weekend,
         regions=("weekend", "transatlantic"),
-        configured_regions={"transatlantic": frozenset({"DE", "US"})},
+        configured_regions={"transatlantic": Region(countries=frozenset({"DE", "US"}))},
         countries=frozenset({"PT"}),
     )
 
@@ -81,7 +81,7 @@ def test_prepared_browser_destinations_apply_exclusions_and_small_airport_settin
 
     choice = BrowserDestinationChoice(
         regions=("europe", "custom"),
-        configured_regions={"custom": frozenset({"DE", "PT"})},
+        configured_regions={"custom": Region(countries=frozenset({"DE", "PT"}))},
         countries=frozenset({"DE", "PT"}),
         exclude_codes=frozenset({"MUC"}),
         exclude_countries=frozenset({"PT"}),

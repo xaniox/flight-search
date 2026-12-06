@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 from test_web_target_defaults import AIRPORTS
 
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import KARLSRUHE, Region, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app
@@ -42,7 +42,7 @@ def catalogs(configured_regions):
 
 
 def test_configured_destination_is_the_region_configured():
-    catalog = catalogs({"@configured": frozenset({"PT"})})
+    catalog = catalogs({"@configured": Region(countries=frozenset({"PT"}))})
 
     # The label of the region sits beside the regions, not
     # among the defaults, which hold only fields of the request body.

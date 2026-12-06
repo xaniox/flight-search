@@ -42,15 +42,15 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 | | `detail.py` | confirmation, eligibility, ranking, round-trip fare comparison, their cache keys |
 | | `combine.py` | `FlightOption`/`Itinerary` model, filters, open-jaw combination |
 | | `leg_options.py` | cache-or-fetch of one leg: budget charge, cancel check; `flight_airports` turns the trip's sides (`trip_origins`, `trip_destinations`) and the `Direction` (`out` away from the trip's origins, `ret` back to them) into the flight's `origins` and `destinations`, the names `LegTransport` and `fli_api.fetch_leg` take |
-| | `destinations.py`, `dates.py`, `windows.py` | destination choice, date pairs, time windows |
+| | `destinations.py`, `dates.py`, `windows.py` | destination choice and region membership, date pairs, time windows |
 | | `search_setup.py` | `SearchInputError`, field-tagged parse helpers, cache and budget factory |
 | Provider | `fli_api.py` | the only module importing `fli`: batch caps, `RequestBudget`, conversion to project types, provider errors, catalogues, booking token, booking-response parsing |
 | | `booking_browser.py` | offscreen headful-Chrome vendor-page fetch and response capture; the second path to Google |
 | | `links.py` | offline Google Flights links through `fli_api` |
 | Data | `cache.py` | JSON disk cache |
-| | `airports.py`, `airport_timezones.py`, `refresh.py` | airport snapshot, metros and city groups, default region; time zones; snapshot refresh |
+| | `airports.py`, `airport_timezones.py`, `refresh.py` | airport snapshot, metros and city groups; time zones; snapshot refresh |
 | | `markets.py` | vendored Google Flights market (`gl`) snapshot |
-| | `config.py` | constants and `SearchSettings` |
+| | `config.py` | constants, `Region` and the region `europe`, `SearchSettings` |
 
 **Browser** (`web_assets/`, no build step, [ADR 0011](adr/0011-browser-modules-without-a-build-step.md)): `main.js` bootstraps; `api.js` does HTTP and polling; `store.js` holds the one reactive store (form codec between link, localStorage and JSON body; estimate; search start, poll and cancel; runs and revisions; deep searches); Vue components live in `form/`, `picker/` and `results/`. Logic without Vue or DOM sits in pure modules tested with `node --test` ([AGENTS.md](../AGENTS.md#conventions)).
 
@@ -140,7 +140,7 @@ Threads: Waitress HTTP workers; one daemon thread per search and per deep search
 ## Data
 
 - **Cache** (`cache.py`): one JSON file per key holding `{created, key, payload}`, written atomically; no eviction. Leg keys (`phase` `discover` or `detail`) carry airports, date, direction, coarse hour window and settings; their payloads are unfiltered options; the exact window and airline filters run after the cache, so changing them within the coarse window costs no request. Comparison keys (`phase` `roundtrip`) hold a price or `"none"`. Discovery keys carry `discover.CACHE_FORMAT`; both phases decode strictly, so an entry of an old shape reads as a miss. Two queries share an entry only if their keys are equal, including the order of the airports. Location, lifetime and switches: [Requests, failures and diagnostics](behaviour.md#requests-failures-and-diagnostics).
-- **Airport data** ([ADR 0008](adr/0008-airport-data-snapshot.md), time zones [ADR 0013](adr/0013-time-zones-from-airportsdata.md); user view: [Airport data](behaviour.md#airport-data)): `refresh.refresh_airports` writes `data/airports.csv` into the package. `airports.in_default_region` applies the default region at runtime, `airports.build_city_groups` reads `data/metros.toml` into `CityGroup`s, and `airport_timezones.py` takes time zones from `airportsdata`.
+- **Airport data** ([ADR 0008](adr/0008-airport-data-snapshot.md), time zones [ADR 0013](adr/0013-time-zones-from-airportsdata.md); user view: [Airport data](behaviour.md#airport-data)): `refresh.refresh_airports` writes `data/airports.csv` into the package. `destinations.in_region` applies the region `europe` (`config.EUROPE`) at runtime, `airports.build_city_groups` reads `data/metros.toml` into `CityGroup`s, and `airport_timezones.py` takes time zones from `airportsdata`.
 - **Config file** ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md); location, keys, precedence and errors: [Configuration](behaviour.md#configuration)): `settings_file.apply_defaults` sets its keys, the argparse `dest` names, as parser defaults; `oneway` applies only `ONEWAY_CONFIG_KEYS` (`cli.py`). The browser's defaults come from parsing a synthetic `roundtrip` command, so the file feeds the form.
 
 ## Cross-cutting
@@ -176,7 +176,7 @@ Modules log at DEBUG to `logging.getLogger(__name__)`. `--debug` (default on for
 | Market comparison | `market_compare.py` (target, matching, job), `booking_browser.py` (Chrome), `fli_api.py` (booking response parsing), `web.py` (job state/routes), `results/market-compare-*` (dialog/toast) ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)) | `tests/test_market_compare.py`, `tests/test_booking_browser.py`, `tests/test_web_market_compare.py`, `tests/e2e/test_browser_market_compare.py` |
 | Provider call | only `fli_api.py` ([ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md)); fetching through `leg_options.py`; planning in `discover.plan_batches` so estimate, progress and run agree ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)); the fake provider in `tests/fake_flights.py` follows | `tests/test_fli_api.py`, `tests/test_discover.py` |
 | Cache key or payload | `discover.batch_key`, the `detail.py` keys, the payload decoding. A change to the discovery key's meaning or the payload shape bumps `discover.CACHE_FORMAT`; a changed field order or window form silently splits entries and costs requests; estimate and run must use the same keys | `tests/test_cache.py`, `tests/test_discover.py`, `tests/test_cached_pairs.py` |
-| Region or metro | built-in regions in `destinations.py` and `settings_file.BUILT_IN_REGIONS`, the default region in `config.py` and `airports.in_default_region`; metros (city groups) in `data/metros.toml`; config regions are user data ([Configuration](behaviour.md#configuration)) | `tests/test_region_selection.py`, `tests/test_region_airports.py`, `tests/test_airports.py` |
+| Region or metro | built-in regions in `destinations.py` and `settings_file.BUILT_IN_REGIONS`, the region `europe` as `config.EUROPE`, membership in `destinations.in_region`; metros (city groups) in `data/metros.toml`; config regions are user data ([Configuration](behaviour.md#configuration)) | `tests/test_region_selection.py`, `tests/test_region_airports.py`, `tests/test_airports.py` |
 | Market snapshot | `data/markets.csv`, regenerated by `scripts/refresh_markets.py` and read/validated by `markets.read_markets` | `tests/test_markets.py` |
 | Run or deep-search lifecycle | `web.py` (registry, run state, actions, merge lock), `deep_search.py` (plan, run, merge per mode), `store.js` (start, poll, `showRun`/`applyAnswer`/`takeState`, cancel); keep revisions and per-city start counters | `tests/test_web.py`, `tests/test_web_deep_search.py`, `tests/js/store.test.js`, `tests/e2e/test_browser_deep_search.py`, `tests/e2e/test_browser_lifecycle.py` |
 

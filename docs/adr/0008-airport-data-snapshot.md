@@ -14,10 +14,11 @@ and the first start must work offline.
 - **Worldwide snapshot, region at runtime.** `src/flight_search/data/airports.csv`
   holds every scheduled-service, IATA-coded OurAirports airport of type
   large, medium or small worldwide that fli can query, one row per IATA
-  code; heliports and other types are left out. The default region is
-  applied at runtime by `airports.in_default_region`, with its country sets
-  in `config.py`. `flight-search refresh-airports` regenerates the file; it
-  is never downloaded at search time.
+  code; heliports and other types are left out. The region `europe` is
+  applied at runtime: one `config.Region` of continents and countries,
+  `config.EUROPE`, matched by `destinations.in_region`.
+  `flight-search refresh-airports` regenerates the file; it is never
+  downloaded at search time.
 - **Curated metros, one distance rule, no exceptions.**
   `data/metros.toml` groups multi-airport cities and fixes display names.
   Outside a metro, airports sharing a country and city name form one city when they
@@ -26,7 +27,7 @@ and the first start must work offline.
   both. There are no per-airport include or exclude lists in code.
 
 Why: `--countries` and named regions need the world, so filtering at refresh
-time would lose airports; a runtime rule is one readable function. A fixed
+time would lose airports; a region is one readable value. A fixed
 distance rule and a curated metro list are reviewable data, where exception
 lists grow silently.
 

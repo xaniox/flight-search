@@ -18,7 +18,7 @@ from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 from flight_search import fli_api, market_compare, oneway, roundtrip, search_setup
 from flight_search.airports import AirportDataError, load_airports
 from flight_search.cache import Cache
-from flight_search.config import SearchSettings
+from flight_search.config import Region, SearchSettings
 from flight_search.deep_search import (
     DeepSearchError,
     UnknownCity,
@@ -405,7 +405,7 @@ def _input_error(exc: ValueError) -> dict[str, str]:
 
 
 def _json_defaults(
-    defaults: RoundtripQuery, configured_regions: Mapping[str, frozenset[str]]
+    defaults: RoundtripQuery, configured_regions: Mapping[str, Region]
 ) -> tuple[dict, dict | None]:
     """The form defaults under the names of the request body, and the
     configured destination preset, if the config names one."""
@@ -449,7 +449,10 @@ def _json_defaults(
         preset = {"id": preset_id, "label": f"Configured · {caption}"}
         regions = [preset_id]
         countries = []
-    elif configured_regions.get(choice.region) == choice.countries:
+    elif (
+        choice.region in configured_regions
+        and configured_regions[choice.region].countries == choice.countries
+    ):
         regions = [choice.region]
         countries = []
     elif choice.region == "weekend" or not countries:
@@ -465,7 +468,7 @@ def _json_defaults(
 def _parse_fields(
     fields: dict,
     defaults: RoundtripQuery,
-    configured_regions: Mapping[str, frozenset[str]],
+    configured_regions: Mapping[str, Region],
     default_fields: dict,
     preset: dict | None,
     *,
@@ -564,7 +567,7 @@ def _oneway_query(query: RoundtripQuery) -> OnewayQuery:
 def create_app(
     defaults: RoundtripQuery,
     *,
-    configured_regions: Mapping[str, frozenset[str]],
+    configured_regions: Mapping[str, Region],
     search_runner=run_search,
     airport_loader=load_airports,
     cache_dir: Path | None = None,
