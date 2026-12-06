@@ -352,6 +352,7 @@ def _result_payload(result, plan: RoundtripPlan):
     payload["outbound_choices"] = outbound.payload()
     payload["per_city"] = per_city
     payload["currency"] = settings.currency
+    payload["adults"] = settings.adults
     payload["pending"] = (
         pending_by_city(result) if isinstance(result, SearchResult) else {}
     )
@@ -393,6 +394,28 @@ def _plan_concurrency(plan: RoundtripPlan | OnewayPlan) -> int:
 def _flag(value: object) -> bool:
     """Read a JSON boolean or a query-string flag."""
     return value in (True, 1, "1", "true", "True", "on", "yes")
+
+
+# The adult range Google Flights accepts for one booking.
+MIN_ADULTS = 1
+MAX_ADULTS = 9
+
+
+def _adults_field(value: object, default: int) -> int:
+    """A whole number in the booking range; missing means the run's count."""
+    if value is None:
+        return default
+    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+        adults = int(value.strip())
+    elif type(value) is int:
+        adults = value
+    else:
+        adults = None
+    if adults is None or not MIN_ADULTS <= adults <= MAX_ADULTS:
+        raise ValueError(
+            f"adults must be a whole number from {MIN_ADULTS} to {MAX_ADULTS}."
+        )
+    return adults
 
 
 def _input_error(exc: ValueError) -> dict[str, str]:
@@ -885,15 +908,21 @@ def create_app(
             value = fields.get(name)
             if value is not None and not isinstance(value, str):
                 return None, (jsonify(error=f"{name} must be a string."), 400)
+        settings = _plan_settings(run.plan)
+        try:
+            adults = _adults_field(fields.get("adults"), settings.adults)
+        except ValueError as exc:
+            return None, (jsonify(error=str(exc)), 400)
         try:
             target = market_compare.resolve_target(
                 run.result,
                 kind=kind,
-                settings=_plan_settings(run.plan),
+                settings=settings,
                 row=fields.get("row"),
                 outbound=fields.get("outbound"),
                 return_id=fields.get("return"),
                 outbound_projection=run.outbound_projection,
+                adults=adults,
             )
         except market_compare.UnknownTarget as exc:
             return None, (jsonify(error=str(exc)), 404)
@@ -907,7 +936,7 @@ def create_app(
         target, failure = comparison_target(run, request.args)
         if failure:
             return failure
-        settings = _plan_settings(run.plan)
+        settings = target.settings(_plan_settings(run.plan))
         markets = market_compare.load_markets()
         thorough = _flag(request.args.get("thorough"))
         plan = market_compare.plan_market_comparison(target, markets, thorough=thorough)
@@ -941,7 +970,7 @@ def create_app(
         target, failure = comparison_target(run, fields)
         if failure:
             return failure
-        settings = _plan_settings(run.plan)
+        settings = target.settings(_plan_settings(run.plan))
         markets = market_compare.load_markets()
         thorough = _flag(fields.get("thorough"))
         plan = market_compare.plan_market_comparison(target, markets, thorough=thorough)

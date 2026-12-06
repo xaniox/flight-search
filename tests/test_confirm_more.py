@@ -311,6 +311,7 @@ def test_deep_search_endpoint_confirms_the_next_candidates_of_one_city(finished)
         "per_city",
         "pending",
         "currency",
+        "adults",
         "revision",
         "type",
         "query",

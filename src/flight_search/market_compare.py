@@ -219,6 +219,10 @@ class ComparisonTarget:
             "shopping_total": shopping_total,
         }
 
+    def settings(self, base: SearchSettings) -> SearchSettings:
+        """The search settings this comparison uses for its market searches."""
+        return replace(base, adults=self.adults)
+
 
 def _leg_summary(option: FlightOption, day: date) -> dict:
     return {
@@ -254,6 +258,7 @@ def resolve_target(
     outbound: str | None = None,
     return_id: str | None = None,
     outbound_projection: OutboundProjection | None = None,
+    adults: int | None = None,
 ) -> ComparisonTarget:
     """Resolve a browser row or combination to its exact comparison target.
 
@@ -277,7 +282,11 @@ def resolve_target(
         resolved = _oneway_target(result, row)
     else:
         raise UnknownTarget(f"unknown comparison kind {kind!r}.")
-    return replace(resolved, adults=settings.adults, search_adults=settings.adults)
+    return replace(
+        resolved,
+        adults=settings.adults if adults is None else adults,
+        search_adults=settings.adults,
+    )
 
 
 def _pair_target(
@@ -885,7 +894,7 @@ def market_payload(
     result: MarketResult, target: ComparisonTarget, settings: SearchSettings
 ) -> dict:
     """Serialize one market's comparison result for the browser dialog."""
-    market_settings = replace(settings, country=result.code)
+    market_settings = replace(target.settings(settings), country=result.code)
     outbound = _leg_payload(
         result.outbound, result.confirmed_outbound, market_settings, target.outbound
     )
@@ -966,6 +975,7 @@ def comparison_payload(
     shopping_error: str | None = None,
 ) -> dict:
     """The final comparison object: sorted markets and savings vs. home."""
+    settings = target.settings(settings)
     results = list(results)
     markets = [market_payload(result, target, settings) for result in results]
     markets.sort(key=_market_order)

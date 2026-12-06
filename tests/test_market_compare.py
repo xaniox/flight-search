@@ -10,6 +10,7 @@ import pytest
 from airport_factory import airport
 from fake_flights import flight_leg, flight_option
 
+from flight_search import links
 from flight_search.airports import CityGroup
 from flight_search.booking_browser import BrowserBooking
 from flight_search.candidates import Candidate
@@ -28,6 +29,7 @@ from flight_search.market_compare import (
     comparison_payload,
     departure_hour_restriction,
     fetch_market_leg,
+    market_payload,
     matches_physical,
     plan_market_comparison,
     resolve_target,
@@ -107,17 +109,24 @@ def test_departure_restriction_uses_first_leg_hour():
     )
 
 
-def test_fetch_market_leg_uses_market_country_and_currency():
+def test_fetch_market_leg_uses_market_country_currency_and_adults():
     seen = []
 
     def transport(origins, destinations, travel_date, restrictions, settings):
         seen.append((origins, destinations, restrictions, settings))
         return [option()]
 
-    leg = fetch_market_leg(option(), DAY, MARKET_US, SETTINGS, transport=transport)
+    leg = fetch_market_leg(
+        option(),
+        DAY,
+        MARKET_US,
+        replace(SETTINGS, adults=3),
+        transport=transport,
+    )
     assert leg.status == "priced"
     assert seen[0][3].country == "US"
     assert seen[0][3].currency == "EUR"
+    assert seen[0][3].adults == 3
     assert seen[0][2].earliest_departure == 18
 
 
@@ -322,7 +331,7 @@ def test_resolve_pair_target_by_row_id():
     pair = confirmed_pairs(result, SETTINGS)[0]
 
     target = resolve_target(
-        result, kind="pair", row=pair.id, settings=replace(SETTINGS, adults=3)
+        result, kind="pair", row=pair.id, settings=SETTINGS, adults=2
     )
 
     assert target.kind == "pair"
@@ -333,8 +342,8 @@ def test_resolve_pair_target_by_row_id():
     assert target.return_date == RETURN_DAY
     assert target.outbound_id == _option_id(pair.itinerary.out, outbound=True)
     assert target.return_id == _option_id(pair.itinerary.ret, outbound=False)
-    assert target.adults == 3
-    assert target.search_adults == 3
+    assert target.adults == 2
+    assert target.search_adults == 1
 
 
 def test_resolve_combination_target_from_projection():
@@ -437,6 +446,35 @@ def test_target_summary_hides_the_total_for_another_party_size():
 
     assert summary["adults"] == 2
     assert summary["shopping_total"] is None
+
+
+def test_target_settings_use_the_comparison_adults():
+    comparison = replace(target(), adults=3, search_adults=1)
+
+    settings = comparison.settings(SETTINGS)
+
+    assert settings.adults == 3
+    assert settings.currency == SETTINGS.currency
+
+
+def test_market_payload_links_use_the_comparison_adults():
+    target_option = option()
+    comparison = replace(target(target_option), adults=2)
+    result = MarketResult(
+        "US",
+        "United States",
+        MarketLeg("priced", option=target_option),
+        None,
+    )
+    expected = links.leg_url(target_option, replace(SETTINGS, adults=2, country="US"))
+
+    payload = market_payload(result, comparison, SETTINGS)
+
+    assert payload["booking_url"] == expected
+    final = comparison_payload(
+        comparison, [result], SETTINGS, status="done", winner="US"
+    )
+    assert final["markets"][0]["booking_url"] == expected
 
 
 def test_oneway_target_summary_has_no_return_leg():
