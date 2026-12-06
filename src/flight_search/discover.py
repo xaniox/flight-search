@@ -97,7 +97,7 @@ def plan_batches(
 
 # Version of the discovery batch cache key. Both phases also reject payloads
 # with missing required fields through options_from_cache.
-CACHE_FORMAT = 2
+CACHE_FORMAT = 3
 
 
 def batch_key(
