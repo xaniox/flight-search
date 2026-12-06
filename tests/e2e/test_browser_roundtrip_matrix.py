@@ -17,7 +17,7 @@ from test_roundtrip_matrix import matrix_detail_results
     "app_url",
     [
         {
-            "home": ("FRA", "STR"),
+            "origins": ("FRA", "STR"),
             "return_days": ("sat", "sun"),
             "min_nights": 1,
             "max_nights": 2,
@@ -173,7 +173,7 @@ def assert_roundtrip_controls_look_like_the_app(page: Page) -> None:
     "app_url",
     [
         {
-            "home": ("FRA", "STR"),
+            "origins": ("FRA", "STR"),
             "return_days": ("sat", "sun"),
             "min_nights": 1,
             "max_nights": 2,

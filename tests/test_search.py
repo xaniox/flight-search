@@ -25,7 +25,7 @@ from flight_search.dates import DatePair
 from flight_search.fli_api import RequestBudget
 from flight_search.windows import DepartureWindow, ReturnWindow
 
-HOME = ("FRA", "STR")
+ORIGINS = ("FRA", "STR")
 # Barcelona is one metro of three airports; Lisbon and Palma are single cities.
 DESTINATIONS = (
     airport("BCN", "ES", "EU", municipality="Barcelona", lat=41.30, lon=2.08),
@@ -45,7 +45,7 @@ def _request(**changes):
     from flight_search.search import SearchRequest
 
     values: dict[str, Any] = {
-        "home": HOME,
+        "origins": ORIGINS,
         "destinations": DESTINATIONS,
         "pairs": PAIRS,
         "depart_window": DepartureWindow(),
@@ -152,8 +152,8 @@ def test_run_search_options_are_keyed_by_city_day_and_direction(monkeypatch, tmp
         _, day, direction = key
         for option in options:
             assert option.departure.startswith(day.isoformat())
-            home_side = option.origin if direction == "out" else option.destination
-            assert home_side in HOME
+            origin_side = option.origin if direction == "out" else option.destination
+            assert origin_side in ORIGINS
 
 
 def test_run_search_keeps_options_outside_the_window(monkeypatch, tmp_path):
@@ -305,15 +305,15 @@ def test_itineraries_are_not_cut_to_a_top_n(monkeypatch, tmp_path):
     _, result, _ = _run(monkeypatch, tmp_path)
     first = result.shortlist[0]
     depart, ret = first.pair.depart, first.pair.ret
-    # 2 home x 3 foreign airports in each direction: 6 x 6 = 36 itineraries.
+    # 2 origins x 3 foreign airports in each direction: 6 x 6 = 36 itineraries.
     outs = [
-        _option(home, code, depart, 18, 40.0 + i + j, 100 + 10 * i + j)
-        for i, home in enumerate(HOME)
+        _option(origin, code, depart, 18, 40.0 + i + j, 100 + 10 * i + j)
+        for i, origin in enumerate(ORIGINS)
         for j, code in enumerate(("BCN", "GRO", "REU"))
     ]
     rets = [
-        _option(code, home, ret, 19, 30.0 + i + j, 200 + 10 * i + j)
-        for i, home in enumerate(HOME)
+        _option(code, origin, ret, 19, 30.0 + i + j, 200 + 10 * i + j)
+        for i, origin in enumerate(ORIGINS)
         for j, code in enumerate(("BCN", "GRO", "REU"))
     ]
 
@@ -347,13 +347,20 @@ def _discovery_jobs(pairs) -> int:
 
 
 def _count_leg_fetches(monkeypatch) -> list:
-    """Every ``fli_api.fetch_leg`` call: the discovery jobs and the phase-2 fetches."""
+    """Every ``fli_api.fetch_leg`` call: the discovery jobs and the phase-2 fetches.
+
+    Each as (destination airports of the trip, day, direction); a flight from
+    ``ORIGINS`` goes out, any other comes back.
+    """
     calls = []
     real_fetch_leg = fli_api.fetch_leg
 
-    def counting_fetch_leg(home, codes, day, direction, restrictions, settings):
-        calls.append((tuple(codes), day, direction))
-        return real_fetch_leg(home, codes, day, direction, restrictions, settings)
+    def counting_fetch_leg(origins, destinations, day, restrictions, settings):
+        if tuple(origins) == ORIGINS:
+            calls.append((tuple(destinations), day, "out"))
+        else:
+            calls.append((tuple(origins), day, "ret"))
+        return real_fetch_leg(origins, destinations, day, restrictions, settings)
 
     monkeypatch.setattr(fli_api, "fetch_leg", counting_fetch_leg)
     return calls
@@ -446,7 +453,7 @@ def test_cancel_during_last_discovery_fetch_never_starts_confirmation(tmp_path):
     from threading import Event
     from unittest.mock import Mock
 
-    from fake_flights import fake_leg_transport
+    from fake_flights import fake_detail_results
 
     from flight_search.leg_options import SearchCancelled
     from flight_search.search import run_search
@@ -454,11 +461,12 @@ def test_cancel_during_last_discovery_fetch_never_starts_confirmation(tmp_path):
     cancel = Event()
     calls = []
 
-    def transport(home, codes, day, direction, restrictions, settings):
-        calls.append((direction, day))
-        if (direction, day) == ("ret", PAIRS[-1].ret):
+    def transport(origins, destinations, day, restrictions, settings):
+        leg = ("out" if origins == ORIGINS else "ret", day)
+        calls.append(leg)
+        if leg == ("ret", PAIRS[-1].ret):
             cancel.set()
-        return fake_leg_transport(home, codes, day, direction, restrictions, settings)
+        return fake_detail_results(origins, destinations, day, restrictions, settings)
 
     progress = Mock()
     with pytest.raises(SearchCancelled):
@@ -490,8 +498,8 @@ def test_cancel_with_two_workers_leaves_the_other_discovery_fetches_queued(tmp_p
     both_in_flight = Barrier(2, action=cancel.set)
     calls = []
 
-    def transport(home, codes, day, direction, restrictions, settings):
-        calls.append((direction, day))
+    def transport(origins, destinations, day, restrictions, settings):
+        calls.append(("out" if origins == ORIGINS else "ret", day))
         if day == PAIRS[0].depart:
             both_in_flight.wait(5)
         return []

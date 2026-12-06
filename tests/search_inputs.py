@@ -19,7 +19,7 @@ ONEWAY_TODAY = date(2027, 4, 1)
 LISBON = AirportInfo(
     "LIS", "Lisbon Airport", "Lisbon", "PT", "large_airport", "EU", 38.77, -9.13
 )
-NINE_HOMES = ("FRA", "STR", "MUC", "BER", "HAM", "CGN", "DUS", "NUE", "LEJ")
+NINE_ORIGINS = ("FRA", "STR", "MUC", "BER", "HAM", "CGN", "DUS", "NUE", "LEJ")
 FOURTEEN_ORIGINS = (
     *("LCA", "PFO", "FRA", "STR", "MUC", "BER", "HAM"),
     *("CGN", "DUS", "LHR", "CDG", "AMS", "FCO", "CIA"),
@@ -39,7 +39,7 @@ def roundtrip_query(**changes) -> RoundtripQuery:
         return_days=("sun",),
         min_nights=2,
         max_nights=2,
-        home=("FRA",),
+        origins=("FRA",),
         destination=DestinationChoice(codes=("LIS",)),
         center=KARLSRUHE,
         settings=SearchSettings(),

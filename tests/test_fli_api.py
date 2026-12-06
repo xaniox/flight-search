@@ -93,31 +93,17 @@ def _record_detail_results(monkeypatch, results=None):
     return calls
 
 
-def test_fetch_leg_out_searches_home_to_codes(monkeypatch):
+def test_fetch_leg_searches_from_its_origins_to_its_destinations(monkeypatch):
     calls = _record_detail_results(monkeypatch, results=[ROW, (ROW, ROW)])
     settings = SearchSettings()
     restrictions = HourBounds(earliest_departure=6)
 
     result = fli_api.fetch_leg(
-        ("FRA", "STR"), ("BCN", "PMI"), DAY, "out", restrictions, settings
+        ("BCN", "PMI"), ("FRA", "STR"), DAY, restrictions, settings
     )
 
     assert result == fli_api.options_from_results([ROW])
     assert all(isinstance(option, FlightOption) for option in result)
-    ((args, _),) = calls
-    assert args == (["FRA", "STR"], ["BCN", "PMI"], DAY, restrictions, settings)
-
-
-def test_fetch_leg_ret_searches_codes_to_home(monkeypatch):
-    calls = _record_detail_results(monkeypatch)
-    settings = SearchSettings()
-    restrictions = HourBounds(earliest_departure=6)
-
-    result = fli_api.fetch_leg(
-        ("FRA", "STR"), ("BCN", "PMI"), DAY, "ret", restrictions, settings
-    )
-
-    assert result == []
     ((args, _),) = calls
     assert args == (["BCN", "PMI"], ["FRA", "STR"], DAY, restrictions, settings)
 
@@ -125,17 +111,19 @@ def test_fetch_leg_ret_searches_codes_to_home(monkeypatch):
 def test_fetch_leg_passes_none_restrictions_through(monkeypatch):
     calls = _record_detail_results(monkeypatch)
 
-    fli_api.fetch_leg(("FRA",), ("BCN",), DAY, "out", None, SearchSettings())
+    fli_api.fetch_leg(("FRA",), ("BCN",), DAY, None, SearchSettings())
 
     ((args, _),) = calls
     assert args[3] is None
 
 
-def test_detail_fetch_options_routes_through_fetch_leg(monkeypatch, tmp_path):
+def test_a_return_leg_is_fetched_from_the_trip_destinations_to_its_origins(
+    monkeypatch, tmp_path
+):
     seen = []
 
-    def fake_fetch_leg(home, codes, day, direction, restrictions, settings):
-        seen.append((home, codes, day, direction, restrictions, settings))
+    def fake_fetch_leg(origins, destinations, day, restrictions, settings):
+        seen.append((origins, destinations, day, restrictions, settings))
         return []
 
     monkeypatch.setattr(fli_api, "fetch_leg", fake_fetch_leg, raising=False)
@@ -143,8 +131,8 @@ def test_detail_fetch_options_routes_through_fetch_leg(monkeypatch, tmp_path):
     settings = SearchSettings()
 
     fetch_options(
-        home=("FRA",),
-        city_codes=("BCN",),
+        origins=("FRA",),
+        airports=("BCN",),
         day=DAY,
         direction="ret",
         restrictions=None,
@@ -153,17 +141,19 @@ def test_detail_fetch_options_routes_through_fetch_leg(monkeypatch, tmp_path):
         budget=RequestBudget(),
     )
 
-    assert seen == [(("FRA",), ("BCN",), DAY, "ret", None, settings)]
+    assert seen == [(("BCN",), ("FRA",), DAY, None, settings)]
 
 
-def test_discovery_worker_routes_through_fetch_leg(monkeypatch, tmp_path):
+def test_discovery_flies_out_from_the_trip_origins_and_back_to_them(
+    monkeypatch, tmp_path
+):
     from flight_search.discover import run_discovery
     from flight_search.windows import DepartureWindow, ReturnWindow
 
     seen = []
 
-    def fake_fetch_leg(home, codes, day, direction, restrictions, settings):
-        seen.append((tuple(home), tuple(codes), day, direction))
+    def fake_fetch_leg(origins, destinations, day, restrictions, settings):
+        seen.append((tuple(origins), tuple(destinations), day))
         return []
 
     monkeypatch.setattr(fli_api, "fetch_leg", fake_fetch_leg, raising=False)
@@ -171,7 +161,7 @@ def test_discovery_worker_routes_through_fetch_leg(monkeypatch, tmp_path):
 
     run_discovery(
         destinations=("BCN",),
-        home=("FRA",),
+        origins=("FRA",),
         depart_dates=[DAY],
         return_dates=[DAY + timedelta(days=2)],
         depart_window=DepartureWindow(),
@@ -184,8 +174,8 @@ def test_discovery_worker_routes_through_fetch_leg(monkeypatch, tmp_path):
     )
 
     assert sorted(seen) == [
-        (("FRA",), ("BCN",), DAY, "out"),
-        (("FRA",), ("BCN",), DAY + timedelta(days=2), "ret"),
+        (("BCN",), ("FRA",), DAY + timedelta(days=2)),
+        (("FRA",), ("BCN",), DAY),
     ]
 
 
@@ -199,9 +189,7 @@ def test_resolve_airport_returns_the_upper_case_code():
     ("call", "status_code"),
     [
         (
-            lambda: fli_api.fetch_leg(
-                ("FRA",), ("BCN",), DAY, "out", None, SearchSettings()
-            ),
+            lambda: fli_api.fetch_leg(("FRA",), ("BCN",), DAY, None, SearchSettings()),
             429,
         ),
         (
@@ -211,9 +199,7 @@ def test_resolve_airport_returns_the_upper_case_code():
             429,
         ),
         (
-            lambda: fli_api.fetch_leg(
-                ("FRA",), ("BCN",), DAY, "out", None, SearchSettings()
-            ),
+            lambda: fli_api.fetch_leg(("FRA",), ("BCN",), DAY, None, SearchSettings()),
             None,
         ),
     ],

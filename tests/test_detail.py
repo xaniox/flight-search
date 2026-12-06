@@ -26,14 +26,10 @@ DAY = date(2027, 3, 5)
 
 
 def _counting_transport(monkeypatch, calls, *, error=None):
-    def fake_fetch_leg(home, codes, day, direction, restrictions, settings):
-        calls.append((tuple(home), tuple(codes), day, direction))
+    def fake_fetch_leg(origins, destinations, day, restrictions, settings):
+        calls.append((tuple(origins), tuple(destinations), day))
         if error is not None:
             raise error
-        if direction == "out":
-            origins, destinations = list(home), list(codes)
-        else:
-            origins, destinations = list(codes), list(home)
         return fake_detail_results(origins, destinations, day, restrictions, settings)
 
     monkeypatch.setattr(fli_api, "fetch_leg", fake_fetch_leg)
@@ -41,8 +37,8 @@ def _counting_transport(monkeypatch, calls, *, error=None):
 
 def _fetch(cache, budget, direction="out"):
     return fetch_options(
-        home=("FRA",),
-        city_codes=("BCN",),
+        origins=("FRA",),
+        airports=("BCN",),
         day=DAY,
         direction=direction,
         restrictions=None,
@@ -205,15 +201,15 @@ def test_cancel_after_first_confirmation_fetch(tmp_path):
     candidate = Candidate(city, DatePair(out, ret), 100, 100, 200)
     calls = []
 
-    def transport(home, codes, day, direction, restrictions, settings):
-        calls.append((direction, day))
+    def transport(origins, destinations, day, restrictions, settings):
+        calls.append((origins, destinations, day))
         cancel.set()
         return []
 
     with pytest.raises(SearchCancelled):
         confirm_options(
             [candidate],
-            home=("FRA",),
+            origins=("FRA",),
             settings=SearchSettings(),
             cache=Cache(tmp_path, timedelta(0)),
             budget=RequestBudget(None),
@@ -222,4 +218,4 @@ def test_cancel_after_first_confirmation_fetch(tmp_path):
             cancel=cancel,
             transport=transport,
         )
-    assert calls == [("out", out)]
+    assert calls == [(("FRA",), ("LIS",), out)]

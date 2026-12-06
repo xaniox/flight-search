@@ -206,9 +206,9 @@ def test_a_call_without_explicit_airports_keeps_its_fetches(monkeypatch, offline
     calls = []
     real = fli_api.fetch_leg
 
-    def counting(home, codes, day, direction, restrictions, settings):
-        calls.append((tuple(codes), day.isoformat(), direction))
-        return real(home, codes, day, direction, restrictions, settings)
+    def counting(origins, destinations, day, restrictions, settings):
+        calls.append((tuple(origins), tuple(destinations), day.isoformat()))
+        return real(origins, destinations, day, restrictions, settings)
 
     monkeypatch.setattr(fli_api, "fetch_leg", counting)
 
@@ -233,6 +233,9 @@ def test_a_call_without_explicit_airports_keeps_its_fetches(monkeypatch, offline
         ("LIS",),
         ("PMI",),
     ]
+    origins = ("FRA", "STR")
     assert sorted(calls) == sorted(
-        (codes, day, direction) for day, direction in days for codes in groups
+        (origins, codes, day) if direction == "out" else (codes, origins, day)
+        for day, direction in days
+        for codes in groups
     )

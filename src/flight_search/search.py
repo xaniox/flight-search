@@ -70,7 +70,7 @@ class SearchProgress(Protocol):
 class SearchRequest:
     """The resolved inputs of one search."""
 
-    home: tuple[str, ...]
+    origins: tuple[str, ...]
     destinations: tuple[AirportInfo, ...]
     pairs: tuple[DatePair, ...]
     depart_window: DepartureWindow
@@ -155,7 +155,7 @@ def run_search(
     cities = build_city_groups(destinations)
     pairs = list(request.pairs)
     depart_dates, return_dates = unique_dates(pairs)
-    batch_size = destination_batch_size(len(request.home), request.batch_size)
+    batch_size = destination_batch_size(len(request.origins), request.batch_size)
     batches, singles = plan_batches(
         (a.iata for a in destinations), request.explicit, batch_size
     )
@@ -173,7 +173,7 @@ def run_search(
     try:
         discovery = run_discovery(
             destinations=tuple(a.iata for a in destinations),
-            home=request.home,
+            origins=request.origins,
             depart_dates=depart_dates,
             return_dates=return_dates,
             depart_window=request.depart_window,
@@ -219,7 +219,7 @@ def run_search(
         try:
             options = confirm_options(
                 shortlist,
-                home=request.home,
+                origins=request.origins,
                 settings=request.settings,
                 cache=cache,
                 budget=budget,
@@ -285,8 +285,8 @@ def load_known(result: SearchResult, cache: Cache) -> SearchResult:
                 reused, remaining = reuse_singles(key, city.codes, result.singles)
                 cached = (
                     cached_options(
-                        home=request.home,
-                        city_codes=remaining,
+                        origins=request.origins,
+                        airports=remaining,
                         day=day,
                         direction=direction,
                         restrictions=window.restrictions(),
@@ -399,8 +399,8 @@ def fetch_unconfirmed(
                 break
             try:
                 fetched = fetch_options(
-                    home=request.home,
-                    city_codes=remaining,
+                    origins=request.origins,
+                    airports=remaining,
                     day=day,
                     direction=direction,
                     restrictions=window.restrictions(),

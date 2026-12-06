@@ -246,7 +246,7 @@ def test_discovery_treats_entry_without_segment_data_as_miss(
 
     result = run_discovery(
         destinations=("BCN",),
-        home=("FRA",),
+        origins=("FRA",),
         depart_dates=[DAY],
         return_dates=[],
         depart_window=window,
@@ -277,8 +277,8 @@ def test_detail_fetch_treats_entry_without_segment_data_as_miss(
     cache.put(key, [STALE_PAYLOADS[stale]()])
 
     options = fetch_options(
-        home=("FRA",),
-        city_codes=("BCN",),
+        origins=("FRA",),
+        airports=("BCN",),
         day=DAY,
         direction="out",
         restrictions=None,

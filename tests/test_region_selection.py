@@ -39,7 +39,8 @@ def _roundtrip_args(*extra):
 
 
 def _search_codes(*extra):
-    destinations, _ = cli._select_airports(_roundtrip_args(*extra))
+    args = _roundtrip_args(*extra)
+    destinations, _ = cli._select_airports(args, cli._roundtrip_query(args).origins)
     return {a.iata for a in destinations}
 
 

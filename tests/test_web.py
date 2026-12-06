@@ -32,7 +32,7 @@ def app_for(runner, *, per_city=None, **options):
             return_days=("sun",),
             min_nights=2,
             max_nights=2,
-            home=("FRA",),
+            origins=("FRA",),
             destination=DestinationChoice(region="europe"),
             center=KARLSRUHE,
             settings=SearchSettings(currency="CHF"),
@@ -155,7 +155,7 @@ def test_search_reports_both_phases_then_returns_confirmed_pairs(tmp_path):
     cache_dir = tmp_path / "cache"
 
     def runner(request, *, cache, budget, progress, cancel=None):
-        assert request.home == ("FRA",)
+        assert request.origins == ("FRA",)
         assert [item.iata for item in request.destinations] == ["LIS"]
         assert request.airlines == frozenset({"TP"})
         assert request.settings.currency == "CHF"
