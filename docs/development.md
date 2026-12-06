@@ -30,6 +30,14 @@ uv run pytest -m e2e -n 4 tests/e2e/test_browser_oneway_matrix.py
 Locally pytest and Playwright run with `-n 4`; CI runs the same commands
 serially, in separate jobs.
 
+## New releases
+
+`uv lock` takes a release of a Python package only once it is a week old
+(`exclude-newer` in `pyproject.toml`), so a broken or hijacked release has
+time to be pulled. To take a younger release on purpose, add the package
+to `exclude-newer-package` with the day after the release's upload, and
+drop the entry once the release is a week old.
+
 ## Fixing format failures
 
 - Ruff: `uv run ruff format .`
