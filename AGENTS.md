@@ -80,6 +80,7 @@ uv lock --check
 uv run pytest -n 4
 uv run ruff check .
 uv run ruff format --check .
+uv run ty check
 uv run actionlint
 npm run check        # Prettier, ESLint, Stylelint
 npm run test:js
@@ -88,7 +89,7 @@ npm run test:js
 Plain `uv run pytest` skips the browser tests (`addopts` in `pyproject.toml`).
 When the change touches `src/`, `tests/e2e/` or a dependency file
 (`pyproject.toml`, `uv.lock`, `package.json`, `package-lock.json`), also run
-`uv run --group e2e pytest -m e2e -n 4`.
+`uv run pytest -m e2e -n 4`.
 
 Green checks are not all: a new contract has its test, a user-visible change
 its README or `docs/behaviour.md` update, a new decision its ADR, and the pull

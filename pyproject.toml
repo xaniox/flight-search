@@ -28,15 +28,21 @@ dev = [
     "pytest>=8",
     "pytest-xdist==3.8.0",
     "ruff==0.17.6",
+    "ty==1.2.0",
 ]
 e2e = [
     "pytest-playwright>=0.10.0",
 ]
 
+# ty checks tests/e2e, which imports Playwright, so every environment has the
+# e2e group; the browser tests stay opt-in through the e2e marker (addopts).
+[tool.uv]
+default-groups = ["dev", "e2e"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q -m 'not e2e'"
-markers = ["e2e: browser tests with Playwright (uv run --group e2e pytest -m e2e)"]
+markers = ["e2e: browser tests with Playwright, see docs/development.md"]
 
 [tool.ruff.lint]
 extend-select = ["TID251"]

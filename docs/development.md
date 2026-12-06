@@ -8,7 +8,7 @@ How to set up and run the checks. The rules and the definition of done are in
 ```sh
 uv sync
 npm ci
-uv run --group e2e playwright install --only-shell chromium webkit
+uv run playwright install --only-shell chromium webkit
 ```
 
 WebKit needs system libraries; on a fresh Linux machine add `--with-deps` to
@@ -23,7 +23,8 @@ review:
 uv run pytest -n 4 tests/test_oneway.py                      # a file
 uv run pytest -n 4 tests/test_web_deep_search.py -k cancel   # names matching a term
 node --test tests/js/store.test.js                           # one JS module
-uv run --group e2e pytest -m e2e -n 4 tests/e2e/test_browser_oneway_matrix.py
+uv run ty check src/flight_search/web.py                     # types of one file
+uv run pytest -m e2e -n 4 tests/e2e/test_browser_oneway_matrix.py
 ```
 
 Locally pytest and Playwright run with `-n 4`; CI runs the same commands
@@ -38,6 +39,17 @@ serially, in separate jobs.
   merged by hand. Moving a rule must not change which style wins; check the
   page. Where no order keeps the cascade, disable the rule on that selector
   with a comment that gives the reason.
+
+## Fixing type errors
+
+`uv run ty check --fix` applies the fixes ty offers. The project keeps no
+baseline, so `--baseline` and `--add-ignore` stay unused (ADR 0014). Narrow
+the value where the code relies on it: an `isinstance` check, an
+`assert value is not None` that states the invariant, a shared test helper
+such as `bounds()` in `tests/e2e/geometry.py`, or an annotation such as
+`dict[str, Any]` for a JSON payload. A test that breaks a type on purpose
+suppresses the one rule with its reason on the same line:
+`# ty: ignore[<rule>]  # <reason>`.
 
 ## Review fixes
 
