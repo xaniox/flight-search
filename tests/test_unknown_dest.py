@@ -65,7 +65,10 @@ def test_several_unknown_codes_warn_once_each():
 
 
 def test_roundtrip_dest_unknown_selects_no_airport_and_warns():
-    destinations, warnings = cli._select_airports(_roundtrip_args("--dest", "ZZZ"))
+    args = _roundtrip_args("--dest", "ZZZ")
+    destinations, warnings = cli._select_airports(
+        args, cli._roundtrip_query(args).origins
+    )
     assert destinations == ()
     assert any("ZZZ" in w for w in warnings)
 

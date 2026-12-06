@@ -5,7 +5,7 @@ from threading import Event
 from unittest.mock import Mock
 
 import pytest
-from fake_flights import fake_detail_results, fake_leg_transport, use_provider
+from fake_flights import fake_detail_results, use_provider
 from test_web import AIRPORTS, app_for, start_search, wait_for_final_state
 
 from flight_search import web
@@ -111,7 +111,7 @@ def test_cancel_stops_queued_fetches_and_discards_the_main_search_result(
                 calls.append(args)
                 entered.set()
                 assert release.wait(5)
-            return fake_leg_transport(*args)
+            return fake_detail_results(*args)
 
         return fetch
 
@@ -146,7 +146,7 @@ def test_cancel_stops_queued_fetches_and_discards_the_main_search_result(
             return_days=("sun",),
             min_nights=2,
             max_nights=2,
-            home=("FRA",),
+            origins=("FRA",),
             destination=DestinationChoice(region="europe"),
             center=KARLSRUHE,
             settings=SearchSettings(currency="EUR"),

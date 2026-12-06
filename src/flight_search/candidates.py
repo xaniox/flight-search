@@ -78,7 +78,7 @@ def request_estimate(
     destinations: Collection[str],
     depart_dates: int,
     return_dates: int,
-    home_airports: int = 4,
+    origin_count: int = 4,
     batch_size: int | None = None,
     max_candidates: int = 60,
     explicit: Collection[str] = frozenset(),
@@ -93,7 +93,7 @@ def request_estimate(
     """
     if not destinations:
         return 0
-    per_request = destination_batch_size(home_airports, batch_size)
+    per_request = destination_batch_size(origin_count, batch_size)
     batches, singles = plan_batches(destinations, explicit, per_request)
     discovery = (depart_dates + return_dates) * (len(batches) + len(singles))
     confirmations = max_candidates * 2 if batches else 0

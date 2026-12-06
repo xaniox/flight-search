@@ -11,7 +11,7 @@ tied to its check.
 from datetime import date
 
 import pytest
-from search_inputs import FOURTEEN_ORIGINS, NINE_HOMES, oneway_error, roundtrip_error
+from search_inputs import FOURTEEN_ORIGINS, NINE_ORIGINS, oneway_error, roundtrip_error
 
 from flight_search.config import SearchSettings
 from flight_search.dates import DateError, count_date_pairs, expand_date_pairs
@@ -99,16 +99,16 @@ def field_and_text(error) -> tuple:
             "return_arrive_before",
             "A latest arrival before 01:00 is not supported.",
         ),
-        ({"home": ()}, "home", "At least one home airport is required."),
+        ({"origins": ()}, "origins", "At least one home airport is required."),
         (
-            {"home": NINE_HOMES},
-            "home",
+            {"origins": NINE_ORIGINS},
+            "origins",
             (
                 "At most 8 home airports can be searched at once; "
                 "Google accepts 14 airports per request."
             ),
         ),
-        ({"home": ("FRA", "XXQ")}, "home", "Unknown home airport code XXQ."),
+        ({"origins": ("FRA", "XXQ")}, "origins", "Unknown home airport code XXQ."),
         (
             {"destination": DestinationChoice(codes=("ZZZ",))},
             "destination",
@@ -153,9 +153,9 @@ def field_and_text(error) -> tuple:
         "bad-return-depart-after",
         "arrive-before-midnight",
         "arrive-before-one",
-        "no-home",
-        "too-many-homes",
-        "unknown-home",
+        "no-origin",
+        "too-many-origins",
+        "unknown-origin",
         "no-destination",
         "no-date-pairs",
         "too-many-date-pairs",

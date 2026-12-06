@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 logging.getLogger("fli").setLevel(logging.ERROR)
 
 # The search page returned flight data for 4 + 10 airports but not 4 + 11.
-# A single home airport also worked with 10 targets and failed with 11–13.
+# A single origin also worked with 10 targets and failed with 11–13.
 MAX_AIRPORTS_PER_REQUEST = 14
 MAX_DESTINATIONS_PER_BATCH = 10
 
@@ -156,14 +156,14 @@ def _time_restrictions(bounds: HourBounds | None) -> TimeRestrictions | None:
     )
 
 
-def max_destinations(home_count: int) -> int:
+def max_destinations(origin_count: int) -> int:
     return max(
-        1, min(MAX_DESTINATIONS_PER_BATCH, MAX_AIRPORTS_PER_REQUEST - home_count)
+        1, min(MAX_DESTINATIONS_PER_BATCH, MAX_AIRPORTS_PER_REQUEST - origin_count)
     )
 
 
-def destination_batch_size(home_count: int, requested: int | None = None) -> int:
-    maximum = max_destinations(home_count)
+def destination_batch_size(origin_count: int, requested: int | None = None) -> int:
+    maximum = max_destinations(origin_count)
     return max(1, min(requested, maximum)) if requested else maximum
 
 
@@ -306,19 +306,16 @@ def detail_results(
 
 
 def fetch_leg(
-    home: Iterable[str],
-    codes: Iterable[str],
+    origins: Iterable[str],
+    destinations: Iterable[str],
     day: date,
-    direction: str,
     restrictions: HourBounds | None,
     settings: SearchSettings,
 ) -> list[FlightOption]:
-    """One-way options between home and codes: outbound for "out", inbound for "ret"."""
-    if direction == "out":
-        origins, destinations = list(home), list(codes)
-    else:
-        origins, destinations = list(codes), list(home)
-    return detail_results(origins, destinations, day, restrictions, settings)
+    """The one-way options of one flight from ``origins`` to ``destinations``."""
+    return detail_results(
+        list(origins), list(destinations), day, restrictions, settings
+    )
 
 
 def roundtrip_price(

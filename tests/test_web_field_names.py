@@ -15,7 +15,7 @@ from test_web import app_for
 from test_web_destination_airports import DEST_PRESET, client_for
 
 OLD_NAMES = {
-    "home": ["FRA"],
+    "origins": ["FRA"],
     "airline_codes": ["LH"],
     "regions": ["europe"],
     "airports": ["LIS"],

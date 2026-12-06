@@ -36,7 +36,7 @@ def browser_client():
         return_days=("sun",),
         min_nights=2,
         max_nights=2,
-        home=("FRA",),
+        origins=("FRA",),
         destination=DestinationChoice(region="europe"),
         center=KARLSRUHE,
         settings=SearchSettings(currency="EUR"),

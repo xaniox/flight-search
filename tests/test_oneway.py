@@ -798,8 +798,8 @@ def test_configured_destination_fetches_preset_codes_separately(
     )
     calls = []
 
-    def transport(home, codes, day, direction, restrictions, settings):
-        calls.append((day, codes))
+    def transport(origins, destinations, day, restrictions, settings):
+        calls.append((day, destinations))
         return []
 
     _oneway().run_oneway(

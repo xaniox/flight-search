@@ -8,9 +8,10 @@ returns ``FlightOption`` values. Only ``test_fli_api`` sees provider rows.
 The fake options depend only on the origins, the destinations and the day
 (plus the return day of a round-trip search), never on the time restrictions:
 like Google's permissive whole-hour bound, the fake also returns options that
-the local window filter must drop. Every home -> foreign leg has a cheap 07:10
-departure and a dearer 18:40 departure, so ``--depart-after 15`` (or 17) drops
-the cheap one. Every foreign -> home leg has a 10:15 and a 20:05 departure.
+the local window filter must drop. Every leg from an origin in
+``ORIGIN_OFFSET`` to a foreign airport has a cheap 07:10 departure and a dearer
+18:40 departure, so ``--depart-after 15`` (or 17) drops the cheap one. Every
+leg back has a 10:15 and a 20:05 departure.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ BASE_PRICE = {
     "PMI": 45.0,
     "AMS": 52.0,
 }
-HOME_OFFSET = {"FRA": 0.0, "STR": 6.0}
+ORIGIN_OFFSET = {"FRA": 0.0, "STR": 6.0}
 AIRLINES = (("LH", "Lufthansa"), ("FR", "Ryanair"), ("VY", "Vueling"))
 
 
@@ -131,17 +132,17 @@ def _at(day: date, hour: int, minute: int) -> datetime:
 
 def one_way_price(origin: str, destination: str, day: date) -> float:
     """The dearer of the two daily prices of a leg (the evening outbound)."""
-    if origin in HOME_OFFSET:
-        home, foreign = origin, destination
+    if origin in ORIGIN_OFFSET:
+        start, foreign = origin, destination
     else:
-        home, foreign = destination, origin
+        start, foreign = destination, origin
     swing = (day.toordinal() + sum(ord(ch) for ch in foreign)) % 5 * 9.0
-    return BASE_PRICE.get(foreign, 90.0) + HOME_OFFSET.get(home, 3.0) + swing
+    return BASE_PRICE.get(foreign, 90.0) + ORIGIN_OFFSET.get(start, 3.0) + swing
 
 
 def _leg_rows(origin: str, destination: str, day: date) -> list[FlightOption]:
     price = one_way_price(origin, destination, day)
-    if origin in HOME_OFFSET:
+    if origin in ORIGIN_OFFSET:
         # The cheap early outbound lies outside a "depart after 15/17" window.
         return [
             fake_option(origin, destination, price - 12.0, _at(day, 7, 10), 0),
@@ -217,8 +218,3 @@ def failing_batch_detail_results(
 def empty_detail_results(*args, **kwargs):
     """Google answers every request without a single flight."""
     return []
-
-
-def fake_leg_transport(home, codes, day, direction, restrictions, settings):
-    origins, destinations = (home, codes) if direction == "out" else (codes, home)
-    return fake_detail_results(origins, destinations, day, restrictions, settings)

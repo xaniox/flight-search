@@ -49,7 +49,7 @@ def prepared_destination_codes(choice):
             return_days=("sun",),
             min_nights=2,
             max_nights=2,
-            home=("FRA", "STR"),
+            origins=("FRA", "STR"),
             destination=choice,
             center=KARLSRUHE,
             settings=SearchSettings(),
