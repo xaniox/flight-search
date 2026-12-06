@@ -44,7 +44,6 @@ from flight_search.config import (
     SearchSettings,
 )
 from flight_search.destinations import (
-    BrowserDestinationChoice,
     DestinationChoice,
     UnknownRegionError,
     resolve_regions,
@@ -1125,7 +1124,7 @@ def _oneway_query(args) -> OnewayQuery:
         start=args.start,
         end=args.end,
         depart_days=(args.depart_days,) if args.depart_days else (),
-        destination=_browser_choice(_destination_choice(args)),
+        destination=_destination_choice(args),
         center=args.center,
         depart_after=args.depart_after,
         depart_before=args.depart_before,
@@ -1134,21 +1133,6 @@ def _oneway_query(args) -> OnewayQuery:
         settings=_build_settings(args),
         batch_size=args.batch_size,
         concurrency=args.concurrency,
-    )
-
-
-def _browser_choice(
-    choice: DestinationChoice, *, configured_default: tuple[str, ...] = ()
-) -> BrowserDestinationChoice:
-    """``choice`` as the choice of one-way and the browser."""
-    return BrowserDestinationChoice(
-        regions=choice.regions,
-        countries=choice.countries,
-        codes=choice.codes,
-        configured_default=configured_default,
-        exclude_codes=choice.exclude_codes,
-        include_small=choice.include_small,
-        exclude_countries=choice.exclude_countries,
     )
 
 
@@ -1471,15 +1455,6 @@ def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
         query = _roundtrip_query(defaults)
     except UnknownRegionError as exc:
         parser.error(_region_error(defaults, exc))
-    if defaults.dest:
-        # The file's dest is the browser's configured destination (ADR 0007).
-        choice = _destination_choice(defaults)
-        query = replace(
-            query,
-            destination=_browser_choice(
-                replace(choice, codes=()), configured_default=choice.codes
-            ),
-        )
     app = create_app(
         query,
         known_regions=defaults.regions,

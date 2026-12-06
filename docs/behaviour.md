@@ -165,16 +165,17 @@ the command line.
 
 ### Form and link
 
-- **Destinations** open with the config file's `region`, `countries` and
-  `add_dest` as chips, and its `dest` as the configured destination; without
-  any the form opens with no destination, and a search answers "No
+- **Destinations** open with the config file's `region` and `countries` as
+  chips, and its `dest` and `add_dest` as airport chips; without any the
+  form opens with no destination, and a search answers "No
   destination airports selected." at the destination field. The regions on
   offer are `europe` and those of the config file, united like on the command
   line.
 - The group **Airports** adds single destination airports to
   the chosen regions and countries in both modes, like `--add-dest`. Each
   chosen airport is fetched alone per day (one-way) or per day and direction
-  (round trip), and a configured `add_dest` shows there as removable airports.
+  (round trip), and a configured `dest` or `add_dest` shows there as
+  removable airports.
   Airport suggestions list every airport, whatever the **Airlines** filter
   holds.
 - Each mode keeps its own form, including unsent edits, across reloads and
@@ -188,8 +189,9 @@ the command line.
   `?mode=roundtrip&origin=MUC&start=2027-02-10&end=2027-03-01&countries=GR&airlines=A3,OA`.
   The link uses the snake_case names of the CLI options (`origin`, `region`,
   `countries`, `dest`, `airlines`, …), separates lists with commas and leaves
-  out empty fields; the configured destination is `region=configured`, allowed
-  codeshares are `allow_codeshare=true`. An opened link fills the form of its
+  out empty fields; allowed codeshares are `allow_codeshare=true`. A region the
+  link or saved form names that the config file no longer defines, such as
+  `region=configured`, is dropped. An opened link fills the form of its
   mode but does not search. A field the link leaves out opens empty, not with
   your configured default; unknown parameters are ignored; a past date stays
   in the form and gets an error at its field when you search. A reload keeps
@@ -414,8 +416,7 @@ The config file `~/.config/flight-search/config.toml` (or
 - The run stops with exit code 2 on an unknown key (also inside `home` or a
   region, and `start`/`end`, which are set per search), a value of the wrong
   type, a `home` outside -90..90 / -180..180, a file that cannot be read or is
-  not UTF-8, a region named `europe` (built in) or `configured` (reserved for
-  the configured destination of the browser), a region name that is empty,
+  not UTF-8, a region named `europe` (built in), a region name that is empty,
   contains a comma or starts or ends with whitespace, a region without
   `countries` and `within_km`, or a `within_km` that is not a positive
   number.

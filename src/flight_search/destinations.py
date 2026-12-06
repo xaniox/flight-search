@@ -40,23 +40,6 @@ class DestinationChoice:
     exclude_countries: frozenset[str] = frozenset()
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class BrowserDestinationChoice:
-    """A choice of the browser or of one-way, with the configured destination.
-
-    ``configured_default`` holds the codes of the config file's ``dest``, the
-    browser's preset (ADR 0007); they are named airports like ``codes``.
-    """
-
-    regions: Mapping[str, Region] = field(default_factory=dict)
-    countries: frozenset[str] = frozenset()
-    codes: tuple[str, ...] = ()
-    configured_default: tuple[str, ...] = ()
-    exclude_codes: frozenset[str] = frozenset()
-    include_small: bool = False
-    exclude_countries: frozenset[str] = frozenset()
-
-
 @dataclass(frozen=True, slots=True)
 class Selection:
     """The selected airports, sorted by IATA code, and the warnings.
@@ -97,22 +80,23 @@ def in_region(airport: AirportInfo, region: Region, *, center: Coordinate) -> bo
 
 
 def select_destinations(
-    choice: DestinationChoice | BrowserDestinationChoice,
+    choice: DestinationChoice,
     *,
     airports: tuple[AirportInfo, ...],
     center: Coordinate,
+    origins: Iterable[str] = (),
 ) -> Selection:
     """The airports of ``choice``; ``center`` is where ``within_km`` counts from.
+
+    The search's ``origins`` are never destinations: they join
+    ``exclude_codes``.
 
     Regions and countries draw from the pool: no small airport unless
     ``include_small``, no airport of ``exclude_countries``. Airports named by
     code come from the whole snapshot; an unknown code is a warning.
     """
-    named_codes = choice.codes
-    if isinstance(choice, BrowserDestinationChoice):
-        named_codes = (*choice.configured_default, *choice.codes)
     by_code = {airport.iata: airport for airport in airports}
-    named_codes = tuple(dict.fromkeys(code.upper() for code in named_codes))
+    named_codes = tuple(dict.fromkeys(code.upper() for code in choice.codes))
     warnings = tuple(
         f"Unknown or unsupported destination code: {code}"
         for code in named_codes
@@ -132,7 +116,7 @@ def select_destinations(
             )
         )
     }
-    chosen = (broad | named) - choice.exclude_codes
+    chosen = (broad | named) - choice.exclude_codes - frozenset(origins)
     return Selection(
         destinations=tuple(by_code[code] for code in sorted(chosen)),
         explicit=frozenset(named & chosen),

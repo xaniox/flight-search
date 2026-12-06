@@ -274,14 +274,13 @@ function opened(search) {
 // The fields of `form` a link of `mode` carries.
 function shown(form, mode) {
   const fields = { ...form };
-  delete fields.destinationChanged;
   if (mode === 'oneway') for (const name of ROUNDTRIP_ONLY) delete fields[name];
   return fields;
 }
 
 const params = (link) => [...new URLSearchParams(link)];
 
-test('the request body sends the destination only once it changed', () => {
+test('the request body always sends the three destination lists', () => {
   const link =
     '?mode=roundtrip&origin=FRA&start=2027-03-19&end=2027-04-04&region=europe' +
     '&depart_days=fri&return_days=sun&min_nights=2&max_nights=2' +
@@ -297,15 +296,19 @@ test('the request body sends the destination only once it changed', () => {
     max_nights: 2,
     airlines: [],
     allow_codeshare: true,
+    region: ['europe'],
+    countries: [],
+    dest: [],
     depart_after: '06:00',
     depart_before: null,
     return_depart_after: null,
     return_arrive_before: null,
   });
-  const changed = searchFields(opened(`${link}&countries=GR`));
+  // A cleared destination is sent as empty lists, not left to the defaults.
+  const cleared = searchFields(opened('?mode=oneway&origin=FRA'), 'oneway');
   assert.deepEqual(
-    [changed.region, changed.countries, changed.dest],
-    [['europe'], ['GR'], []],
+    [cleared.region, cleared.countries, cleared.dest],
+    [[], [], []],
   );
 });
 
@@ -425,32 +428,23 @@ test('unknown parameters of a link are ignored, the old names too', () => {
   );
 });
 
-// The configured destination is the region `configured` in the form and in
-// the query; config.toml cannot name a region so, and every
-// other region keeps its name.
-const REGIONS = ['configured', 'europe', 'levant', '@configured', '@levant'];
+// A region keeps its name in the form and in the query; a region the
+// catalogs do not offer drops.
+const REGIONS = ['europe', 'levant', 'configured', '@levant'];
 
 function regionTrip(region) {
   const store = createStore();
   store.mode = 'oneway';
   const form = restoreForm(
     store,
-    { ...DEFAULTS, region: ['configured'] },
+    DEFAULTS,
     { ...CHOICES, region: REGIONS },
     linkedForm(`?mode=oneway&region=${encodeURIComponent(region)}`).entries,
   );
   return { form, link: formLink(form, 'oneway') };
 }
 
-test('region=configured is the configured destination there and back', () => {
-  const { form, link } = regionTrip('configured');
-
-  assert.deepEqual(form.region, ['configured']);
-  assert.deepEqual(new URLSearchParams(link).getAll('region'), ['configured']);
-  assert.equal(form.destinationChanged, false);
-});
-
-for (const region of REGIONS.slice(1)) {
+for (const region of REGIONS) {
   test(`the region ${region} keeps its name there and back`, () => {
     const { form, link } = regionTrip(region);
 
@@ -458,6 +452,13 @@ for (const region of REGIONS.slice(1)) {
     assert.deepEqual(new URLSearchParams(link).getAll('region'), [region]);
   });
 }
+
+test('a region the catalogs do not offer drops there and back', () => {
+  const { form, link } = regionTrip('nowhere');
+
+  assert.deepEqual(form.region, []);
+  assert.deepEqual(new URLSearchParams(link).getAll('region'), []);
+});
 
 // Allowed codeshares are `allow_codeshare=true`, as in config.toml and the
 // JSON API; off, the parameter is missing; only `true` reads as on.

@@ -94,9 +94,8 @@ function laterDate(earliest, start) {
 // The destination picker prefixes its values with their form field
 // (destinationPick). The defaults of the server config are the form defaults.
 function fromCatalogs(data) {
-  const { defaults, configured_destination: preset } = data;
-  const labelForRegion = (code) =>
-    code === preset?.id ? preset.label : regions.get(code) || code;
+  const { defaults } = data;
+  const labelForRegion = (code) => regions.get(code) || code;
   const airport = ({ code, name, city, country }) => ({
     value: code,
     label: `${code} · ${name}`,
@@ -107,7 +106,7 @@ function fromCatalogs(data) {
   });
   const airports = data.airports.map(airport);
   // Individual destination airports join regions and countries in both
-  // modes; a configured add_dest is preselected.
+  // modes; a configured dest or add_dest is preselected.
   const destinationAirports = airports.map((option) => ({
     ...option,
     value: destinationValue('dest', option.value),
@@ -299,9 +298,8 @@ export default {
     }
 
     // A choice in a picker saves the form; the pickers are no form controls.
-    function onPick(name) {
+    function onPick() {
       if (!ready.value) return;
-      if (name === 'destination') form.value.destinationChanged = true;
       saveForm(store);
       edits.value += 1;
     }
@@ -412,7 +410,7 @@ export default {
           placeholder="Choose origins"
           :options="groups.origin"
           :error="errors.byField.origin"
-          @update:model-value="onPick('origin')"
+          @update:model-value="onPick()"
         />
         <div v-for="date in dateFields" :key="date.name" class="field">
           <label
@@ -446,7 +444,7 @@ export default {
           placeholder="Choose region or country"
           :options="groups.destination"
           :error="errors.byField.destination"
-          @update:model-value="onPick('destination')"
+          @update:model-value="onPick()"
         />
         <picker-field
           v-model="form.airlines"
@@ -454,7 +452,7 @@ export default {
           label="Airlines"
           placeholder="All airlines"
           :options="groups.airlines"
-          @update:model-value="onPick('airlines')"
+          @update:model-value="onPick()"
         />
       </div>
       <div class="form-footer">

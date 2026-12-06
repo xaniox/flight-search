@@ -41,9 +41,10 @@ batches per date for the default origins). How the user chooses is in
    destination field. Loading rejects an own region with an empty name, a
    comma or surrounding whitespace in its name, no countries and no
    `within_km`, or a `within_km` that is not a finite positive number.
-6. **The browser's configured destination is the config's `dest`.** It
-   stays the preset `configured` of the form (ADR 0007); the config's
-   regions, countries and `add_dest` are plain form defaults.
+6. **The browser has no preset.** The config's regions and countries are
+   the form's region and country defaults, its `dest` and `add_dest` its
+   airports (ADR 0007), so the browser and one-way take the same choice as
+   the command line.
 
 Why: one rule for every surface is easier to predict than replacement
 rules that differ per command, and a radius as a region makes `weekend` an
@@ -64,6 +65,10 @@ ordinary own region instead of a special case.
   selects the same airports for a home in Europe.
 - **`europe` as its own membership function.** A second form of a region
   beside the config regions.
+- **A browser preset for the config's `dest` beside own regions.** A fourth
+  form of a choice with its own selection rules, a reserved region name and
+  a client that sent the destination only once it differed from the
+  preset; an own region names the same airports.
 
 ## Consequences
 

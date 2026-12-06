@@ -25,10 +25,7 @@ from flight_search.deep_search import (
     deep_search_choices,
     plan_deep_search,
 )
-from flight_search.destinations import (
-    BrowserDestinationChoice,
-    resolve_regions,
-)
+from flight_search.destinations import resolve_regions
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import SearchCancelled
 from flight_search.oneway import (
@@ -41,7 +38,6 @@ from flight_search.oneway import (
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import FetchFailed, SearchResult, run_search
-from flight_search.settings_file import CONFIGURED_REGION
 from flight_search.web_results import (
     OutboundProjection,
     confirmed_pairs,
@@ -407,9 +403,8 @@ def _input_error(exc: ValueError) -> dict[str, str]:
     return answer
 
 
-def _json_defaults(defaults: RoundtripQuery) -> tuple[dict, dict | None]:
-    """The form defaults under the names of the request body, and the
-    configured destination preset, if the config names a ``dest``."""
+def _json_defaults(defaults: RoundtripQuery) -> dict:
+    """The form defaults under the names of the request body."""
     fields = {
         name: getattr(defaults, name)
         for name in _TIME_FIELDS | _INT_FIELDS | {"start", "end", "allow_codeshare"}
@@ -423,29 +418,18 @@ def _json_defaults(defaults: RoundtripQuery) -> tuple[dict, dict | None]:
     fields["airlines"] = [code.upper() for code in fields["airlines"]]
 
     choice = defaults.destination
-    regions = list(choice.regions)
-    preset = None
-    if isinstance(choice, BrowserDestinationChoice) and choice.configured_default:
-        # config.toml cannot name a region so (ADR 0007).
-        preset = {
-            "id": CONFIGURED_REGION,
-            "label": f"Configured · {', '.join(choice.configured_default)}",
-        }
-        regions = [CONFIGURED_REGION, *regions]
     return {
         **fields,
-        "region": regions,
+        "region": list(choice.regions),
         "countries": sorted(choice.countries),
         "dest": list(dict.fromkeys(code.upper() for code in choice.codes)),
-    }, preset
+    }
 
 
 def _parse_fields(
     fields: dict,
     defaults: RoundtripQuery,
     known_regions: Mapping[str, Region],
-    default_fields: dict,
-    preset: dict | None,
     *,
     search_type: str,
 ) -> RoundtripQuery:
@@ -483,50 +467,33 @@ def _parse_fields(
             dict.fromkeys(code.upper() for code in changes["origins"])
         )
     if _DESTINATION_FIELDS & changes.keys():
-        source = defaults.destination
-        regions = changes.pop("region", default_fields["region"])
-        preset_id = preset["id"] if preset else None
-        changes["destination"] = BrowserDestinationChoice(
-            regions=resolve_regions(
-                (region for region in regions if region != preset_id), known_regions
-            ),
-            configured_default=source.configured_default
-            if isinstance(source, BrowserDestinationChoice) and preset_id in regions
-            else (),
-            countries=frozenset(
-                code.upper()
-                for code in changes.pop("countries", default_fields["countries"])
-            ),
-            codes=tuple(
-                dict.fromkeys(
-                    code.upper() for code in changes.pop("dest", default_fields["dest"])
-                )
-            ),
-            include_small=source.include_small,
-            exclude_codes=source.exclude_codes,
-            exclude_countries=source.exclude_countries,
-        )
+        # A field left out keeps the default's part; excludes and include_small
+        # stay those of the config.
+        choice = defaults.destination
+        if "region" in changes:
+            choice = replace(
+                choice, regions=resolve_regions(changes.pop("region"), known_regions)
+            )
+        if "countries" in changes:
+            countries = changes.pop("countries")
+            choice = replace(choice, countries=frozenset(c.upper() for c in countries))
+        if "dest" in changes:
+            codes = changes.pop("dest")
+            choice = replace(
+                choice, codes=tuple(dict.fromkeys(c.upper() for c in codes))
+            )
+        changes["destination"] = choice
     return replace(defaults, **changes)
 
 
 def _oneway_query(query: RoundtripQuery) -> OnewayQuery:
     """The one-way query of a parsed form."""
-    source = query.destination
     return OnewayQuery(
         origins=query.origins,
         start=query.start,
         end=query.end,
         depart_days=query.depart_days,
-        destination=source
-        if isinstance(source, BrowserDestinationChoice)
-        else BrowserDestinationChoice(
-            regions=source.regions,
-            countries=source.countries,
-            codes=source.codes,
-            exclude_codes=source.exclude_codes,
-            include_small=source.include_small,
-            exclude_countries=source.exclude_countries,
-        ),
+        destination=query.destination,
         center=query.center,
         depart_after=query.depart_after,
         depart_before=query.depart_before,
@@ -555,7 +522,7 @@ def create_app(
         MAX_CONTENT_LENGTH=16 * 1024, TRUSTED_HOSTS=["localhost", "127.0.0.1"]
     )
     known_regions = dict(known_regions)
-    default_fields, preset = _json_defaults(defaults)
+    default_fields = _json_defaults(defaults)
     runs: dict[str, _SearchRun] = {}
     runs_lock = Lock()
     comparison_lock = Lock()
@@ -596,16 +563,12 @@ def create_app(
             return jsonify(error=str(exc)), 500
 
         query_defaults = current_defaults(date.today())
-        region_ids = list(known_regions)
-        if preset:
-            region_ids.insert(0, preset["id"])
         return jsonify(
             airports=[
                 {"code": a.iata, "name": a.name, "city": a.city, "country": a.country}
                 for a in airports
             ],
-            regions=region_ids,
-            configured_destination=preset,
+            regions=list(known_regions),
             countries=sorted({airport.country for airport in airports}),
             airlines=[
                 {"code": code, "name": name} for code, name in fli_api.airlines()
@@ -646,8 +609,6 @@ def create_app(
                 fields,
                 query_defaults,
                 known_regions,
-                default_fields,
-                preset,
                 search_type=search_type,
             )
             plan = (

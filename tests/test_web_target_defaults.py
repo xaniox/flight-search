@@ -2,11 +2,12 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
 import waitress
 from airport_factory import airport
 from test_web import start_search, wait_for_final_state
 
-from flight_search import cli
+from flight_search import cli, web
 from flight_search.config import BUILT_IN_REGIONS, KARLSRUHE, Region, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
@@ -73,12 +74,39 @@ def test_configured_regions_and_countries_are_plain_form_defaults_that_unite():
     ]
 
 
-def test_without_a_configured_destination_the_form_opens_empty(
-    monkeypatch, xdg_config_home
+@pytest.mark.parametrize(
+    ("key", "chips"),
+    [(None, []), ("dest", ["LIS", "SXB"]), ("add_dest", ["LIS", "SXB"])],
+    ids=["no-destination-key", "dest", "add_dest"],
+)
+def test_the_form_opens_with_any_configured_dest_airports_as_chips(
+    monkeypatch, xdg_config_home, key, chips
 ):
+    if key is not None:
+        path = xdg_config_home / "flight-search" / "config.toml"
+        path.parent.mkdir(parents=True)
+        path.write_text(f'{key} = ["LIS", "SXB"]\n', encoding="utf-8")
+    runner = Mock(return_value=SimpleNamespace(itineraries=list))
+    create_app = web.create_app
+
+    def create_test_app(*args, **kwargs):
+        return create_app(
+            *args,
+            **kwargs,
+            search_runner=runner,
+            airport_loader=lambda *, include_small: AIRPORTS,
+        )
+
     serve = Mock()
+    monkeypatch.setattr(web, "create_app", create_test_app)
     monkeypatch.setattr(waitress, "serve", serve)
     assert cli.main(["web"]) == 0
     client = serve.call_args.args[0].test_client()
-    defaults = client.get("/api/catalogs").get_json()["defaults"]
-    assert (defaults["region"], defaults["countries"], defaults["dest"]) == ([], [], [])
+    catalog = client.get("/api/catalogs").get_json()
+    defaults = catalog["defaults"]
+    assert (defaults["region"], defaults["countries"], defaults["dest"]) == (
+        [],
+        [],
+        chips,
+    )
+    assert catalog["regions"] == ["europe"]

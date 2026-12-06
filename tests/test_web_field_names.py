@@ -4,7 +4,7 @@ The request body of ``/api/estimate`` and ``/api/searches`` and the defaults of
 ``/api/catalogs`` use ``origin``, ``airlines``, ``region``, ``countries`` and
 ``dest``; ``web.py`` translates them to the core's names. An old name is not
 read: a body with one is rejected instead of searching with the configured
-destination behind the sender's back.
+defaults behind the sender's back.
 """
 
 from unittest.mock import Mock
@@ -12,7 +12,7 @@ from unittest.mock import Mock
 import pytest
 from fake_flights import use_provider
 from test_web import app_for
-from test_web_destination_airports import DEST_PRESET, client_for
+from test_web_destination_airports import client_for
 
 OLD_NAMES = {
     "from": ["FRA"],
@@ -67,13 +67,9 @@ def test_max_requests_is_an_unknown_search_field(fetch):
     fetch.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "destination", [None, DEST_PRESET], ids=["region", "configured-preset"]
-)
-def test_catalog_defaults_are_a_valid_request_body(destination):
-    """``defaults`` holds exactly the
-    fields of the request body, also with a configured destination preset."""
-    client = client_for(Mock(), destination)
+def test_catalog_defaults_are_a_valid_request_body():
+    """``defaults`` holds exactly the fields of the request body."""
+    client = client_for(Mock())
     defaults = client.get("/api/catalogs").get_json()["defaults"]
 
     estimate = client.post("/api/estimate", json={"type": "roundtrip", **defaults})

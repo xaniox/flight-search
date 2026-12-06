@@ -18,7 +18,6 @@ from flight_search.dates import (
     unique_dates,
 )
 from flight_search.destinations import (
-    BrowserDestinationChoice,
     DestinationChoice,
     Selection,
     select_destinations,
@@ -70,7 +69,7 @@ class RoundtripQuery:
     min_nights: int
     max_nights: int
     origins: tuple[str, ...]
-    destination: DestinationChoice | BrowserDestinationChoice
+    destination: DestinationChoice
     center: Coordinate
     settings: SearchSettings
     max_requests: int
@@ -106,7 +105,7 @@ class RoundtripPlan:
 
 def resolve_roundtrip_destinations(
     origins: tuple[str, ...],
-    choice: DestinationChoice | BrowserDestinationChoice,
+    choice: DestinationChoice,
     *,
     center: Coordinate,
     airport_loader: AirportLoader,
@@ -124,8 +123,9 @@ def resolve_roundtrip_destinations(
     if not origins:
         raise ValueError("At least one origin airport is required")
 
-    choice = replace(choice, exclude_codes=choice.exclude_codes | frozenset(origins))
-    selection = select_destinations(choice, airports=airports, center=center)
+    selection = select_destinations(
+        choice, airports=airports, center=center, origins=origins
+    )
     return replace(selection, warnings=(*warnings, *selection.warnings))
 
 

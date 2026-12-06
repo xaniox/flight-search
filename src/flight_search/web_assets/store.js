@@ -69,7 +69,7 @@ const fieldOrder = [
 ];
 
 export function emptyForm() {
-  const form = { allow_codeshare: false, destinationChanged: false };
+  const form = { allow_codeshare: false };
   for (const name of fieldOrder) form[name] = [];
   for (const name of [...textFields, ...timeNames]) form[name] = '';
   return form;
@@ -142,13 +142,6 @@ function restoredForm(mode, defaults, choices, saved, source) {
         ? [...source[name]]
         : source[name];
   }
-  // Each destination list is compared with its default as a set.
-  form.destinationChanged = destinationFields.some(
-    (name) =>
-      form[name].length !== defaults[name].length ||
-      form[name].some((value) => !defaults[name].includes(value)),
-  );
-  if (!saved && source?.destinationChanged) form.destinationChanged = true;
   return form;
 }
 
@@ -197,9 +190,6 @@ export function saveForm(store) {
 // `mode` and the fields under the names of the CLI
 // options in snake_case, lists separated by commas, empty fields left out. A
 // field the query leaves out is empty, not the default.
-// A region keeps its name: the configured destination of config.toml is the
-// region `configured` in the form and in the query, a name config.toml cannot
-// give a region (ADR 0007).
 
 // The query of `form` in `mode` as a link, `?mode=…&origin=…`. Commas and
 // colons stay unescaped, so that the address reads like the CLI.
@@ -284,9 +274,8 @@ export function pickedDestination(values) {
   return lists;
 }
 
-// The body of search and estimate requests. The destination lists go along
-// only once the destination differs from, or was changed away from, the
-// configured one.
+// The body of search and estimate requests. The three destination lists
+// always go along, so a cleared destination stays empty.
 export function searchFields(form, mode = 'roundtrip') {
   const fields = {
     start: form.start,
@@ -301,9 +290,7 @@ export function searchFields(form, mode = 'roundtrip') {
     fields.min_nights = form.min_nights === '' ? null : Number(form.min_nights);
     fields.max_nights = form.max_nights === '' ? null : Number(form.max_nights);
   }
-  if (form.destinationChanged) {
-    for (const name of destinationFields) fields[name] = [...form[name]];
-  }
+  for (const name of destinationFields) fields[name] = [...form[name]];
   for (const name of timeNames) {
     if (mode === 'roundtrip' || !roundtripOnly.has(name))
       fields[name] = form[name] || null;

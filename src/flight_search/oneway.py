@@ -34,7 +34,7 @@ from flight_search.config import (
 )
 from flight_search.dates import parse_date, parse_weekdays
 from flight_search.destinations import (
-    BrowserDestinationChoice,
+    DestinationChoice,
     Selection,
     select_destinations,
 )
@@ -83,9 +83,7 @@ class OnewayQuery:
     end: str
     depart_days: tuple[str, ...] = ()
     """Empty means every weekday."""
-    destination: BrowserDestinationChoice = field(
-        default_factory=BrowserDestinationChoice
-    )
+    destination: DestinationChoice = field(default_factory=DestinationChoice)
     center: Coordinate = KARLSRUHE
     depart_after: str | None = None
     depart_before: str | None = None
@@ -219,14 +217,12 @@ def _destinations(
 ) -> Selection:
     """The query's destinations without its origins.
 
-    The codes named one by one, chosen or from the configured preset, are
-    explicit as in roundtrip (``Selection.explicit``).
+    The codes named one by one are explicit as in roundtrip
+    (``Selection.explicit``).
     """
-    choice = replace(
-        query.destination,
-        exclude_codes=frozenset(origins) | query.destination.exclude_codes,
+    return select_destinations(
+        query.destination, airports=catalogue, center=query.center, origins=origins
     )
-    return select_destinations(choice, airports=catalogue, center=query.center)
 
 
 def prepare_oneway(

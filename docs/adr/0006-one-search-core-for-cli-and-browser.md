@@ -41,7 +41,8 @@ additionally as background jobs with progress, cancel and deep search
 ## Consequences
 
 CLI and browser share one planner and one search, so the same query gets
-the same estimate and the same search. What the adapters add differs: the
+the same estimate and the same search, and the same destination choice
+selects the same airports in both adapters (ADR 0016). What the adapters add differs: the
 CLI enforces a request budget and can add the round-trip fare comparison,
 the browser only warns and adds deep search (ADR 0005). A new search
 option touches the core, both adapters and the field mapping in `web.py`

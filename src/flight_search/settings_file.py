@@ -18,10 +18,6 @@ from pathlib import Path
 
 from flight_search.config import BUILT_IN_REGIONS, Coordinate, Region
 
-# The browser's name for the configured destination, in its form and its link
-# (ADR 0007); config.toml cannot name a region so.
-CONFIGURED_REGION = "configured"
-
 
 class ConfigError(ValueError):
     """The config file cannot be used; the message names the file."""
@@ -145,10 +141,6 @@ def _regions(value: object, path: Path) -> dict[str, Region]:
     for name, region in value.items():
         if name in BUILT_IN_REGIONS:
             raise ConfigError(f"{path}: region {name!r} is built in")
-        if name == CONFIGURED_REGION:
-            raise ConfigError(
-                f"{path}: region {name!r} is reserved for the configured destination"
-            )
         # --region takes a comma-separated list of names.
         if not name or "," in name or name != name.strip():
             raise ConfigError(
