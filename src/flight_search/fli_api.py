@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
@@ -64,6 +65,18 @@ class ProviderError(RuntimeError):
         self.status_code = status_code
         self.kind = kind
         """The provider's name for the failure, used where no status code is known."""
+
+
+@dataclass(frozen=True, slots=True)
+class VendorOffer:
+    """One bookable vendor row for an itinerary, without provider types."""
+
+    vendor: str | None
+    price: float
+    currency: str | None
+    airline_direct: bool
+    fare_name: str | None = None
+    booking_url: str | None = None
 
 
 class RequestBudget:
@@ -248,6 +261,9 @@ def _option_from_result(result: Any) -> FlightOption | None:
                 aircraft=getattr(leg, "aircraft", None),
                 overnight=bool(getattr(leg, "overnight", False)),
                 operating_airline=_operating_code(leg),
+                operating_airline_reported=(
+                    getattr(leg, "operating_airline", None) is not None
+                ),
             )
         )
     return FlightOption(
@@ -337,6 +353,53 @@ def roundtrip_price(
         if best is None or price < best:
             best = float(price)
     return best
+
+
+def parse_booking_offers(
+    body: str | bytes | Sequence[str | bytes] | None,
+) -> list[VendorOffer]:
+    """Parse one or more ``GetBookingResults`` bodies into priced vendor rows.
+
+    The browser transport receives the bodies; this is the only module that
+    knows their wire format. Unpriced or malformed rows are ignored.
+    """
+    if not body:
+        return []
+    from fli.search._decoders import parse_booking_chunk
+    from fli.search._wire import iter_wrb_chunks
+
+    bodies = [body] if isinstance(body, (str, bytes)) else list(body)
+    offers: list[VendorOffer] = []
+    try:
+        for item in bodies:
+            if not item:
+                continue
+            for chunk in iter_wrb_chunks(item):
+                for option in parse_booking_chunk(chunk):
+                    if option.price is None:
+                        continue
+                    offers.append(
+                        VendorOffer(
+                            vendor=option.vendor_name,
+                            price=float(option.price),
+                            currency=option.currency,
+                            airline_direct=bool(option.is_airline_direct),
+                            fare_name=option.fare_name,
+                            booking_url=option.booking_url,
+                        )
+                    )
+    except SearchClientError as exc:
+        raise _provider_error(exc) from exc
+    except (TypeError, ValueError, KeyError) as exc:
+        raise ValueError(f"Unreadable booking response: {exc}") from exc
+    return offers
+
+
+def socs_cookie() -> str:
+    """The consent cookie the provider's page expects in the browser."""
+    from fli.search.client import SOCS_COOKIE
+
+    return SOCS_COOKIE
 
 
 def _seat_value(cabin: str) -> int:
