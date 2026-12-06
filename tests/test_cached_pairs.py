@@ -24,7 +24,7 @@ from test_confirm_more import (
     city_pairs,
     deep_search,
 )
-from test_oneway import FRI, Transport, _city, _oneway, _prepare, _run
+from test_oneway import FRI, Transport, _city, _greece, _oneway, _prepare, _run
 from test_search import _request
 from test_web import start_search, wait_for_final_state
 from test_web_deep_search import deep_url, launch_all, wait_for_completion
@@ -347,7 +347,7 @@ def test_a_oneway_city_missing_from_the_result_is_not_loaded(monkeypatch, tmp_pa
 
 def test_oneway_estimate_counts_only_uncached_fetches(monkeypatch, tmp_path):
     oneway = _oneway()
-    plan = _prepare(airports=("SKG",), concurrency=1)
+    plan = _prepare(destination=_greece(codes=("SKG",)), concurrency=1)
     directory = tmp_path / "cache"
     cache = Cache(directory=directory, ttl=HOUR)
 
@@ -355,7 +355,7 @@ def test_oneway_estimate_counts_only_uncached_fetches(monkeypatch, tmp_path):
     _run(monkeypatch, tmp_path, plan, Transport(), cache=cache)
 
     assert oneway.uncached_requests(plan, cache) == 0
-    reordered = _prepare(airports=("SKG",), origins=("PFO", "LCA"))
+    reordered = _prepare(destination=_greece(codes=("SKG",)), origins=("PFO", "LCA"))
     assert oneway.uncached_requests(reordered, cache) == 0
     off = Cache(directory=directory, ttl=HOUR, enabled=False)
     assert oneway.uncached_requests(plan, off) == plan.estimated_requests

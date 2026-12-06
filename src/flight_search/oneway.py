@@ -8,7 +8,6 @@ grouped by destination city.
 from __future__ import annotations
 
 import threading
-from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -28,7 +27,6 @@ from flight_search.combine import (
     option_rank,
 )
 from flight_search.config import (
-    DEFAULT_MAX_DISTANCE_KM,
     KARLSRUHE,
     WEEKDAY_NAMES,
     Coordinate,
@@ -37,7 +35,6 @@ from flight_search.config import (
 from flight_search.dates import parse_date, parse_weekdays
 from flight_search.destinations import (
     BrowserDestinationChoice,
-    DestinationChoice,
     explicit_codes,
     select_destinations,
 )
@@ -86,22 +83,10 @@ class OnewayQuery:
     end: str
     depart_days: tuple[str, ...] = ()
     """Empty means every weekday."""
-    regions: tuple[str, ...] = ()
-    """Chosen regions, united with ``countries``."""
-    countries: frozenset[str] = frozenset()
-    configured_regions: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    destination: BrowserDestinationChoice = field(
+        default_factory=BrowserDestinationChoice
+    )
     center: Coordinate = KARLSRUHE
-    max_distance_km: float | None = DEFAULT_MAX_DISTANCE_KM
-    """The radius of the region ``weekend`` around ``center``, as in roundtrip."""
-    airports: tuple[str, ...] = ()
-    """Explicitly chosen destination airports, each fetched alone."""
-    configured_destination: DestinationChoice | None = None
-    """The browser's configured destination preset, if one was selected."""
-    exclude_countries: frozenset[str] = frozenset()
-    exclude_codes: frozenset[str] = frozenset()
-    """Airports left out of the broad and the explicit destinations."""
-    include_small: bool = False
-    """Let small airports join the broad destinations; named ones always count."""
     depart_after: str | None = None
     depart_before: str | None = None
     airline_codes: tuple[str, ...] = ()
@@ -237,23 +222,16 @@ def _destinations(
     The codes named one by one, chosen or from the configured preset, are
     explicit as in roundtrip (``explicit_codes``).
     """
-    choice = BrowserDestinationChoice(
-        regions=query.regions,
-        countries=query.countries,
-        codes=query.airports,
-        configured_regions=query.configured_regions,
-        configured_default=query.configured_destination,
-        max_distance_km=query.max_distance_km,
-        exclude_codes=frozenset(origins) | query.exclude_codes,
-        include_small=query.include_small,
-        exclude_countries=query.exclude_countries,
+    choice = replace(
+        query.destination,
+        exclude_codes=frozenset(origins) | query.destination.exclude_codes,
     )
     try:
         selected, warnings = select_destinations(
             choice, airports=catalogue, center=query.center
         )
     except ValueError as exc:
-        raise OnewayError(str(exc), field="regions") from exc
+        raise OnewayError(str(exc), field="destination") from exc
     named = explicit_codes(choice)
     return selected, tuple(a for a in selected if a.iata in named), warnings
 
@@ -287,7 +265,7 @@ def prepare_oneway(
         raise OnewayError(
             "No destination airports selected.",
             warnings=tuple(warnings),
-            field="regions",
+            field="destination",
         )
 
     size = destination_batch_size(len(origins), query.batch_size)

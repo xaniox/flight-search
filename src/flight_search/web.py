@@ -371,7 +371,7 @@ def _city_name(payload: dict, city_key: str) -> str:
 
 # The field of a core error in the form; the destination picker `destination`
 # stands for the three destination fields (ADR 0012).
-_FORM_FIELD = {"origins": "origin", "regions": "destination"}
+_FORM_FIELD = {"origins": "origin"}
 
 
 def _plan_settings(plan: RoundtripPlan | OnewayPlan) -> SearchSettings:
@@ -533,32 +533,24 @@ def _parse_fields(
     return replace(defaults, **changes)
 
 
-def _oneway_query(
-    query: RoundtripQuery, configured_regions: Mapping[str, frozenset[str]]
-) -> OnewayQuery:
+def _oneway_query(query: RoundtripQuery) -> OnewayQuery:
+    """The one-way query of a parsed form; the config's choice is the preset."""
     source = query.destination
-    if isinstance(source, BrowserDestinationChoice):
-        regions = source.regions
-        countries = source.countries
-        airports = source.codes
-        preset = source.configured_default
-    else:
-        regions, countries, airports, preset = (), frozenset(), (), source
     return OnewayQuery(
         origins=query.origins,
         start=query.start,
         end=query.end,
         depart_days=query.depart_days,
-        regions=regions,
-        countries=countries,
-        configured_regions=configured_regions,
+        destination=source
+        if isinstance(source, BrowserDestinationChoice)
+        else BrowserDestinationChoice(
+            configured_default=source,
+            max_distance_km=source.max_distance_km,
+            exclude_codes=source.exclude_codes,
+            include_small=source.include_small,
+            exclude_countries=source.exclude_countries,
+        ),
         center=query.center,
-        max_distance_km=source.max_distance_km,
-        airports=airports,
-        configured_destination=preset,
-        exclude_countries=source.exclude_countries,
-        exclude_codes=source.exclude_codes,
-        include_small=source.include_small,
         depart_after=query.depart_after,
         depart_before=query.depart_before,
         airline_codes=query.airline_codes,
@@ -683,7 +675,7 @@ def create_app(
             )
             plan = (
                 prepare_oneway(
-                    _oneway_query(query, configured_regions),
+                    _oneway_query(query),
                     today=today,
                     airport_loader=airport_loader,
                     airline_source="airlines",

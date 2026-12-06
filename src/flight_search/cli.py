@@ -44,7 +44,11 @@ from flight_search.config import (
     KARLSRUHE,
     SearchSettings,
 )
-from flight_search.destinations import DestinationChoice, select_destinations
+from flight_search.destinations import (
+    BrowserDestinationChoice,
+    DestinationChoice,
+    select_destinations,
+)
 from flight_search.detail import add_roundtrip_comparison
 from flight_search.discover import DiscoveryAborted, plan_batches
 from flight_search.fli_api import BudgetExceeded, ProviderError
@@ -1239,16 +1243,18 @@ def _oneway_query(args) -> OnewayQuery:
         start=args.start,
         end=args.end,
         depart_days=(args.depart_days,) if args.depart_days else (),
-        regions=_csv(args.region or ""),
-        countries=frozenset(_csv_tuple(args.countries)),
-        configured_regions=args.regions,
+        destination=BrowserDestinationChoice(
+            regions=_csv(args.region or ""),
+            countries=frozenset(_csv_tuple(args.countries)),
+            # --dest is alone (DEST_CONFLICT), so both name the explicit airports.
+            codes=_csv_tuple(args.dest or args.add_dest or ""),
+            configured_regions=args.regions,
+            max_distance_km=args.max_distance_km,
+            exclude_codes=frozenset(_csv_tuple(args.exclude)),
+            include_small=args.include_small,
+            exclude_countries=frozenset(_csv_tuple(args.exclude_countries)),
+        ),
         center=args.center,
-        max_distance_km=args.max_distance_km,
-        # --dest is alone (DEST_CONFLICT), so both name the explicit airports.
-        airports=_csv_tuple(args.dest or args.add_dest or ""),
-        exclude_countries=frozenset(_csv_tuple(args.exclude_countries)),
-        exclude_codes=frozenset(_csv_tuple(args.exclude)),
-        include_small=args.include_small,
         depart_after=args.depart_after,
         depart_before=args.depart_before,
         airline_codes=tuple(args.airlines.split(",")),
