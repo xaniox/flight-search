@@ -190,9 +190,18 @@ class ComparisonTarget:
     return_date: date | None
     outbound_id: str
     return_id: str | None
+    adults: int = 1
+    search_adults: int = 1
 
     def summary(self) -> dict:
         """The target fields the browser dialog shows."""
+        shopping_total = None
+        if self.adults == self.search_adults:
+            shopping_total = round(
+                self.outbound.price
+                + (self.return_option.price if self.return_option is not None else 0.0),
+                2,
+            )
         return {
             "kind": self.kind,
             "id": self.id,
@@ -206,11 +215,8 @@ class ComparisonTarget:
                 if self.return_option is not None and self.return_date is not None
                 else None
             ),
-            "shopping_total": round(
-                self.outbound.price
-                + (self.return_option.price if self.return_option is not None else 0.0),
-                2,
-            ),
+            "adults": self.adults,
+            "shopping_total": shopping_total,
         }
 
 
@@ -258,18 +264,20 @@ def resolve_target(
     if kind == "pair":
         if not isinstance(result, SearchResult) or row is None:
             raise UnknownTarget("a pair comparison needs a search result row.")
-        return _pair_target(result, row, settings)
-    if kind == "combination":
+        resolved = _pair_target(result, row, settings)
+    elif kind == "combination":
         if outbound is None or return_id is None or outbound_projection is None:
             raise UnknownTarget(
                 "a combination comparison needs an outbound and a return row."
             )
-        return _combination_target(outbound, return_id, outbound_projection)
-    if kind == "oneway":
+        resolved = _combination_target(outbound, return_id, outbound_projection)
+    elif kind == "oneway":
         if not isinstance(result, OnewayResult) or row is None:
             raise UnknownTarget("a one-way comparison needs a one-way result row.")
-        return _oneway_target(result, row)
-    raise UnknownTarget(f"unknown comparison kind {kind!r}.")
+        resolved = _oneway_target(result, row)
+    else:
+        raise UnknownTarget(f"unknown comparison kind {kind!r}.")
+    return replace(resolved, adults=settings.adults, search_adults=settings.adults)
 
 
 def _pair_target(
