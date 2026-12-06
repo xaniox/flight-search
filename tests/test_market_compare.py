@@ -86,6 +86,8 @@ def target(one: FlightOption | None = None) -> ComparisonTarget:
         return_date=None,
         outbound_id="out",
         return_id=None,
+        adults=SETTINGS.adults,
+        search_adults=SETTINGS.adults,
     )
 
 
@@ -319,7 +321,9 @@ def test_resolve_pair_target_by_row_id():
     result = roundtrip_result()
     pair = confirmed_pairs(result, SETTINGS)[0]
 
-    target = resolve_target(result, kind="pair", row=pair.id, settings=SETTINGS)
+    target = resolve_target(
+        result, kind="pair", row=pair.id, settings=replace(SETTINGS, adults=3)
+    )
 
     assert target.kind == "pair"
     assert target.id == pair.id
@@ -329,6 +333,8 @@ def test_resolve_pair_target_by_row_id():
     assert target.return_date == RETURN_DAY
     assert target.outbound_id == _option_id(pair.itinerary.out, outbound=True)
     assert target.return_id == _option_id(pair.itinerary.ret, outbound=False)
+    assert target.adults == 3
+    assert target.search_adults == 3
 
 
 def test_resolve_combination_target_from_projection():
@@ -343,7 +349,7 @@ def test_resolve_combination_target_from_projection():
         kind="combination",
         outbound=outbound_id,
         return_id=return_id,
-        settings=SETTINGS,
+        settings=replace(SETTINGS, adults=3),
         outbound_projection=projection,
     )
 
@@ -358,6 +364,8 @@ def test_resolve_combination_target_from_projection():
     assert (target.outbound, target.return_option) == projection.pair(
         outbound_id, return_id
     )
+    assert target.adults == 3
+    assert target.search_adults == 3
 
 
 def test_resolve_combination_rejects_a_pair_the_projection_does_not_list():
@@ -380,7 +388,9 @@ def test_resolve_oneway_target_by_row_id():
     result = oneway_result()
     option_id = _option_id(result.cities[0].flights[0].option, outbound=True)
 
-    target = resolve_target(result, kind="oneway", row=option_id, settings=SETTINGS)
+    target = resolve_target(
+        result, kind="oneway", row=option_id, settings=replace(SETTINGS, adults=3)
+    )
 
     assert target.kind == "oneway"
     assert target.id == option_id
@@ -389,6 +399,8 @@ def test_resolve_oneway_target_by_row_id():
     assert target.outbound_date == DAY
     assert target.return_date is None
     assert target.return_id is None
+    assert target.adults == 3
+    assert target.search_adults == 3
 
 
 def test_resolve_unknown_target_raises_unknown_target():
@@ -407,6 +419,7 @@ def test_pair_target_summary_names_route_dates_legs_and_total():
 
     assert summary["label"] == "FRA → LIS · 2027-03-25 – 2027-03-27"
     assert summary["currency"] == "EUR"
+    assert summary["adults"] == 1
     assert summary["shopping_total"] == 180.0
     assert summary["outbound"]["route"] == "FRA → LIS"
     assert summary["outbound"]["date"] == "2027-03-25"
@@ -417,6 +430,13 @@ def test_pair_target_summary_names_route_dates_legs_and_total():
     assert summary["return"]["route"] == "LIS → FRA"
     assert summary["return"]["date"] == "2027-03-27"
     assert summary["return"]["price"] == 80.0
+
+
+def test_target_summary_hides_the_total_for_another_party_size():
+    summary = replace(target(), adults=2, search_adults=1).summary()
+
+    assert summary["adults"] == 2
+    assert summary["shopping_total"] is None
 
 
 def test_oneway_target_summary_has_no_return_leg():
