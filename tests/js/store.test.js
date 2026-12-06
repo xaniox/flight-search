@@ -220,7 +220,7 @@ test('toggling the active sort key reverses it and a different key starts ascend
 // the destination as the three lists region, countries and dest.
 
 const DEFAULTS = {
-  from: ['FRA'],
+  origin: ['FRA'],
   region: ['europe'],
   countries: [],
   dest: [],
@@ -238,20 +238,20 @@ const DEFAULTS = {
   allow_codeshare: true,
 };
 const CHOICES = {
-  from: ['BCN', 'FRA', 'MUC'],
+  origin: ['BCN', 'FRA', 'MUC'],
   region: ['europe', 'weekend'],
   countries: ['GR', 'IT'],
   dest: ['ATH'],
   airlines: ['A3', 'LH', 'OA'],
 };
 const EDITED =
-  'from=MUC,FRA&start=2027-03-20&end=2027-03-31&countries=GR&dest=ATH' +
+  'origin=MUC,FRA&start=2027-03-20&end=2027-03-31&countries=GR&dest=ATH' +
   '&airlines=A3&depart_days=thu,fri&return_days=sun&min_nights=2' +
   '&max_nights=4&depart_after=07:30&return_arrive_before=23:00' +
   '&allow_codeshare=true';
 // An example link of a round trip.
 const EXAMPLE =
-  '?mode=roundtrip&from=MUC&start=2027-02-10&end=2027-03-01&countries=GR' +
+  '?mode=roundtrip&origin=MUC&start=2027-02-10&end=2027-03-01&countries=GR' +
   '&airlines=A3,OA&depart_days=thu,fri&return_days=mon,sun&min_nights=3' +
   '&max_nights=4';
 const ROUNDTRIP_ONLY = [
@@ -283,14 +283,14 @@ const params = (link) => [...new URLSearchParams(link)];
 
 test('the request body sends the destination only once it changed', () => {
   const link =
-    '?mode=roundtrip&from=FRA&start=2027-03-19&end=2027-04-04&region=europe' +
+    '?mode=roundtrip&origin=FRA&start=2027-03-19&end=2027-04-04&region=europe' +
     '&depart_days=fri&return_days=sun&min_nights=2&max_nights=2' +
     '&depart_after=06:00&allow_codeshare=true';
 
   assert.deepEqual(searchFields(opened(link)), {
     start: '2027-03-19',
     end: '2027-04-04',
-    from: ['FRA'],
+    origin: ['FRA'],
     depart_days: ['fri'],
     return_days: ['sun'],
     min_nights: 2,
@@ -322,7 +322,7 @@ for (const mode of ['roundtrip', 'oneway']) {
 test('a link names the fields as the CLI and lists them with commas', () => {
   const form = opened(EXAMPLE);
 
-  assert.deepEqual(form.from, ['MUC']);
+  assert.deepEqual(form.origin, ['MUC']);
   assert.deepEqual(form.region, []);
   assert.deepEqual(form.countries, ['GR']);
   assert.deepEqual(form.dest, []);
@@ -379,11 +379,11 @@ test('a link names one parameter per kind of destination', () => {
 });
 
 test('a field missing in a link is empty, not the default', () => {
-  const form = opened('?mode=roundtrip&from=BCN');
+  const form = opened('?mode=roundtrip&origin=BCN');
 
   assert.deepEqual(shown(form, 'roundtrip'), {
     allow_codeshare: false,
-    from: ['BCN'],
+    origin: ['BCN'],
     start: '',
     end: '',
     region: [],
@@ -402,16 +402,16 @@ test('a field missing in a link is empty, not the default', () => {
 });
 
 test('an address without a valid mode is no link', () => {
-  for (const search of ['', '?', '?from=FRA', '?mode=multi&from=FRA'])
+  for (const search of ['', '?', '?origin=FRA', '?mode=multi&origin=FRA'])
     assert.equal(linkedForm(search), null, search);
 });
 
 test('a linked picker value the catalogs do not offer is dropped', () => {
   const form = opened(
-    '?mode=oneway&from=XXX,BCN&countries=ZZ,GR&airlines=ZZ&start=2027-03-20&end=2027-03-31',
+    '?mode=oneway&origin=XXX,BCN&countries=ZZ,GR&airlines=ZZ&start=2027-03-20&end=2027-03-31',
   );
 
-  assert.deepEqual(form.from, ['BCN']);
+  assert.deepEqual(form.origin, ['BCN']);
   assert.deepEqual(form.countries, ['GR']);
   assert.deepEqual(form.airlines, []);
   assert.equal(form.start, '2027-03-20');
@@ -420,8 +420,8 @@ test('a linked picker value the catalogs do not offer is dropped', () => {
 test('unknown parameters of a link are ignored, the old names too', () => {
   // No conversion of the former names.
   assert.deepEqual(
-    opened('?mode=oneway&watchlist=1&from=BCN&home=FRA&utm_source=x'),
-    opened('?mode=oneway&from=BCN'),
+    opened('?mode=oneway&watchlist=1&origin=BCN&from=FRA&utm_source=x'),
+    opened('?mode=oneway&origin=BCN'),
   );
 });
 

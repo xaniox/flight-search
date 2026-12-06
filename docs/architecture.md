@@ -103,9 +103,9 @@ the run's `OutboundProjection`.
 
 - **Estimate** `GET …/market-comparison`: resolves the ID fields, returns the
   markets, shopping and vendor pages, passes, time and `over_limit`.
-- **Start** `POST …/market-comparison`: validates origin and body, refuses a
-  second comparison with 409, and starts one daemon thread; unknown target 404,
-  malformed kind or non-string IDs 400.
+- **Start** `POST …/market-comparison`: checks the `Origin` header and the
+  body, refuses a second comparison with 409, and starts one daemon thread;
+  unknown target 404, malformed kind or non-string IDs 400.
 - **Cancel** `POST …/market-comparison/cancel`: sets the run's event, 409 when
   none is running.
 

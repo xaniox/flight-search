@@ -74,42 +74,42 @@ def stands_below(error: Locator, control: Locator) -> bool:
     )
 
 
-def test_missing_home_airport_is_an_error_at_the_home_picker(page: Page, app_url: str):
+def test_missing_origin_is_an_error_at_the_origin_picker(page: Page, app_url: str):
     open_form(page, app_url)
 
-    unchoose(page, "Home airports", "FRA")
+    unchoose(page, "Origins", "FRA")
 
-    error = page.locator("#error-from")
-    expect(error).to_have_text("At least one home airport is required.")
-    box = combobox(page, "Home airports")
+    error = page.locator("#error-origin")
+    expect(error).to_have_text("At least one origin airport is required.")
+    box = combobox(page, "Origins")
     expect(box).to_have_attribute("aria-invalid", "true")
-    expect(box).to_have_attribute("aria-describedby", described_by("error-from"))
+    expect(box).to_have_attribute("aria-describedby", described_by("error-origin"))
     # Outside every label, so the message does not become part of the name.
     assert error.evaluate("element => element.closest('label') === null")
-    assert stands_below(error, field(page, "Home airports"))
+    assert stands_below(error, field(page, "Origins"))
     red = error_colour(page)
     assert red, "the stylesheet defines no error colour --red"
     body = page.evaluate("() => getComputedStyle(document.body).color")
     assert red != body
     assert error.evaluate("element => getComputedStyle(element).color") == red
     assert (
-        field(page, "Home airports").evaluate(
+        field(page, "Origins").evaluate(
             "element => getComputedStyle(element).borderTopColor"
         )
         == red
     )
 
 
-def test_home_error_stays_at_its_picker_with_open_filters(page: Page, app_url: str):
+def test_origin_error_stays_at_its_picker_with_open_filters(page: Page, app_url: str):
     open_form(page, app_url)
     filters(page).click()
 
-    unchoose(page, "Home airports", "FRA")
+    unchoose(page, "Origins", "FRA")
 
-    error = page.locator("#error-from")
+    error = page.locator("#error-origin")
     expect(error).to_be_visible()
     assert error.evaluate("element => element.closest('.form-footer') === null")
-    assert stands_below(error, field(page, "Home airports"))
+    assert stands_below(error, field(page, "Origins"))
 
 
 def test_error_in_closed_filters_marks_the_summary_until_submit_opens_them(
@@ -214,13 +214,13 @@ def test_rejected_search_shows_its_error_at_the_field_not_in_the_status(
     page.route(
         "**/api/searches",
         lambda route: route.fulfill(
-            status=400, json={"error": "Test answer", "field": "from"}
+            status=400, json={"error": "Test answer", "field": "origin"}
         ),
     )
 
     with page.expect_response("**/api/searches"):
         submit_button(page).click()
 
-    expect(page.locator("#error-from")).to_have_text("Test answer")
-    expect(combobox(page, "Home airports")).to_have_attribute("aria-invalid", "true")
+    expect(page.locator("#error-origin")).to_have_text("Test answer")
+    expect(combobox(page, "Origins")).to_have_attribute("aria-invalid", "true")
     expect(page.locator("#status")).to_be_hidden()

@@ -36,7 +36,7 @@ from flight_search import cli, fli_api
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
 
-# Home airports FRA and STR; Barcelona (BCN, GRO) and Rome (FCO, CIA) are
+# Origins FRA and STR; Barcelona (BCN, GRO) and Rome (FCO, CIA) are
 # metros with two airports each, so open jaws occur; TLV lies outside the
 # default region and must never show up.
 AIRPORTS = (
@@ -56,7 +56,7 @@ AIRPORTS = (
 TODAY = date(2027, 1, 15)
 BASE_ARGS = (
     "roundtrip",
-    "--from",
+    "--origin",
     "FRA,STR",
     "--start",
     "2027-03-05",
@@ -311,7 +311,7 @@ def test_too_many_date_pairs_exit_2_without_expanding_them(
     code = cli.main(
         [
             "roundtrip",
-            "--from",
+            "--origin",
             "FRA",
             "--start",
             "2027-03-05",

@@ -59,7 +59,7 @@ def test_address_follows_the_form_without_new_history_entries(page: Page, app_ur
     expect(page).to_have_url(re.compile(r"[?&]mode=roundtrip(&|$)"))
     start = page.get_by_label("Start", exact=True).input_value()
     fields = query(page)
-    assert fields["from"] == ["FRA"]
+    assert fields["origin"] == ["FRA"]
     assert fields["start"] == [start]
     assert fields["region"] == ["europe"]
     # Empty fields are left out.
@@ -69,8 +69,8 @@ def test_address_follows_the_form_without_new_history_entries(page: Page, app_ur
     page.locator("summary", has_text="More search filters").click()
     page.get_by_label("Max. nights").fill("3")
     expect(page).to_have_url(re.compile(r"[?&]max_nights=3(&|$)"))
-    choose(page, "Home airports", "BCN", "BCN")
-    expect(page).to_have_url(re.compile(rf"[?&]from=FRA{COMMA}BCN(&|$)"))
+    choose(page, "Origins", "BCN", "BCN")
+    expect(page).to_have_url(re.compile(rf"[?&]origin=FRA{COMMA}BCN(&|$)"))
 
     assert page.evaluate("history.length") == entries
     page.route(
@@ -80,7 +80,7 @@ def test_address_follows_the_form_without_new_history_entries(page: Page, app_ur
     with page.expect_response("**/api/searches"):
         submit_button(page).click()
     assert query(page)["mode"] == ["roundtrip"]
-    assert query(page)["from"] == ["FRA,BCN"]
+    assert query(page)["origin"] == ["FRA,BCN"]
     assert query(page)["max_nights"] == ["3"]
 
 
@@ -89,7 +89,7 @@ def test_opened_link_fills_the_form_without_searching(
 ):
     open_form(page, app_url)
     page.locator("summary", has_text="More search filters").click()
-    choose(page, "Home airports", "BCN", "BCN")
+    choose(page, "Origins", "BCN", "BCN")
     page.get_by_label("Max. nights").fill("3")
     page.get_by_label("Outbound after", exact=True).fill("09:00")
     expect(page).to_have_url(re.compile(r"[?&]depart_after=09(:|%3A)00(&|$)"))
@@ -101,7 +101,7 @@ def test_opened_link_fills_the_form_without_searching(
         searches = watch_search_requests(receiver)
         open_form(receiver, link)
 
-        expect(chips(receiver, "Home airports")).to_have_text(["FRA", "BCN"])
+        expect(chips(receiver, "Origins")).to_have_text(["FRA", "BCN"])
         expect(receiver.get_by_label("Max. nights")).to_have_value("3")
         expect(receiver.get_by_label("Outbound after", exact=True)).to_have_value(
             "09:00"
@@ -143,7 +143,7 @@ def test_link_opens_its_mode_and_switching_the_mode_changes_the_address(
     link = urlencode(
         [
             ("mode", "oneway"),
-            ("from", "BCN"),
+            ("origin", "BCN"),
             ("start", start),
             ("end", end),
             ("countries", "IT"),
@@ -157,7 +157,7 @@ def test_link_opens_its_mode_and_switching_the_mode_changes_the_address(
     expect(page.get_by_role("button", name="One-way")).to_have_attribute(
         "aria-pressed", "true"
     )
-    expect(chips(page, "Home airports")).to_have_text(["BCN"])
+    expect(chips(page, "Origins")).to_have_text(["BCN"])
     expect(chips(page, "Destinations")).to_have_text(["Italy"])
     page.get_by_role("button", name="Round trip").click()
     expect(page).to_have_url(re.compile(r"[?&]mode=roundtrip(&|$)"))
@@ -189,8 +189,8 @@ def test_reload_keeps_the_mode_of_the_address_and_the_saved_entries(
     open_form(page, app_url)
     page.get_by_role("button", name="One-way").click()
     expect(page).to_have_url(re.compile(r"[?&]mode=oneway(&|$)"))
-    choose(page, "Home airports", "BCN", "BCN")
-    expect(page).to_have_url(re.compile(rf"[?&]from=FRA{COMMA}BCN(&|$)"))
+    choose(page, "Origins", "BCN", "BCN")
+    expect(page).to_have_url(re.compile(rf"[?&]origin=FRA{COMMA}BCN(&|$)"))
 
     page.reload()
     expect(submit_button(page)).to_be_enabled()
@@ -199,7 +199,7 @@ def test_reload_keeps_the_mode_of_the_address_and_the_saved_entries(
         "aria-pressed", "true"
     )
     expect(page).to_have_url(re.compile(r"[?&]mode=oneway(&|$)"))
-    expect(chips(page, "Home airports")).to_have_text(["FRA", "BCN"])
+    expect(chips(page, "Origins")).to_have_text(["FRA", "BCN"])
     assert not searches
 
 
@@ -209,10 +209,10 @@ def test_field_missing_in_a_link_stays_empty(page: Page, app_url: str):
     searches = watch_search_requests(page)
     open_form(page, app_url)
 
-    page.goto(f"{app_url}/?mode=roundtrip&from=BCN&countries=IT")
+    page.goto(f"{app_url}/?mode=roundtrip&origin=BCN&countries=IT")
     expect(submit_button(page)).to_be_enabled()
 
-    expect(chips(page, "Home airports")).to_have_text(["BCN"])
+    expect(chips(page, "Origins")).to_have_text(["BCN"])
     expect(chips(page, "Destinations")).to_have_text(["Italy"])
     expect(page.get_by_label("Start", exact=True)).to_have_value("")
     expect(page.get_by_label("End", exact=True)).to_have_value("")

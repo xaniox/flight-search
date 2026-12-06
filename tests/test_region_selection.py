@@ -5,7 +5,7 @@ from airport_factory import airport
 
 from flight_search import cli
 
-# FRA is the home airport; AMS (EU) and IST (TR/AS) are inside the default
+# FRA is the origin airport; AMS (EU) and IST (TR/AS) are inside the default
 # region, TLV (IL/AS) and LED (RU/AS) outside; all are near Karlsruhe.
 # LIS (PT/EU) is inside the region but beyond the weekend radius.
 AIRPORTS = (
@@ -31,7 +31,7 @@ def _roundtrip_args(*extra):
             "2026-12-04",
             "--end",
             "2026-12-20",
-            "--from",
+            "--origin",
             "FRA",
             *extra,
         ]

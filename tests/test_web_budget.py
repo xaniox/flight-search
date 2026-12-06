@@ -29,7 +29,7 @@ def test_estimate_plans_without_starting_a_search(monkeypatch, extra_weeks, requ
     thread.assert_not_called()
 
 
-@pytest.mark.parametrize("fields", [[], {"from": "FRA"}, {"from": []}])
+@pytest.mark.parametrize("fields", [[], {"origin": "FRA"}, {"origin": []}])
 def test_invalid_estimate_returns_the_search_validation_message(fields):
     runner = Mock()
     client = app_for(runner).test_client()

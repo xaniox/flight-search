@@ -130,7 +130,7 @@ def test_without_a_config_file_the_roundtrip_search_is_unchanged(monkeypatch):
     assert request.settings.currency == "EUR"
 
 
-def test_config_home_airports_become_the_default_home(monkeypatch, xdg_config_home):
+def test_config_home_airports_become_the_default_origins(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, 'home_airports = ["MUC"]\n')
     assert tuple(_roundtrip_request(monkeypatch).origins) == ("MUC",)
 
@@ -142,9 +142,9 @@ def test_config_home_airports_list_becomes_a_comma_separated_default(
     assert tuple(_roundtrip_request(monkeypatch).origins) == ("MUC", "FRA")
 
 
-def test_from_on_the_command_line_overrides_the_config(monkeypatch, xdg_config_home):
+def test_origin_on_the_command_line_overrides_the_config(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, 'home_airports = ["MUC"]\ncurrency = "USD"\n')
-    request = _roundtrip_request(monkeypatch, "--from", "FRA")
+    request = _roundtrip_request(monkeypatch, "--origin", "FRA")
     assert tuple(request.origins) == ("FRA",)
     # The other values of the file still apply.
     assert request.settings.currency == "USD"
@@ -166,14 +166,14 @@ def test_currency_on_the_command_line_overrides_the_config(
 
 def test_config_include_small_becomes_the_default(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, "include_small = true\n")
-    assert "SML" in _destination_codes(monkeypatch, "--from", "FRA")
+    assert "SML" in _destination_codes(monkeypatch, "--origin", "FRA")
 
 
 def test_config_exclude_countries_list_becomes_the_default(
     monkeypatch, xdg_config_home
 ):
     _write_config(xdg_config_home, 'exclude_countries = ["RU", "BY"]\n')
-    codes = _destination_codes(monkeypatch, "--from", "FRA")
+    codes = _destination_codes(monkeypatch, "--origin", "FRA")
     assert "LED" not in codes
     assert "MSQ" not in codes
     assert {"FKB", "MUC", "AGB"} <= codes
@@ -181,20 +181,22 @@ def test_config_exclude_countries_list_becomes_the_default(
 
 def test_config_max_distance_km_becomes_the_default(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, "max_distance_km = 100\n")
-    codes = _destination_codes(monkeypatch, "--from", "FRA", "--region", "weekend")
+    codes = _destination_codes(monkeypatch, "--origin", "FRA", "--region", "weekend")
     assert codes == {"FKB"}
 
 
 def test_config_region_becomes_the_default(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, 'region = "weekend"\nmax_distance_km = 100\n')
-    assert _destination_codes(monkeypatch, "--from", "FRA") == {"FKB"}
+    assert _destination_codes(monkeypatch, "--origin", "FRA") == {"FKB"}
 
 
 def test_max_distance_km_on_the_command_line_overrides_the_config(
     monkeypatch, xdg_config_home
 ):
     _write_config(xdg_config_home, 'region = "weekend"\nmax_distance_km = 100\n')
-    codes = _destination_codes(monkeypatch, "--from", "FRA", "--max-distance-km", "400")
+    codes = _destination_codes(
+        monkeypatch, "--origin", "FRA", "--max-distance-km", "400"
+    )
     assert codes == {"FKB", "MUC", "AGB"}
 
 
@@ -215,7 +217,7 @@ def test_a_roundtrip_only_key_is_ignored_by_the_airports_command(
 
 def test_an_unknown_key_ends_with_exit_2_naming_key_and_file(capsys, xdg_config_home):
     path = _write_config(xdg_config_home, 'colour = "blue"\n')
-    code, message = _error(capsys, _roundtrip_args("--from", "FRA"))
+    code, message = _error(capsys, _roundtrip_args("--origin", "FRA"))
     assert code == 2
     assert "colour" in message
     assert str(path) in message
@@ -240,7 +242,7 @@ def test_a_value_of_the_wrong_type_ends_with_exit_2_naming_the_key(
     capsys, xdg_config_home, key, line
 ):
     path = _write_config(xdg_config_home, line + "\n")
-    code, message = _error(capsys, _roundtrip_args("--from", "FRA"))
+    code, message = _error(capsys, _roundtrip_args("--origin", "FRA"))
     assert code == 2
     assert key in message
     assert str(path) in message
@@ -263,7 +265,13 @@ MUC_HOME = f"home = {{ lat = {MUC_LAT}, lon = {MUC_LON} }}\n"
 def test_config_home_moves_the_weekend_radius_to_munich(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, MUC_HOME)
     codes = _destination_codes(
-        monkeypatch, "--from", "FRA", "--region", "weekend", "--max-distance-km", "100"
+        monkeypatch,
+        "--origin",
+        "FRA",
+        "--region",
+        "weekend",
+        "--max-distance-km",
+        "100",
     )
     assert codes == {"MUC", "AGB"}
 
@@ -273,7 +281,13 @@ def test_without_home_the_weekend_radius_stays_at_karlsruhe(
 ):
     _write_config(xdg_config_home, 'currency = "USD"\n')
     request = _roundtrip_request(
-        monkeypatch, "--from", "FRA", "--region", "weekend", "--max-distance-km", "100"
+        monkeypatch,
+        "--origin",
+        "FRA",
+        "--region",
+        "weekend",
+        "--max-distance-km",
+        "100",
     )
     assert request.settings.currency == "USD"
     assert {a.iata for a in request.destinations} == {"FKB"}
@@ -306,7 +320,7 @@ def test_a_home_without_both_numbers_ends_with_exit_2_naming_home(
     capsys, xdg_config_home, line
 ):
     _write_config(xdg_config_home, line + "\n")
-    code, message = _error(capsys, _roundtrip_args("--from", "FRA"))
+    code, message = _error(capsys, _roundtrip_args("--origin", "FRA"))
     assert code == 2
     assert "home" in message
 
@@ -318,14 +332,14 @@ def test_a_named_region_selects_its_countries_without_a_radius(
     monkeypatch, xdg_config_home
 ):
     _write_config(xdg_config_home, LEVANT)
-    codes = _destination_codes(monkeypatch, "--from", "FRA", "--region", "levant")
+    codes = _destination_codes(monkeypatch, "--origin", "FRA", "--region", "levant")
     assert codes == {"TLV", "BEY", "AMM"}
 
 
 def test_a_named_region_honours_include_small(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, LEVANT)
     codes = _destination_codes(
-        monkeypatch, "--from", "FRA", "--region", "levant", "--include-small"
+        monkeypatch, "--origin", "FRA", "--region", "levant", "--include-small"
     )
     assert codes == {"TLV", "HFA", "BEY", "AMM"}
 
@@ -333,7 +347,7 @@ def test_a_named_region_honours_include_small(monkeypatch, xdg_config_home):
 def test_a_named_region_honours_exclude(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, LEVANT)
     codes = _destination_codes(
-        monkeypatch, "--from", "FRA", "--region", "levant", "--exclude", "TLV"
+        monkeypatch, "--origin", "FRA", "--region", "levant", "--exclude", "TLV"
     )
     assert codes == {"BEY", "AMM"}
 
@@ -341,7 +355,13 @@ def test_a_named_region_honours_exclude(monkeypatch, xdg_config_home):
 def test_a_named_region_honours_exclude_countries(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, LEVANT)
     codes = _destination_codes(
-        monkeypatch, "--from", "FRA", "--region", "levant", "--exclude-countries", "IL"
+        monkeypatch,
+        "--origin",
+        "FRA",
+        "--region",
+        "levant",
+        "--exclude-countries",
+        "IL",
     )
     assert codes == {"BEY", "AMM"}
 
@@ -349,7 +369,7 @@ def test_a_named_region_honours_exclude_countries(monkeypatch, xdg_config_home):
 def test_countries_override_a_named_region(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, LEVANT)
     codes = _destination_codes(
-        monkeypatch, "--from", "FRA", "--region", "levant", "--countries", "JO"
+        monkeypatch, "--origin", "FRA", "--region", "levant", "--countries", "JO"
     )
     assert codes == {"AMM"}
 
@@ -358,7 +378,9 @@ def test_dest_with_a_named_region_aborts_and_names_add_dest(capsys, xdg_config_h
     # --dest no longer silently overrides --region.
     _write_config(xdg_config_home, LEVANT)
     capsys.readouterr()
-    code = _run(_roundtrip_args("--from", "FRA", "--region", "levant", "--dest", "MUC"))
+    code = _run(
+        _roundtrip_args("--origin", "FRA", "--region", "levant", "--dest", "MUC")
+    )
     assert code == 2
     assert "--add-dest" in capsys.readouterr().err
 
@@ -482,7 +504,9 @@ def test_a_config_file_that_is_not_utf8_ends_with_exit_2_naming_the_file(
     path = _config_file(xdg_config_home)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b'currency = "\xff\xfe"\n')
-    argv = _roundtrip_args("--from", "FRA") if command == "roundtrip" else ["airports"]
+    argv = (
+        _roundtrip_args("--origin", "FRA") if command == "roundtrip" else ["airports"]
+    )
     code, message = _error_or_crash(capsys, argv)
     assert code == 2
     assert str(path) in message
@@ -497,7 +521,9 @@ def test_a_config_file_that_cannot_be_read_ends_with_exit_2_naming_the_file(
     path.chmod(0)
     try:
         argv = (
-            _roundtrip_args("--from", "FRA") if command == "roundtrip" else ["airports"]
+            _roundtrip_args("--origin", "FRA")
+            if command == "roundtrip"
+            else ["airports"]
         )
         code, message = _error_or_crash(capsys, argv)
     finally:
@@ -552,7 +578,7 @@ def test_a_path_option_from_the_file_expands_the_home_directory(
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
     _write_config(xdg_config_home, f'{key} = "~/flight-search-files"\n')
-    args = _roundtrip_namespace(monkeypatch, "--from", "FRA")
+    args = _roundtrip_namespace(monkeypatch, "--origin", "FRA")
     assert Path(getattr(args, attribute)) == home / "flight-search-files"
 
 
@@ -586,14 +612,14 @@ def test_no_include_small_switches_off_include_small_from_the_file(
     monkeypatch, xdg_config_home
 ):
     _write_config(xdg_config_home, "include_small = true\n")
-    codes = _destination_codes(monkeypatch, "--from", "FRA", "--no-include-small")
+    codes = _destination_codes(monkeypatch, "--origin", "FRA", "--no-include-small")
     assert "SML" not in codes
     assert "FKB" in codes
 
 
 def test_no_dry_run_switches_off_dry_run_from_the_file(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, "dry_run = true\n")
-    request = _roundtrip_request(monkeypatch, "--from", "FRA", "--no-dry-run")
+    request = _roundtrip_request(monkeypatch, "--origin", "FRA", "--no-dry-run")
     assert request.destinations
 
 
@@ -618,7 +644,7 @@ def test_region_on_the_command_line_wins_over_countries_or_dest_from_the_file(
     monkeypatch, xdg_config_home, line
 ):
     _write_config(xdg_config_home, line + "\n" + LEVANT)
-    codes = _destination_codes(monkeypatch, "--from", "FRA", "--region", "levant")
+    codes = _destination_codes(monkeypatch, "--origin", "FRA", "--region", "levant")
     assert codes == {"TLV", "BEY", "AMM"}
 
 
@@ -627,7 +653,7 @@ def test_countries_on_the_command_line_still_win_over_region(
 ):
     _write_config(xdg_config_home, 'countries = ["ES"]\n' + LEVANT)
     codes = _destination_codes(
-        monkeypatch, "--from", "FRA", "--region", "levant", "--countries", "JO"
+        monkeypatch, "--origin", "FRA", "--region", "levant", "--countries", "JO"
     )
     assert codes == {"AMM"}
 
@@ -636,7 +662,7 @@ def test_dest_on_the_command_line_still_wins_over_region(monkeypatch, xdg_config
     # The region and the countries come from the file here;
     # --dest on the command line drops them instead of aborting.
     _write_config(xdg_config_home, 'region = "levant"\ncountries = ["ES"]\n' + LEVANT)
-    codes = _destination_codes(monkeypatch, "--from", "FRA", "--dest", "MUC")
+    codes = _destination_codes(monkeypatch, "--origin", "FRA", "--dest", "MUC")
     assert codes == {"MUC"}
 
 
@@ -647,7 +673,7 @@ def test_a_required_option_in_the_file_is_an_unknown_key(
     capsys, xdg_config_home, key, line
 ):
     path = _write_config(xdg_config_home, line + "\n")
-    code, message = _error(capsys, _roundtrip_args("--from", "FRA"))
+    code, message = _error(capsys, _roundtrip_args("--origin", "FRA"))
     assert code == 2
     assert key in message
     assert str(path) in message
@@ -728,30 +754,30 @@ def test_help_shows_cache_default_off_with_cache_false_in_the_file(
 
 
 def test_the_cache_is_on_by_default(monkeypatch, xdg_config_home):
-    assert _roundtrip_namespace(monkeypatch, "--from", "FRA").cache is True
+    assert _roundtrip_namespace(monkeypatch, "--origin", "FRA").cache is True
 
 
 def test_cache_false_in_the_file_turns_the_cache_off(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, "cache = false\n")
-    assert _roundtrip_namespace(monkeypatch, "--from", "FRA").cache is False
+    assert _roundtrip_namespace(monkeypatch, "--origin", "FRA").cache is False
 
 
 def test_cache_on_the_command_line_overrides_cache_false_in_the_file(
     monkeypatch, xdg_config_home
 ):
     _write_config(xdg_config_home, "cache = false\n")
-    args = _roundtrip_namespace(monkeypatch, "--from", "FRA", "--cache")
+    args = _roundtrip_namespace(monkeypatch, "--origin", "FRA", "--cache")
     assert args.cache is True
 
 
 def test_no_cache_on_the_command_line_turns_the_cache_off(monkeypatch, xdg_config_home):
-    args = _roundtrip_namespace(monkeypatch, "--from", "FRA", "--no-cache")
+    args = _roundtrip_namespace(monkeypatch, "--origin", "FRA", "--no-cache")
     assert args.cache is False
 
 
 def test_no_cache_is_no_longer_a_key_in_the_file(capsys, xdg_config_home):
     path = _write_config(xdg_config_home, "no_cache = true\n")
-    code, message = _error(capsys, _roundtrip_args("--from", "FRA"))
+    code, message = _error(capsys, _roundtrip_args("--origin", "FRA"))
     assert code == 2
     assert "no_cache" in message
     assert str(path) in message
@@ -838,7 +864,7 @@ def test_dest_with_another_selection_in_the_file_aborts(
     monkeypatch.setattr(cli, "run_search", lambda *_a, **_k: pytest.fail("searched"))
     capsys.readouterr()
 
-    assert _run(_roundtrip_args("--from", "FRA")) == 2
+    assert _run(_roundtrip_args("--origin", "FRA")) == 2
     assert cli.DEST_CONFLICT in capsys.readouterr().err
 
 
@@ -847,7 +873,7 @@ def test_dest_in_the_file_beats_the_built_in_region_of_the_file(
 ):
     _write_config(xdg_config_home, 'dest = ["MUC"]\nregion = "europe"\n')
 
-    assert _destination_codes(monkeypatch, "--from", "FRA") == {"MUC"}
+    assert _destination_codes(monkeypatch, "--origin", "FRA") == {"MUC"}
 
 
 def test_web_does_not_start_with_a_dest_conflict_in_the_file(
@@ -868,6 +894,6 @@ def test_an_empty_dest_with_another_selection_aborts_roundtrip(monkeypatch, caps
     capsys.readouterr()
 
     assert (
-        _run(_roundtrip_args("--from", "FRA", "--dest", "", "--countries", "IL")) == 2
+        _run(_roundtrip_args("--origin", "FRA", "--dest", "", "--countries", "IL")) == 2
     )
     assert cli.DEST_CONFLICT in capsys.readouterr().err

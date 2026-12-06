@@ -47,7 +47,7 @@ def _search_codes(*extra):
             "2026-12-04",
             "--end",
             "2026-12-20",
-            "--from",
+            "--origin",
             "FRA",
             *extra,
         ]

@@ -123,7 +123,7 @@ def assert_picker_looks_like_a_field(page: Page, name: str) -> None:
     # The field looks like the form's picker fields
     # and shows the combobox arrow, centred vertically.
     matrix_field = field(page, name)
-    form_field = field(page, "Home airports")
+    form_field = field(page, "Origins")
     expect(matrix_field).to_have_css("border-radius", "6px")
     expect(matrix_field).to_have_css("background-color", token(page, "--bg"))
     expect(matrix_field).to_have_css("border-top-color", token(page, "--line"))

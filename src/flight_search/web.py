@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 # The fields of the request body and of the defaults carry the names of the
 # shareable link (ADR 0007); the core keeps its own names.
-_LIST_FIELDS = frozenset({"from", "depart_days", "return_days", "airlines"})
+_LIST_FIELDS = frozenset({"origin", "depart_days", "return_days", "airlines"})
 _TIME_FIELDS = frozenset(
     {"depart_after", "depart_before", "return_depart_after", "return_arrive_before"}
 )
@@ -61,7 +61,7 @@ _INT_FIELDS = frozenset({"min_nights", "max_nights"})
 # browser has no exclusive --dest.
 _DESTINATION_FIELDS = frozenset({"region", "countries", "dest"})
 # Body names whose core attribute has another name.
-_CORE_NAME = {"from": "origins", "airlines": "airline_codes"}
+_CORE_NAME = {"origin": "origins", "airlines": "airline_codes"}
 _ROUNDTRIP_FIELDS = _INT_FIELDS | {
     "return_days",
     "return_depart_after",
@@ -371,7 +371,7 @@ def _city_name(payload: dict, city_key: str) -> str:
 
 # The field of a core error in the form; the destination picker `destination`
 # stands for the three destination fields (ADR 0012).
-_FORM_FIELD = {"origins": "from", "regions": "destination"}
+_FORM_FIELD = {"origins": "origin", "regions": "destination"}
 
 
 def _plan_settings(plan: RoundtripPlan | OnewayPlan) -> SearchSettings:

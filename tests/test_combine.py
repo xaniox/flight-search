@@ -79,11 +79,11 @@ def test_combine_labels_open_jaw_and_sorts_by_total():
         return_options=inbound,
     )
     assert itineraries[0].total == 100  # SXB->GRO 60 + GRO->FKB 40
-    assert itineraries[0].open_jaw_label == "home"  # SXB out, FKB back, GRO both ways
+    assert itineraries[0].open_jaw_label == "origin"  # SXB out, FKB back, GRO both ways
     assert itineraries[0].nights == 2
 
     labels = {it.open_jaw_label for it in itineraries}
-    assert "home" in labels  # SXB out, FKB back
+    assert "origin" in labels  # SXB out, FKB back
     assert "dest" in labels  # BCN in, GRO out
     assert "both" in labels  # SXB/BCN out, GRO/FKB back
     assert "" in labels  # same airports both ways

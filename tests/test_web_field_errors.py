@@ -2,7 +2,7 @@
 
 web.py maps the query field of the core error to the name of
 the form field and sends it as ``field`` beside ``error``; without a field the
-answer has none. Estimate and start answer alike. ``origins`` → ``from``,
+answer has none. Estimate and start answer alike. ``origins`` → ``origin``,
 ``regions`` → ``destination``; the one field
 ``destination`` stands for the whole destination picker.
 """
@@ -26,10 +26,10 @@ def answers(fields):
 
 
 @pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
-def test_missing_home_airport_is_reported_at_the_from_field(mode):
-    assert answers({"type": mode, "from": []}) == {
-        "error": "At least one home airport is required.",
-        "field": "from",
+def test_missing_origin_is_reported_at_the_origin_field(mode):
+    assert answers({"type": mode, "origin": []}) == {
+        "error": "At least one origin airport is required.",
+        "field": "origin",
     }
 
 

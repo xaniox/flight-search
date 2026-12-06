@@ -8,7 +8,7 @@ from playwright.sync_api import Page, expect
 # The picker, the field of the request body that carries the removed value,
 # the value, the name of its remove button and whether the list opens first.
 PICKERS = (
-    ("Home airports", "from", "FRA", "Remove FRA", False),
+    ("Origins", "origin", "FRA", "Remove FRA", False),
     (
         "Destinations",
         "region",
@@ -29,7 +29,7 @@ def clear_button(page: Page, picker: str):
 @pytest.mark.parametrize(
     ("picker", "option_label", "selection"),
     [
-        ("Home airports", "LIS", ["FRA"]),
+        ("Origins", "LIS", ["FRA"]),
         ("Destinations", "Italy", ["Europe and neighbouring countries"]),
         ("Airlines", "A3", []),
     ],

@@ -127,7 +127,7 @@ One-way flights from any airports, for example onward from a trip
 destination:
 
 ```sh
-flight-search oneway --from LCA,PFO --countries GR \
+flight-search oneway --origin LCA,PFO --countries GR \
   --start 2027-04-16 --end 2027-04-20 --airlines A3
 ```
 
@@ -141,7 +141,7 @@ Your own defaults go into `~/.config/flight-search/config.toml`. The keys are
 the option names with `_` instead of `-`; the command line wins over the file.
 
 ```toml
-home_airports = ["MUC"]          # like --from MUC
+home_airports = ["MUC"]          # like --origin MUC
 exclude_countries = ["RU", "BY"]
 airlines = ["A3", "OA"]          # like --airlines A3,OA
 allow_codeshare = true           # like --allow-codeshare

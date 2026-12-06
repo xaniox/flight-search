@@ -123,7 +123,7 @@ function fromCatalogs(data) {
   const unknown = (value, code) => ({ value, label: code });
   const airportCodes = new Set(data.airports.map(({ code }) => code));
   const airlineCodes = new Set(data.airlines.map(({ code }) => code));
-  for (const code of defaults.from) {
+  for (const code of defaults.origin) {
     if (!airportCodes.has(code)) airports.unshift(unknown(code, code));
   }
   for (const code of defaults.dest) {
@@ -138,7 +138,7 @@ function fromCatalogs(data) {
   // Each group names the kind of its options in the singular, shown beside
   // a match while typing, so a match says what it is.
   const groups = {
-    from: [{ heading: 'Airports', kind: 'Airport', options: airports }],
+    origin: [{ heading: 'Airports', kind: 'Airport', options: airports }],
     destination: [
       {
         heading: 'Regions',
@@ -164,7 +164,7 @@ function fromCatalogs(data) {
   const values = (list) =>
     list.flatMap(({ options }) => options.map(({ value }) => value));
   const choices = {
-    from: values(groups.from),
+    origin: values(groups.origin),
     ...pickedDestination(values(groups.destination)),
     airlines: values(groups.airlines),
   };
@@ -409,13 +409,13 @@ export default {
     >
       <div class="fields">
         <picker-field
-          v-model="form.from"
-          name="from"
-          label="Home airports"
-          placeholder="Choose home airports"
-          :options="groups.from"
-          :error="errors.byField.from"
-          @update:model-value="onPick('from')"
+          v-model="form.origin"
+          name="origin"
+          label="Origins"
+          placeholder="Choose origins"
+          :options="groups.origin"
+          :error="errors.byField.origin"
+          @update:model-value="onPick('origin')"
         />
         <div v-for="date in dateFields" :key="date.name" class="field">
           <label

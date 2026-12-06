@@ -137,10 +137,10 @@ def test_add_dest_runs_the_search_and_reports_it_in_json(offline, capsys):
     assert {result["city"] for result in payload["results"]} & {"Palma"}
 
 
-def test_json_query_names_no_added_destinations_without_add_dest(offline, capsys):
+def test_json_query_has_null_added_destinations_without_add_dest(offline, capsys):
     assert cli.main(_args(offline, "--countries", "IT", "--format", "json")) == 0
 
-    assert "added_destinations" not in json.loads(capsys.readouterr().out)["query"]
+    assert json.loads(capsys.readouterr().out)["query"]["added_destinations"] is None
 
 
 def test_dry_run_estimate_counts_the_single_fetches(offline, capsys):

@@ -74,7 +74,7 @@ def test_reload_copies_origins_and_period_from_the_only_saved_oneway_form(
             localStorage.setItem(formKeys.oneway, saved);
         }""",
         # The saved query of the form.
-        f"mode=oneway&from=BCN&start={start}&end={end}",
+        f"mode=oneway&origin=BCN&start={start}&end={end}",
     )
 
     page.reload()
@@ -84,7 +84,7 @@ def test_reload_copies_origins_and_period_from_the_only_saved_oneway_form(
     )
     expect(page.locator("#search [name=start]")).to_have_value(start)
     expect(page.locator("#search [name=end]")).to_have_value(end)
-    expect(chips(page, "Home airports")).to_have_text(["BCN"])
+    expect(chips(page, "Origins")).to_have_text(["BCN"])
 
 
 @pytest.mark.parametrize("accept", [True, False], ids=["accept", "dismiss"])
