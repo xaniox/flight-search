@@ -814,8 +814,9 @@ def _dest_conflict(args) -> bool:
 
 def _countries(args) -> frozenset[str]:
     """``--countries``, else the countries of a named region from the config file."""
-    return frozenset(_csv_tuple(args.countries)) or args.regions.get(
-        args.region, frozenset()
+    region = args.regions.get(args.region)
+    return frozenset(_csv_tuple(args.countries)) or (
+        region.countries if region else frozenset()
     )
 
 

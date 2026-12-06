@@ -23,7 +23,7 @@ from gated_pool import Gate
 
 from flight_search.cache import Cache
 from flight_search.combine import FlightOption
-from flight_search.config import SearchSettings
+from flight_search.config import Region, SearchSettings
 from flight_search.destinations import BrowserDestinationChoice
 from flight_search.fli_api import RequestBudget
 
@@ -233,7 +233,8 @@ def test_regions_and_countries_are_united():
 def test_configured_region_resolves_to_its_countries():
     plan = _prepare(
         destination=BrowserDestinationChoice(
-            regions=("levant",), configured_regions={"levant": frozenset({"LB"})}
+            regions=("levant",),
+            configured_regions={"levant": Region(countries=frozenset({"LB"}))},
         )
     )
 
