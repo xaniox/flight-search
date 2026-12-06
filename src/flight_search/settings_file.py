@@ -149,20 +149,36 @@ def _regions(value: object, path: Path) -> dict[str, Region]:
             )
         if not isinstance(region, dict):
             raise ConfigError(f"{path}: region {name!r} must be a table")
-        _no_unknown_keys(region, {"countries", "within_km"}, f"[regions.{name}]", path)
+        _no_unknown_keys(
+            region,
+            {"countries", "continents", "airports", "within_km"},
+            f"[regions.{name}]",
+            path,
+        )
         regions[name] = Region(
-            countries=_region_countries(name, region.get("countries", []), path),
+            countries=frozenset(_codes(name, "countries", region, path)),
+            continents=frozenset(_codes(name, "continents", region, path)),
+            airports=tuple(dict.fromkeys(_codes(name, "airports", region, path))),
             within_km=_within_km(name, region.get("within_km"), path),
         )
-        if not (regions[name].countries or regions[name].within_km):
-            raise ConfigError(f"{path}: region {name!r} needs countries or within_km")
+        own = regions[name]
+        if not (own.countries or own.continents or own.airports or own.within_km):
+            raise ConfigError(
+                f"{path}: region {name!r} needs countries, continents, airports "
+                "or within_km"
+            )
     return regions
 
 
-def _region_countries(name: str, value: object, path: Path) -> frozenset[str]:
+def _codes(name: str, key: str, region: dict, path: Path) -> list[str]:
+    """The upper-cased codes of a region's list ``key``; unknown codes are
+    warned about per run, not here (ADR 0016)."""
+    value = region.get(key, [])
     if not (isinstance(value, list) and all(isinstance(code, str) for code in value)):
-        raise ConfigError(f"{path}: region {name!r} needs a list of countries")
-    return frozenset(code.strip().upper() for code in value)
+        raise ConfigError(f"{path}: region {name!r} needs a list of {key}")
+    if not all(code.strip() for code in value):
+        raise ConfigError(f"{path}: region {name!r} has an empty code in {key}")
+    return [code.strip().upper() for code in value]
 
 
 def _within_km(name: str, value: object, path: Path) -> float | None:

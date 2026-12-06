@@ -208,3 +208,43 @@ def test_start_and_estimate_reject_dest_that_is_no_list_of_codes(mode, dest):
     # The field is known; the value is what is wrong.
     assert "dest" in error and "Unknown search field" not in error
     runner.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
+def test_the_warnings_of_the_plan_go_with_the_estimate_not_the_search(
+    monkeypatch, mode
+):
+    # The browser shows them at the destination field before the search
+    # (ADR 0016, decision 5); the rest of the choice is estimated and
+    # searched, and the finished search does not repeat them.
+    use_provider(monkeypatch, Mock(side_effect=fake_detail_results))
+    client = client_for(lambda *args, **kwargs: SimpleNamespace(itineraries=list))
+    fields = {"type": mode, "region": [], "countries": ["UK", "PT"], "dest": []}
+
+    estimate = client.post("/api/estimate", json=fields)
+    state = wait_for_final_state(client, start_search(client, **fields))
+
+    assert estimate.status_code == 200, estimate.get_json()
+    assert estimate.get_json()["warnings"] == ["Unknown country code: UK"]
+    assert estimate.get_json()["requests"] > 0
+    assert state["status"] == "done", state
+    assert state["warnings"] == []
+
+
+def test_the_catalogs_carry_the_words_of_the_core_for_an_unknown_code(monkeypatch):
+    # The browser fills in the code and shows the core's text at the field
+    # (ADR 0012), so its text and the warning of the plan are one.
+    use_provider(monkeypatch, Mock(side_effect=fake_detail_results))
+    client = client_for(Mock())
+    templates = client.get("/api/catalogs").get_json()["unknown_code_messages"]
+    fields = {"type": "roundtrip", "region": [], "countries": ["UK", "PT"]}
+
+    estimate = client.post("/api/estimate", json={**fields, "dest": ["ZZD"]})
+
+    assert estimate.status_code == 200, estimate.get_json()
+    assert sorted(estimate.get_json()["warnings"]) == sorted(
+        [
+            templates["countries"].replace("{code}", "UK"),
+            templates["dest"].replace("{code}", "ZZD"),
+        ]
+    )

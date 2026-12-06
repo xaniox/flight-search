@@ -120,23 +120,31 @@ test('restoreForm takes the given entries instead of the saved form', () => {
   );
 });
 
-test('restoreForm drops given picker values the catalogs do not offer', () => {
+// A code the catalogs do not know, from a link or a saved form, stays in
+// its field, so the form can name it as an error there instead of
+// searching the rest unseen (ADR 0016 decision 5): an origin, a country, a
+// destination airport. These codes restore upper-cased, as server and CLI
+// read them. An unknown region or airline drops.
+test('restoreForm keeps unknown codes but drops unknown regions and airlines', () => {
+  const query =
+    'mode=oneway&origin=XXX,fra&region=europe,nowhere&countries=ZZ,it' +
+    '&dest=qqq&airlines=ZZ,LH&allow_codeshare=true';
   const store = createStore();
   store.mode = 'oneway';
-  const { entries } = linkedForm(
-    '?mode=oneway&origin=XXX,FRA&region=europe&countries=ZZ&airlines=ZZ' +
-      '&allow_codeshare=true',
+  const { result: linked } = withStorage({}, () =>
+    restoreForm(store, DEFAULTS, CHOICES, linkedForm(`?${query}`).entries),
   );
-  const { result: form } = withStorage({}, () =>
-    restoreForm(store, DEFAULTS, CHOICES, entries),
-  );
+  const saved = restoredFrom({ oneway: query }, 'oneway');
 
-  assert.deepEqual(store.forms.oneway, form);
-  assert.deepEqual(form.origin, ['FRA']);
-  assert.deepEqual(form.region, ['europe']);
-  assert.deepEqual(form.countries, []);
-  assert.deepEqual(form.airlines, []);
-  assert.equal(form.allow_codeshare, true);
+  assert.deepEqual(store.forms.oneway, linked);
+  for (const form of [linked, saved]) {
+    assert.deepEqual(form.origin, ['XXX', 'FRA']);
+    assert.deepEqual(form.region, ['europe']);
+    assert.deepEqual(form.countries, ['ZZ', 'IT']);
+    assert.deepEqual(form.dest, ['QQQ']);
+    assert.deepEqual(form.airlines, ['LH']);
+    assert.equal(form.allow_codeshare, true);
+  }
 });
 
 test('without a saved form the form takes the defaults in its own format', () => {
@@ -163,11 +171,11 @@ test('without a saved form the form takes the defaults in its own format', () =>
   );
 });
 
-// Choices the catalogs no longer offer and fields the form does not know drop.
+// Fields the form does not know drop.
 test('the saved query of a mode restores its form; a missing field is empty', () => {
   const form = restoredFrom({
     roundtrip:
-      'mode=roundtrip&origin=XXX,BCN,STR&countries=IT,ES&depart_days=thu,fri' +
+      'mode=roundtrip&origin=BCN,STR&countries=IT,ES&depart_days=thu,fri' +
       '&max_nights=4&max_requests=42',
   });
 

@@ -113,12 +113,19 @@ function unreadSaved(mode) {
   }
 }
 
+// The picker fields whose saved codes stay even when the catalogs do not
+// know them, so the form names them as an error at their field (ADR 0016
+// decision 5). They restore upper-cased, as server and CLI read them.
+const keptUnknown = new Set(['origin', 'countries', 'dest']);
+
 function restoredForm(mode, defaults, choices, saved, source) {
   const form = emptyForm();
   for (const name of pickerFields) {
     const offered = new Set(choices[name]);
     form[name] = saved
-      ? saved.getAll(name).filter((value) => offered.has(value))
+      ? keptUnknown.has(name)
+        ? saved.getAll(name).map((value) => value.toUpperCase())
+        : saved.getAll(name).filter((value) => offered.has(value))
       : [...defaults[name]];
   }
   // A field the saved entries leave out is empty.
@@ -146,9 +153,9 @@ function restoredForm(mode, defaults, choices, saved, source) {
 }
 
 // Restore the current mode from the given entries, by default the saved form,
-// and fill missing fields from defaults. Drop picker values that the catalogs
-// no longer offer. Without entries, the form of the other mode supplies shared
-// fields and one-way defaults to all seven days.
+// and fill missing fields from defaults. Drop a region or airline that the
+// catalogs no longer offer. Without entries, the form of the other mode
+// supplies shared fields and one-way defaults to all seven days.
 export function restoreForm(
   store,
   defaults,
@@ -339,6 +346,11 @@ export function createStore() {
     // The last request count, kept while the next one is pending.
     estimate: null,
     estimatePending: false,
+    // While pending: whether the shown count answered another mode or
+    // destination, so that its warnings may concern codes no longer chosen.
+    estimateStale: false,
+    // The mode and destination of the request the shown count answered.
+    estimateTarget: '',
     // The last error answer to the form: { mode, error, field, input }.
     answer: null,
     active: null,
@@ -374,6 +386,14 @@ function answerOf(fields, error, searched = false) {
   };
 }
 
+// The mode and destination of the request `fields`, which the warnings of
+// its estimate concern.
+const estimateTarget = (fields) =>
+  JSON.stringify([
+    fields.type,
+    ...destinationFields.map((name) => fields[name]),
+  ]);
+
 // Estimate `fields` after 300 ms without edits. The last count stays while the
 // new one is pending, so the count keeps its place; an invalid form gets no estimate, and
 // the stale answer of the server goes.
@@ -381,10 +401,12 @@ export function updateEstimate(store, fields, invalid = false) {
   cancelEstimates.get(store)?.();
   cancelEstimates.delete(store);
   store.estimatePending = false;
+  store.estimateStale = false;
   if (invalid) store.answer = null;
   if (!fields || invalid) return;
 
   store.estimatePending = true;
+  store.estimateStale = store.estimateTarget !== estimateTarget(fields);
   const controller = new AbortController();
   const timer = setTimeout(async () => {
     let estimate = null;
@@ -397,11 +419,15 @@ export function updateEstimate(store, fields, invalid = false) {
     if (controller.signal.aborted) return;
     cancelEstimates.delete(store);
     store.estimatePending = false;
+    store.estimateStale = false;
     // A count for the same fields does not undo the rejection of their search.
     const rejected =
       store.answer?.searched && store.answer.request === JSON.stringify(fields);
     if (answer || !rejected) store.answer = answer;
-    if (estimate) store.estimate = estimate;
+    if (estimate) {
+      store.estimate = estimate;
+      store.estimateTarget = estimateTarget(fields);
+    }
   }, 300);
 
   cancelEstimates.set(store, () => {

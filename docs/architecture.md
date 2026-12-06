@@ -77,7 +77,7 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 | Step | Browser | Server |
 |---|---|---|
 | Page load | `search-form.js` loads `/api/catalogs`; a link opened from outside fills its mode's form and replaces that mode's saved form, otherwise the form is restored from localStorage (`store.restoreForm`), with defaults from the catalogs | `web.catalogs`: airports, regions, countries, airlines, defaults in link field names, rolling dates from today |
-| Estimate | `store.updateEstimate` → `POST /api/estimate` | same parse and `prepare_*` as a start; `uncached_requests` → `{requests, over_limit}` |
+| Estimate | `store.updateEstimate` → `POST /api/estimate` | same parse and `prepare_*` as a start; `uncached_requests` → `{requests, over_limit, warnings}` |
 | Start | `store.submitSearch` → `POST /api/searches` | registers the run, starts a daemon thread, answers 202 `{id}` |
 | Run | | `run_search` or `run_oneway` with the run as progress sink; on finish the run stores the core result and its payload, stamped with a new `revision` |
 | Poll | `api.pollSearch` reports progress while the run is running; then `store.showRun` takes the result. Later deep-search updates of that run go through `applyAnswer` (only a newer `revision`) and `takeState` (city actions) | `GET /api/searches/<id>`: status, phase and progress; once finished, `result` with its `revision` and the deep-search `actions`, which can change without a new revision |
@@ -147,7 +147,7 @@ Threads: Waitress HTTP workers; one daemon thread per search and per deep search
 
 ### Input errors and exit codes
 
-Search-domain validation errors derive from `search_setup.SearchInputError` and carry `field` and `warnings`; the date and clock parsers raise `ValueError` subclasses with an optional `field`, which `search_setup.checked` wraps into the caller's error type. `web.py` answers a `ValueError` from parsing with 400 `{error}`, plus `field` mapped to the form name when known; core error texts are the UI texts ([ADR 0012](adr/0012-english-ui-with-errors-at-the-field.md)). A failure inside a browser job is not an HTTP error: the run ends with status `error` and its message.
+Search-domain validation errors derive from `search_setup.SearchInputError` and carry `field` and `warnings`; the date and clock parsers raise `ValueError` subclasses with an optional `field`, which `search_setup.checked` wraps into the caller's error type. `web.py` answers a `ValueError` from parsing with 400 `{error}`, its warnings appended to the text, plus `field` mapped to the form name when known; core error texts are the UI texts ([ADR 0012](adr/0012-english-ui-with-errors-at-the-field.md)). A failure inside a browser job is not an HTTP error: the run ends with status `error` and its message.
 
 | CLI exit | Meaning |
 |---|---|

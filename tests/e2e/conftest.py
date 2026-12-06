@@ -23,7 +23,7 @@ from fake_flights import fake_detail_results, use_provider
 from local_test_server import FlightGates, local_server
 
 from flight_search import web
-from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
+from flight_search.config import KARLSRUHE, Region, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app
@@ -36,6 +36,9 @@ AIRPORTS = (
     airport("LIS", "PT", "EU", municipality="Lisbon", lat=38.77, lon=-9.13),
     airport("PMI", "ES", "EU", municipality="Palma", lat=39.55, lon=2.73),
 )
+# The region europe of these few airports: their continent. The built-in one
+# would warn about each of its countries this snapshot lacks (ADR 0016).
+REGIONS = {"europe": Region(continents=frozenset({"EU"}))}
 
 
 def pytest_collection_modifyitems(items):
@@ -55,7 +58,7 @@ def _defaults(**changes) -> RoundtripQuery:
         min_nights=2,
         max_nights=2,
         origins=("FRA",),
-        destination=DestinationChoice(regions={"europe": EUROPE}),
+        destination=DestinationChoice(regions=REGIONS),
         center=KARLSRUHE,
         settings=SearchSettings(currency="EUR"),
         max_requests=200,
@@ -99,7 +102,7 @@ def app_url(monkeypatch, request, flight_gates):
     use_provider(monkeypatch, gated_detail_results)
     app = create_app(
         _defaults(**getattr(request, "param", {})),
-        known_regions=BUILT_IN_REGIONS,
+        known_regions=REGIONS,
         airport_loader=lambda *, include_small: AIRPORTS,
         cache_enabled=False,
     )
@@ -117,7 +120,7 @@ def restartable_server():
     def build_app(**changes):
         return create_app(
             _defaults(**changes),
-            known_regions=BUILT_IN_REGIONS,
+            known_regions=REGIONS,
             search_runner=no_search,
             airport_loader=lambda *, include_small: AIRPORTS,
             cache_enabled=False,

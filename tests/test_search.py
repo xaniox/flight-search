@@ -385,12 +385,12 @@ def test_run_search_with_max_candidates_below_one_confirms_nothing(
 def test_roundtrip_max_candidates_0_prints_no_itineraries_confirmed_and_exits_1(
     monkeypatch, tmp_path, capsys
 ):
-    from test_cli_golden import AIRPORTS, BASE_ARGS, REGION_ARGS, FrozenDate
+    from test_cli_golden import BASE_ARGS, REGION_ARGS, FrozenDate, load_golden_airports
 
     from flight_search import cli
 
     use_provider(monkeypatch, fake_detail_results)
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", load_golden_airports)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")
     monkeypatch.setenv("NO_COLOR", "1")

@@ -25,7 +25,7 @@ from flight_search.deep_search import (
     deep_search_choices,
     plan_deep_search,
 )
-from flight_search.destinations import resolve_regions
+from flight_search.destinations import resolve_regions, unknown_code_message
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import SearchCancelled
 from flight_search.oneway import (
@@ -328,14 +328,16 @@ def _city_row_ids(payload: dict, city_key: str) -> set[str]:
     }
 
 
-def _oneway_warnings(plan: OnewayPlan, result: OnewayResult) -> tuple[str, ...]:
-    """The warnings of a one-way run, with its failures as they are now."""
-    warnings = plan.warnings
-    if result.failures:
-        warnings += (
-            f"{len(result.failures)} one-way requests failed. Results may be incomplete.",
-        )
-    return warnings
+def _oneway_warnings(result: OnewayResult) -> tuple[str, ...]:
+    """The warnings of a one-way run: its failures as they are now.
+
+    The warnings of the plan went with the estimate (ADR 0016, decision 5).
+    """
+    if not result.failures:
+        return ()
+    return (
+        f"{len(result.failures)} one-way requests failed. Results may be incomplete.",
+    )
 
 
 def _result_payload(result, plan: RoundtripPlan):
@@ -395,8 +397,13 @@ def _flag(value: object) -> bool:
 
 
 def _input_error(exc: ValueError) -> dict[str, str]:
-    """The answer to invalid input: its text and, if known, the form field."""
-    answer = {"error": str(exc)}
+    """The answer to invalid input: its text and, if known, the form field.
+
+    The client shows only the text, so the warnings found so far (an unknown
+    code that left the selection empty) join it.
+    """
+    warnings = getattr(exc, "warnings", ())
+    answer = {"error": " ".join((str(exc), *(f"{w}." for w in warnings)))}
     field = getattr(exc, "field", None)
     if field:
         answer["field"] = _FORM_FIELD.get(field, field)
@@ -573,6 +580,12 @@ def create_app(
             airlines=[
                 {"code": code, "name": name} for code, name in fli_api.airlines()
             ],
+            # The core's words per destination form field; the browser fills
+            # in a chosen code no catalog knows (ADR 0012, ADR 0016).
+            unknown_code_messages={
+                "countries": unknown_code_message("country", "{code}"),
+                "dest": unknown_code_message("destination", "{code}"),
+            },
             defaults={
                 **default_fields,
                 "start": query_defaults.start,
@@ -638,8 +651,12 @@ def create_app(
                     if isinstance(plan, OnewayPlan)
                     else roundtrip.uncached_requests(plan, cache)
                 )
+                # The browser shows the warnings at the destination field
+                # before the search (ADR 0016, decision 5).
                 return jsonify(
-                    requests=requests, over_limit=requests > query.max_requests
+                    requests=requests,
+                    over_limit=requests > query.max_requests,
+                    warnings=list(plan.warnings),
                 )
         except ValueError as exc:
             return jsonify(_input_error(exc)), 400
@@ -689,7 +706,7 @@ def create_app(
             result = run_oneway(
                 plan, cache=cache, budget=budget, progress=run, cancel=run.cancel
             )
-            warnings = _oneway_warnings(plan, result)
+            warnings = _oneway_warnings(result)
             logger.debug(
                 "One-way finished in %.0f ms · cities: %d · requests: %d · "
                 "cache: %d hits, %d misses, %d writes · failures: %d",
@@ -732,12 +749,14 @@ def create_app(
                 cancel=run.cancel,
             )
             results, outbound = _result_payload(result, plan)
-            warnings = plan.warnings
+            # The warnings of the plan went with the estimate (ADR 0016,
+            # decision 5); the status keeps those of failed requests.
             failures = run.snapshot().get("discovery_failures", 0)
-            if failures:
-                warnings += (
-                    f"{failures} discovery requests failed. Results may be incomplete.",
-                )
+            warnings = (
+                (f"{failures} discovery requests failed. Results may be incomplete.",)
+                if failures
+                else ()
+            )
             logger.debug(
                 "Finished in %.0f ms · confirmed pairs: %d · requests: %d · "
                 "cache: %d hits, %d misses, %d writes · discovery failures: %d",
@@ -1097,7 +1116,7 @@ def create_app(
                             merged, plan=run.plan, per_city=run.per_city
                         )
                         outbound = None
-                        warnings = _oneway_warnings(run.plan, merged)
+                        warnings = _oneway_warnings(merged)
                     else:
                         payload, outbound = _result_payload(merged, run.plan)
                     logger.debug(

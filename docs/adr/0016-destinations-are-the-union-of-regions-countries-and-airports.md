@@ -6,13 +6,10 @@
 
 A search chooses its destinations from regions, countries and airports
 named by code, on the command line, in the config file and in the browser.
-Round trip and `airports` used to replace the default region `europe` by
-countries and countries by codes, and cut countries by the radius of the
-built-in region `weekend`; one-way and the browser united regions,
-countries and airports. The same config file therefore selected different
-airports per command, a lone `--add-dest` still searched all of Europe, and
-a command without any destination searched `europe` (654 airports, 66
-batches per date for the default origins). How the user chooses is in
+Round trip and `airports` used to replace and cut these by precedence
+rules while one-way and the browser united them, so one config file
+selected different airports per command, and a command without a
+destination searched all of `europe`. How the user chooses is in
 [behaviour](../behaviour.md#destinations).
 
 ## Decision
@@ -28,27 +25,27 @@ batches per date for the default origins). How the user chooses is in
 3. **The command line replaces the file's selection as a whole.** Once the
    command line names a destination option, the file's `region`,
    `countries`, `dest` and `add_dest` are dropped, so the two selections
-   are never united (ADR 0007). A `dest` of the file together with another
-   selection of the file is a conflict, as on the command line. The file's
-   destination keys (`region`, `countries`, `dest`, `add_dest`, `exclude`,
-   `exclude_countries`, `include_small`) apply wherever the destination
-   options exist, so `oneway` reads the same file as `roundtrip`, `airports`
-   and the browser.
+   are never united (ADR 0007); a file `dest` beside another selection of
+   the file is a conflict. The file's destination keys apply in every mode
+   ([Configuration](../behaviour.md#configuration)).
 4. **A region is data.** A region is the airports on its continents, in its
-   countries and within its `within_km` of home (Karlsruhe without a
-   `[home]`). `europe` is the only built-in region, a value of continents
-   and countries (ADR 0008). Own regions in the config file take
-   `countries` and `within_km`; `--region` takes a comma-separated list.
-5. **Names are checked where they are used, the file where it is read.**
-   An unknown region name is a usage error naming the known regions, and
-   the file when the name came from there; the browser shows it at the
-   destination field. Loading rejects an own region with an empty name, a
-   comma or surrounding whitespace in its name, no countries and no
-   `within_km`, or a `within_km` that is not a finite positive number.
-6. **The browser has no preset.** The config's regions and countries are
-   the form's region and country defaults, its `dest` and `add_dest` its
-   airports (ADR 0007), so the browser and one-way take the same choice as
-   the command line.
+   countries, within its `within_km` of home and the `airports` it names,
+   which count as named like `--add-dest` (ADR 0004). `europe` is the only
+   built-in region (ADR 0008); own regions come from the config file.
+5. **Names fail where they are used, the file where it is read; codes
+   fail where they can be fixed and warn where not.** An unknown region name or a malformed own
+   region is a usage error. An airport, country or continent code the
+   snapshot does not know, chosen or excluded, is an error at its field
+   where the user can fix the input in place, as in an interactive form;
+   input carried into such a form, as by a link, keeps the code, so it
+   fails there instead of dropping unseen. Where they cannot, on the
+   command line and in the config file with its
+   regions and excludes, it warns on every run and the rest is searched,
+   because a refresh of the snapshot can drop a code
+   ([Destinations](../behaviour.md#destinations),
+   [Form and link](../behaviour.md#form-and-link)).
+6. **The browser has no preset.** The config fills the browser form like
+   the command line (ADR 0007).
 
 Why: one rule for every surface is easier to predict than replacement
 rules that differ per command, and a radius as a region makes `weekend` an
@@ -56,25 +53,22 @@ ordinary own region instead of a special case.
 
 ## Considered options
 
-- **Replace and intersect.** Countries replace the region, the radius cuts
-  them; each command needed its own precedence rules, and a region with
-  countries could not be expressed.
+- **Replace and intersect.** Each command needed its own precedence rules,
+  and a region with countries could not be expressed.
 - **A default region `europe`.** Hides a costly search behind a missing
   option; a lone `--add-dest` searched Europe too.
-- **The radius as a filter on the whole selection.** Makes every region
-  depend on home; a radius region united with others says the same more
-  plainly.
-- **`weekend` built in as Europe within a radius.** A second built-in rule;
-  the user writes `[regions.weekend] within_km = 1200` instead, which
-  selects the same airports for a home in Europe.
-- **`europe` as its own membership function.** A second form of a region
-  beside the config regions.
-- **One-way without the file's destination.** The same file then meant a
-  destination in browser one-way and none in CLI `oneway`, for no reason.
-- **A browser preset for the config's `dest` beside own regions.** A fourth
-  form of a choice with its own selection rules, a reserved region name and
-  a client that sent the destination only once it differed from the
-  preset; an own region names the same airports.
+- **The radius as a filter, or `weekend` built in.** Makes every region
+  depend on home, or adds a second built-in rule; `[regions.weekend]
+  within_km = 1200` selects the same airports for a home in Europe.
+- **Unknown codes rejected when the file is read.** Stops every run after
+  a refresh that drops a code, and leaves the command line and the browser
+  to a second rule.
+- **Every unknown code an error in an interactive form.** A typo in an own
+  region or an exclude of the config file would block the form, which
+  cannot change it.
+- **A browser preset for the config's `dest`.** A fourth form of a choice
+  with its own rules and a reserved region name; an own region names the
+  same airports.
 
 ## Consequences
 
@@ -83,6 +77,3 @@ ordinary own region instead of a special case.
   destination); ADR 0005 keeps their count visible before a search.
 - CLI `oneway` searches the file's destination when the command line names
   none, instead of stopping with a usage error.
-- The JSON `query.regions` lists the chosen regions in their order, `null`
-  without one.
-- The union contract is enforced by `tests/test_destinations.py`.

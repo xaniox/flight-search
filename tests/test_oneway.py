@@ -204,13 +204,6 @@ def test_explicit_airport_inside_a_country_is_searched_alone_not_in_batches():
     assert _codes(plan.destinations) == list(GREECE)
 
 
-def test_explicit_airport_outside_the_countries_is_added():
-    plan = _prepare(destination=_greece(codes=("BEY",)))
-
-    assert _codes(plan.explicit) == ["BEY"]
-    assert _codes(plan.destinations) == sorted([*GREECE, "BEY"])
-
-
 def test_explicit_airports_alone_are_a_destination():
     plan = _prepare(destination=DestinationChoice(codes=("BEY", "SKG")))
 

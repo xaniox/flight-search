@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass, replace
@@ -534,7 +534,9 @@ def _add_oneway_parser(subparsers, settings: Settings) -> argparse.ArgumentParse
         help="Comma-separated origin airports, at most 13.",
     )
     _add_destination_options(
-        oneway, settings.regions, named="--dest, --add-dest or --origin"
+        oneway,
+        settings.regions,
+        named="--dest, --add-dest, a region's airports or --origin",
     )
     oneway.add_argument(
         "--depart-days",
@@ -592,7 +594,9 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         help="Comma-separated origin airports (default: %(default)s).",
     )
     _add_destination_options(
-        roundtrip, settings.regions, named="--dest, --add-dest or --origin"
+        roundtrip,
+        settings.regions,
+        named="--dest, --add-dest, a region's airports or --origin",
     )
     roundtrip.add_argument(
         "--depart-days",
@@ -670,7 +674,9 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         help="List the airport dataset.",
         formatter_class=_DefaultsHelpFormatter,
     )
-    _add_destination_options(airports, settings.regions, named="--dest or --add-dest")
+    _add_destination_options(
+        airports, settings.regions, named="--dest, --add-dest or a region's airports"
+    )
 
     web = subparsers.add_parser(
         "web", help="Serve the round-trip and one-way search in a local browser."
@@ -864,19 +870,17 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
             airline_source=airline_source,
         )
     except SearchInputError as exc:
-        for warning in exc.warnings:
-            error_console.print(f"[yellow]warning:[/yellow] {warning}")
+        _print_warnings(error_console, exc.warnings)
         error_console.print(
             f"[bold red]Error:[/bold red] {escape(str(exc))}",
             soft_wrap=isinstance(exc, AirlineError),
         )
         return 2
     except (AirportDataError, ValueError) as exc:
-        error_console.print(f"[bold red]Error:[/bold red] {exc}")
+        error_console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         return 2
 
-    for warning in plan.warnings:
-        error_console.print(f"[yellow]warning:[/yellow] {warning}")
+    _print_warnings(error_console, plan.warnings)
 
     request = plan.request
     origins = request.origins
@@ -1197,6 +1201,12 @@ def _print_oneway_header(plan: OnewayPlan, estimated: int, console: Console) -> 
     console.print()
 
 
+def _print_warnings(console: Console, warnings: Iterable[str]) -> None:
+    """Print each warning; it may carry user text, so Rich markup is escaped."""
+    for warning in warnings:
+        console.print(f"[yellow]warning:[/yellow] {escape(warning)}")
+
+
 def _print_cache_ttl_error(cache_ttl, exc: Exception, error_console: Console) -> None:
     error_console.print(
         f"[bold red]Error:[/bold red] --cache-ttl {escape(repr(cache_ttl))}: "
@@ -1222,14 +1232,13 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
     # one-way input error must derive from OnewayError, or it escapes as a
     # traceback.
     except OnewayError as exc:
-        for warning in exc.warnings:
-            error_console.print(f"[yellow]warning:[/yellow] {warning}")
+        _print_warnings(error_console, exc.warnings)
         error_console.print(
             f"[bold red]Error:[/bold red] {escape(str(exc))}", soft_wrap=True
         )
         return 2
     except AirportDataError as exc:
-        error_console.print(f"[bold red]Error:[/bold red] {exc}")
+        error_console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         return 2
 
     try:
@@ -1245,8 +1254,7 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
     # Like the browser: only the fetches the cache cannot answer (ADR 0005).
     estimated = oneway_uncached_requests(plan, cache)
 
-    for warning in plan.warnings:
-        error_console.print(f"[yellow]warning:[/yellow] {warning}")
+    _print_warnings(error_console, plan.warnings)
     logger.debug(
         "%s: %s · %s to %s · %d departure days, %d destinations · %d batches + %d "
         "single airports · estimated requests: %d (budget: %d)",
@@ -1396,12 +1404,14 @@ def _run_airports(args) -> int:
     try:
         airports = load_airports(include_small=True)
     except AirportDataError as exc:
-        console.print(f"[bold red]Error:[/bold red] {exc}")
+        console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         return 2
-    # The listing leaves unknown codes out without a warning.
-    selected = select_destinations(
+    selection = select_destinations(
         _destination_choice(args), airports=airports, center=args.center
-    ).destinations
+    )
+    error_console = Console(stderr=True)
+    _print_warnings(error_console, selection.warnings)
+    selected = selection.destinations
     table = Table(box=None)
     table.add_column("IATA", style="cyan")
     table.add_column("City")

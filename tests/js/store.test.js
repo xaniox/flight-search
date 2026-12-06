@@ -409,17 +409,6 @@ test('an address without a valid mode is no link', () => {
     assert.equal(linkedForm(search), null, search);
 });
 
-test('a linked picker value the catalogs do not offer is dropped', () => {
-  const form = opened(
-    '?mode=oneway&origin=XXX,BCN&countries=ZZ,GR&airlines=ZZ&start=2027-03-20&end=2027-03-31',
-  );
-
-  assert.deepEqual(form.origin, ['BCN']);
-  assert.deepEqual(form.countries, ['GR']);
-  assert.deepEqual(form.airlines, []);
-  assert.equal(form.start, '2027-03-20');
-});
-
 test('unknown parameters of a link are ignored, the old names too', () => {
   // No conversion of the former names.
   assert.deepEqual(

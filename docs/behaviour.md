@@ -13,9 +13,9 @@ the short introduction; every option with its default in effect is listed by
    destinations as the caps of `--batch-size` allow (the live measurements
    behind them are in
    [ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md)).
-   Airports named by `--dest` or `--add-dest` are fetched alone per date
-   instead, and confirmation reuses these single fetches. Discovery keeps the
-   cheapest price per airport and date. Its request count grows with
+   Airports named by `--dest`, `--add-dest` or a region's `airports` are
+   fetched alone per date instead, and confirmation reuses these single
+   fetches. Discovery keeps the cheapest price per airport and date. Its request count grows with
    `(depart dates + return dates) × (batches + single airports)`.
 2. **Shortlist.** Cities are ranked by cheapest observed outbound + cheapest
    observed return, with a per-city cap (`--per-city`) so one cheap city cannot
@@ -57,15 +57,24 @@ missed-connection protection and no single-ticket open-jaw fare.
   ([Configuration](#configuration)), with a km column measured from
   Karlsruhe or the config file's `home`.
 - `--countries` chooses from the worldwide dataset, e.g. `--countries IL`.
+- An airport, country or continent code the airport data does not know,
+  whether from the command line or the config file, gives a warning such as
+  `Unknown country code: UK` on every run, also on stderr of
+  `flight-search airports`; the rest of the destination is searched. This
+  holds for the codes of `--exclude-countries` and `--exclude` too. The
+  browser form shows such a code as an error or a hint
+  ([Form and link](#form-and-link)).
 - `--add-dest` adds airports to the regions and countries; `--dest` names
   the only destinations and stands alone: together with `--region`,
   `--countries` or `--add-dest` the run stops with exit code 2. Every airport
-  named by `--dest` or `--add-dest` is fetched alone per date and direction
-  instead of in a batch.
-- `--exclude` drops airports, `--exclude-countries` whole countries; airports
-  named by `--dest` or `--add-dest` are kept. `--include-small` adds small
-  scheduled airports (more requests); airports named by `--dest`, `--add-dest`
-  or `--origin` are always used, even when small.
+  named by `--dest`, `--add-dest` or a region's `airports` is fetched alone
+  per date and direction instead of in a batch.
+- `--exclude` drops airports, also those named by `--dest`, `--add-dest` or
+  a region's `airports`; `--exclude-countries` drops whole countries but
+  keeps the airports named that way.
+  `--include-small` adds small scheduled airports (more requests); airports
+  named by `--dest`, `--add-dest`, a region's `airports` or `--origin` are
+  always used, even when small.
 - `--start` and `--end` bound both legs. A search builds at most 100,000
   departure/return date pairs.
 
@@ -121,8 +130,8 @@ flights from a trip destination.
   cheapest flight of each city with its local times, and `--verbose` shows up
   to five flights of each city with their segments and connections.
   `--best-per-city` is the default; `oneway` has no `--no-best-per-city`.
-- A run needs days × (batches + airports named by `--dest` or `--add-dest`)
-  requests. A city already found also gets the flights of its airports fetched
+- A run needs days × (batches + airports named by `--dest`, `--add-dest` or
+  a region's `airports`) requests. A city already found also gets the flights of its airports fetched
   alone that are still fresh in the cache, for example from a deep search, so
   a repeat run can show more flights for it.
 - `--format json` and `--output` give the envelope of `roundtrip`: `results`
@@ -167,10 +176,23 @@ the command line.
 
 - **Destinations** open with the config file's `region` and `countries` as
   chips, and its `dest` and `add_dest` as airport chips; without any the
-  form opens with no destination, and a search answers "No
-  destination airports selected." at the destination field. The regions on
-  offer are `europe` and those of the config file, united like on the command
-  line.
+  form opens with no destination. While the form has none, already when it
+  opens, the destination field shows "No destination airports selected.",
+  followed by the warnings about unknown codes when only those were chosen.
+  A chosen country or airport the airport data does not know, such as a
+  configured or linked `UK`, stands as its own chip and is an error at the
+  field,
+  e.g. `Unknown country code: UK. Remove it to search.`; the search starts
+  once the chip is removed. Unknown codes the form cannot remove, those of
+  an own region or of the config's `exclude` and `exclude_countries`, stand
+  below the field in amber as a hint as soon as the request count is
+  estimated, before the search; the rest of the destination can be
+  searched. A change of the mode or the destination hides the hint until
+  its new count answers; other edits keep it. The status after the search does not repeat them; it names
+  only failed requests, such as `3 discovery requests failed. Results may
+  be incomplete.`
+  The regions on offer are `europe` and those of the config file, united
+  like on the command line.
 - The group **Airports** adds single destination airports to
   the chosen regions and countries in both modes, like `--add-dest`. Each
   chosen airport is fetched alone per day (one-way) or per day and direction
@@ -191,8 +213,11 @@ the command line.
   `countries`, `dest`, `airlines`, …), separates lists with commas and leaves
   out empty fields; allowed codeshares are `allow_codeshare=true`. A region the
   link or saved form names that the config file no longer defines, such as
-  `region=configured`, is dropped. An opened link fills the form of its
-  mode but does not search. A field the link leaves out opens empty, not with
+  `region=configured`, is dropped, and so is an unknown airline; an unknown
+  origin, country or destination airport stays and is an error at its
+  field, e.g. `Unknown origin airport code XXX.` Origin, country and airport
+  codes are read in any case, `countries=gr` as `GR`. An opened link fills the
+  form of its mode but does not search. A field the link leaves out opens empty, not with
   your configured default; unknown parameters are ignored; a past date stays
   in the form and gets an error at its field when you search. A reload keeps
   the mode the address names.
@@ -402,9 +427,14 @@ The config file `~/.config/flight-search/config.toml` (or
   with exit code 2.
 - An own region `[regions.<name>]` is used as `--region <name>`, also in a
   list. `countries = ["IL", "LB", "JO"]` selects the airports of these
-  countries worldwide; `within_km = 1200` selects every airport within that
-  many km of `home`, or of Karlsruhe without `home`; a region with both
-  unites them. `home` also sets the km column of `flight-search airports`.
+  countries worldwide, `continents = ["AF"]` those of a continent
+  (OurAirports' codes `AF`, `AS`, `EU`, `NA`, `OC`, `SA`);
+  `within_km = 1200` selects every airport within that many km of `home`, or
+  of Karlsruhe without `home`; `airports = ["FAO", "TFS"]` names airports
+  like `--add-dest`, each fetched alone. A region with several keys unites
+  them. `home` also sets the km column of `flight-search airports`. Codes are
+  not checked against the airport data when the file is read; an unknown one
+  warns per run ([Destinations](#destinations)).
 - A `region` of the file that names no known region stops `roundtrip`,
   `oneway`, `airports` and `web` with exit code 2, naming the known regions and the
   file; a destination on the command line drops it first.
@@ -419,8 +449,9 @@ The config file `~/.config/flight-search/config.toml` (or
   type, a `home` outside -90..90 / -180..180, a file that cannot be read or is
   not UTF-8, a region named `europe` (built in), a region name that is empty,
   contains a comma or starts or ends with whitespace, a region without
-  `countries` and `within_km`, or a `within_km` that is not a positive
-  number.
+  `countries`, `continents`, `airports` and `within_km`, an empty code in a
+  region's `countries`, `continents` or `airports`, or a `within_km` that is
+  not a finite positive number.
 
 ## JSON output
 

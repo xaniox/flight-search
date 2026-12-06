@@ -156,6 +156,10 @@ within_km = 1200
 
 [regions.levant]                 # use as --region levant
 countries = ["IL", "LB", "JO"]
+
+[regions.sun]                    # use as --region sun
+countries = ["MT", "CY"]
+airports = ["FAO", "TFS"]        # each fetched alone, like --add-dest
 ```
 
 ## Good to know

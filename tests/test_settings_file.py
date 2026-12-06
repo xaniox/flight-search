@@ -321,6 +321,19 @@ def test_a_named_region_selects_its_countries_without_a_radius(
     assert codes == {"TLV", "BEY", "AMM"}
 
 
+def test_a_named_region_takes_continents_and_names_its_airports(
+    monkeypatch, xdg_config_home
+):
+    """A region's airports come from the whole snapshot and are fetched alone."""
+    _write_config(
+        xdg_config_home,
+        '[regions.sun]\ncontinents = ["as"]\nairports = ["hfa", "muc"]\n',
+    )
+    request = _roundtrip_request(monkeypatch, "--origin", "FRA", "--region", "sun")
+    assert {a.iata for a in request.destinations} == {"TLV", "BEY", "AMM", "HFA", "MUC"}
+    assert request.explicit == frozenset({"HFA", "MUC"})
+
+
 @pytest.mark.parametrize("name", ["levant", "configured"])
 def test_the_airports_command_lists_a_named_region(capsys, xdg_config_home, name):
     """Every name but ``europe`` is free for an own region."""
@@ -348,6 +361,12 @@ def test_help_lists_a_named_region_among_the_choices(capsys, xdg_config_home, co
         ("near", "[regions.near]\nwithin_km = nan\n"),
         ("near", "[regions.near]\nwithin_km = 0\n"),
         ("near", '[regions.near]\nwithin_km = "far"\n'),
+        ("sun", '[regions.sun]\nairports = "FAO"\n'),
+        ("sun", "[regions.sun]\ncontinents = [1]\n"),
+        (
+            "region 'sun' has an empty code in countries",
+            '[regions.sun]\ncountries = [" "]\n',
+        ),
     ],
     ids=[
         "built-in",
@@ -359,6 +378,9 @@ def test_help_lists_a_named_region_among_the_choices(capsys, xdg_config_home, co
         "within-nan",
         "within-zero",
         "within-string",
+        "airports-string",
+        "continents-number",
+        "empty-code",
     ],
 )
 def test_an_invalid_region_ends_with_exit_2_naming_the_region(

@@ -21,7 +21,7 @@ options when the batch is full. The options are described in
    shortlisted for that date, together with the city's other airports.
    One-way has no confirmation; its deep search reuses the successful
    single fetches of the search. Codes of `--dest` count as named like
-   those of `--add-dest`.
+   those of `--add-dest`, and so do the `airports` of a region (ADR 0016).
 2. **`--add-dest` unites, `--dest` stands alone.** `--add-dest` adds
    airports to regions and countries (ADR 0016); `--dest` replaces the
    selection, and
