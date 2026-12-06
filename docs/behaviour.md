@@ -268,6 +268,31 @@ search, raise `max_candidates` in the configuration file.
 One-way results are also grouped by destination city. **Show n more** reveals
 more flights from that city locally, without another request.
 
+### Market comparison
+
+**Compare markets** on a pair card, a one-way card or the chosen combination in
+**Outbound first** prices the same physical itinerary in every Google Flights
+market. It first matches the exact flights in the shopping results, then opens
+each eligible market's Google booking page in an offscreen headful Chrome and
+reads the OTA/vendor prices from Google's booking response. The table ranks
+markets by the cheapest vendor total, shows the vendor and confirmed price, and
+marks rows that fall back to the Google shopping price. The current market is
+marked, and the cheapest country is highlighted.
+
+A pair takes roughly 9–10 minutes; a one-way about half. Google sometimes
+returns only airline-direct rows or a sparse vendor list on the first load, so
+such a page is reloaded once and the vendor rows are merged. **Thorough** always
+loads every eligible page a second time and merges both lists; it roughly
+doubles the time. The comparison runs in the background with progress and
+cancel, keeps completed rows on cancel or failure, and is limited to one at a
+time across all search runs. It needs Chrome or `uv run playwright install
+chromium`, a desktop display and no headless browser
+([ADR 0015](adr/0015-browser-ota-vendor-prices.md)). A failed vendor lookup
+keeps the row with its Google shopping price and marks it; it is not presented
+as OTA-confirmed. Google may personalise by IP, the cheapest market can require
+a local billing address or payment method, and card-issuer FX, local taxes or
+payment restrictions can make the cheapest price impractical.
+
 ### Deep search
 
 **Deep search …** on a city searches that one city deeper, with the inputs of

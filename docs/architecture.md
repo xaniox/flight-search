@@ -36,6 +36,8 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 | | `search.py` | round-trip core `run_search` (discovery → shortlist → confirmation → cached pairs) and its result model |
 | | `oneway.py` | one-way core: plan, run, group by city, estimate |
 | | `deep_search.py` | plan, run and merge city-scoped follow-up jobs on a finished browser result |
+| | `market_compare.py` | exact-itinerary market comparison: target lookup, physical matching, market fan-out and ranking |
+| | `booking_browser.py` | offscreen headful-Chrome vendor-page fetch and response capture |
 | Search phases and domain rules | `discover.py` | discovery, the shared batch planner `plan_batches` and the discovery cache key `batch_key` |
 | | `candidates.py` | candidates and per-city shortlist |
 | | `detail.py` | confirmation, eligibility, ranking, round-trip fare comparison, their cache keys |
@@ -47,6 +49,7 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 | | `links.py` | offline Google Flights links through `fli_api` |
 | Data | `cache.py` | JSON disk cache |
 | | `airports.py`, `airport_timezones.py`, `refresh.py` | airport snapshot, metros and city groups, default region; time zones; snapshot refresh |
+| | `markets.py` | vendored Google Flights market (`gl`) snapshot |
 | | `config.py` | constants and `SearchSettings` |
 
 **Browser** (`web_assets/`, no build step, [ADR 0011](adr/0011-browser-modules-without-a-build-step.md)): `main.js` bootstraps; `api.js` does HTTP and polling; `store.js` holds the one reactive store (form codec between link, localStorage and JSON body; estimate; search start, poll and cancel; runs and revisions; deep searches); Vue components live in `form/`, `picker/` and `results/`. Logic without Vue or DOM sits in pure modules tested with `node --test` ([AGENTS.md](../AGENTS.md#conventions)).
@@ -90,6 +93,21 @@ City-scoped follow-up on a finished browser search, planned from that run's quer
 - **Start** `POST …/deep-search` → `plan_deep_search` on the current result → one action per city (a second start for the same city is refused) → a daemon thread with an unlimited `RequestBudget`. The job fetches sequentially **without** a lock, then merges into the *current* result under the run's merge lock (parallel city jobs serialise there), rebuilds the payload and bumps the revision. Failures differ by mode: a round-trip job stops at a failed fetch (`FetchFailed`) and keeps what it fetched; a one-way job records the failure and goes on.
 - **Poll** `store.watchActions` polls while any action runs; a per-city start counter ignores answers to polls sent before the latest start.
 - **Cancel** `POST …/deep-search/cancel` sets the city's event; what was fetched is merged.
+
+### Market comparison
+
+An explicitly started, process-wide job on a finished result (ADR 0015).
+`market_compare.resolve_target` turns the browser's IDs into the exact
+`FlightOption`s; a pair uses `web_results.confirmed_pairs`, a combination uses
+the run's `OutboundProjection`. The job first repeats one-way shopping searches
+in each of the 189 markets with a departure-hour bound and matches the same
+physical itinerary (codeshares by reported operator, route and times). It then
+opens each eligible leg's `links.leg_url` in one offscreen headful Chrome,
+captures every `GetBookingResults` response, parses it in `fli_api.py`, and
+merges/reloads a sparse list. The final table ranks by the cheapest vendor
+total, falling back to the shopping price and marking it. Progress is
+`searching` then `vendors`; cancel stops queued pages, and one comparison per
+process is enforced in `web.py`.
 
 ### Request estimate and cached pairs
 
@@ -143,6 +161,7 @@ Modules log at DEBUG to `logging.getLogger(__name__)`. `--debug` (default on for
 | CLI option | `cli._build_parser` (the `dest` becomes the config key); the query dataclass and `prepare_*` in `roundtrip.py`/`oneway.py`; for `oneway`, `ONEWAY_CONFIG_KEYS` if configurable. Validation raises a `SearchInputError` subclass with `field` | `tests/test_settings_file.py`, `tests/test_search_input_fields.py`, `tests/test_cli_golden.py` |
 | Form/API field | the option name is the field name ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md)): `web._parse_fields` maps it to the core name, `_json_defaults` gives defaults, `_FORM_FIELD` places errors; in `store.js` the field list `fieldOrder`, `roundtripOnly` for round-trip-only fields, `searchFields` and the restore path `restoreForm`; the component in `form/`; texts per the [glossary](glossary.md#ui-wording) | `tests/test_web_field_names.py`, `tests/test_web_field_errors.py`, `tests/js/restore-form.test.js`, `tests/e2e/test_browser_form_state.py` |
 | Result view | rules and core ranking in Python (`web_results.py`, `result_view.py`, `coverage.py`), IDs stay content-based ([ADR 0010](adr/0010-the-backend-sends-a-view-model-with-content-ids.md)); display, sorting and grouping in the pure browser modules and `results/` | `tests/test_web_results.py`, `tests/test_coverage.py`, `tests/js/view-model.test.js`, `tests/js/matrix.test.js` |
+| Market comparison | `market_compare.py` (target, matching, job), `booking_browser.py` (Chrome), `fli_api.py` (booking response parsing), `web.py` (job state/routes), `results/market-compare-*` (dialog/toast) ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)) | `tests/test_market_compare.py`, `tests/test_booking_browser.py`, `tests/test_web_market_compare.py`, `tests/e2e/test_browser_market_compare.py` |
 | Provider call | only `fli_api.py` ([ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md)); fetching through `leg_options.py`; planning in `discover.plan_batches` so estimate, progress and run agree ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)); the fake provider in `tests/fake_flights.py` follows | `tests/test_fli_api.py`, `tests/test_discover.py` |
 | Cache key or payload | `discover.batch_key`, the `detail.py` keys, the payload decoding. A change to the discovery key's meaning or the payload shape bumps `discover.CACHE_FORMAT`; a changed field order or window form silently splits entries and costs requests; estimate and run must use the same keys | `tests/test_cache.py`, `tests/test_discover.py`, `tests/test_cached_pairs.py` |
 | Region or metro | built-in regions in `destinations.py` and `settings_file.BUILT_IN_REGIONS`, the default region in `config.py` and `airports.in_default_region`; metros (city groups) in `data/metros.toml`; config regions are user data ([Configuration](behaviour.md#configuration)) | `tests/test_region_selection.py`, `tests/test_region_airports.py`, `tests/test_airports.py` |

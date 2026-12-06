@@ -30,3 +30,4 @@
 | [ADR 0012 · English UI with errors at the field](0012-english-ui-with-errors-at-the-field.md) | Accepted |
 | [ADR 0013 · Time zones from airportsdata](0013-time-zones-from-airportsdata.md) | Accepted |
 | [ADR 0014 · Types checked with ty](0014-types-checked-with-ty.md) | Accepted |
+| [ADR 0015 · Browser-based OTA vendor prices for one itinerary](0015-browser-ota-vendor-prices.md) | Proposed |
