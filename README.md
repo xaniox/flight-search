@@ -104,7 +104,8 @@ flight-search roundtrip \
   --top 20 --best-per-city
 ```
 
-Faster: only airports within 1200 km of home (about 1–2 minutes):
+Faster: only airports within 1200 km of the home coordinate, Karlsruhe or
+`home` in the config file, wherever the search starts (about 1–2 minutes):
 
 ```sh
 flight-search roundtrip --region weekend \
@@ -138,7 +139,9 @@ many requests a search would need, and Ctrl-C cancels a running search.
 ## Configuration
 
 Your own defaults go into `~/.config/flight-search/config.toml`. The keys are
-the option names with `_` instead of `-`; the command line wins over the file.
+the option names with `_` instead of `-`, except `home_airports` for
+`--origin` of `roundtrip`; the command line wins over the file. Details:
+[Configuration](docs/behaviour.md#configuration).
 
 ```toml
 home_airports = ["MUC"]          # like --origin MUC
