@@ -20,7 +20,7 @@
       "IT",
       "ES"
     ],
-    "destinations": null,
+    "dest": null,
     "added_destinations": [
       "LIS"
     ],

@@ -15,9 +15,9 @@ stored data from an older format has no users to protect.
 
 The CLI options are the one vocabulary, in two spellings: the config file
 uses their argparse `dest` names, the browser their flag names. They differ
-where a flag sets another `dest`: round trip's `--from` is `home_airports`
-in the config file, one-way's required `--from` (`origins`) has no config
-key, and the browser calls both `from`. The search mode is the one name
+where a flag sets another `dest`: round trip's `--origin` is `home_airports`
+in the config file, one-way's required `--origin` (`origins`) has no config
+key, and the browser calls both `origin`. The search mode is the one name
 outside the options: `mode` in link and saved form, `type` in the request
 body.
 
@@ -28,7 +28,7 @@ body.
   `[regions.<name>]` (own regions). There is no `--config`; tests isolate
   `XDG_CONFIG_HOME`.
 - **Browser.** Link, saved form, form model, JSON bodies and form defaults
-  all use the same flag names in snake_case (`from`, `start`, `end`,
+  all use the same flag names in snake_case (`origin`, `start`, `end`,
   `region`, `countries`, `dest`, `airlines`, ...);
   [behaviour](../behaviour.md#form-and-link) describes how an opened link
   fills the form. The web defaults come from parsing a synthetic
@@ -39,8 +39,18 @@ body.
   fills it. The exclusive `--dest`/`dest` exists only in the CLI and the
   config file. The shorter name stays, because the browser has nothing that
   `add_` would set it apart from.
-- **Core names stay.** The core keeps its own attribute names; `web.py`
-  translates once at its boundary. An unknown body field is rejected.
+- **Core and output names.** The core calls the airports a search starts
+  from `origins` and all its resolved targets `destinations`, the same in
+  both modes; one request to Google names its own ends as the flight goes
+  ([glossary](../glossary.md#terms)). The core's other attributes keep their
+  own names. `web.py` translates once at its boundary (`origin` to
+  `origins`), `cli.py` once from round trip's `home_airports`; an unknown
+  body field is rejected. Output fields, in the JSON output and in the
+  result data of the browser, use the core's names, the same name with the
+  same meaning in both modes (`query.origins`). An output field that echoes
+  an option the core has no shared name for keeps a name of its own that
+  does not clash with the core's: `query.dest` holds the `--dest` codes,
+  because `destinations` means every resolved target.
 - **Reserved regions.** `europe` and `weekend` are built in; `configured`
   is the browser's name for the config file's destination. The config file
   cannot define regions with these names.
@@ -68,12 +78,15 @@ schema, and a link reads like the command line.
 
 - The names are shared by convention, not generated: the browser lists its
   fields in `web_assets/store.js` and `web.py` parses them separately, so
-  renaming a CLI option means renaming its config key, link parameter and
-  API field by hand; old links and saved forms then stop working.
+  renaming a CLI option means renaming its link parameter and API field by
+  hand, and its config key when its `dest` changes; old links and saved
+  forms then stop working.
 - The config defaults read argparse's private `parser._actions`; an
   argparse change there breaks the config file.
 - The browser inherits `roundtrip` semantics for its defaults.
-- Result fields such as `query.origins` keep their names; only form, request
-  body, saved form and link share the option names.
-- Enforced by `tests/test_web_field_names.py`; user documentation in
-  [Configuration](../behaviour.md#configuration).
+- Enforced for input names by `tests/test_web_field_names.py`, for output
+  names by `test_both_modes_write_the_shared_query_keys_alike` in
+  `tests/test_oneway_cli.py` and the JSON goldens of
+  `tests/test_cli_golden.py`; user documentation in
+  [Configuration](../behaviour.md#configuration) and
+  [JSON output](../behaviour.md#json-output).

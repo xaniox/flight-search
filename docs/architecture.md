@@ -107,9 +107,9 @@ comparison prices, `search_adults` the count of the finished search, and
   optional whole-number `adults` (absent means the search's count; range and
   default: [Market comparison](behaviour.md#market-comparison)), returns the
   markets, shopping and vendor pages, passes, time and `over_limit`.
-- **Start** `POST …/market-comparison`: validates origin and body, refuses a
-  second comparison with 409, and starts one daemon thread; unknown target 404,
-  malformed kind, non-string IDs or invalid adults 400.
+- **Start** `POST …/market-comparison`: checks the `Origin` header and the
+  body, refuses a second comparison with 409, and starts one daemon thread;
+  unknown target 404, malformed kind, non-string IDs or invalid adults 400.
 - **Cancel** `POST …/market-comparison/cancel`: sets the run's event, 409 when
   none is running.
 

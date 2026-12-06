@@ -30,7 +30,7 @@ export const timeFields = [
   { name: 'depart_after', label: 'Outbound after' },
   { name: 'depart_before', label: 'Outbound before' },
   { name: 'return_depart_after', label: 'Return after' },
-  { name: 'return_arrive_before', label: 'Arrive home before' },
+  { name: 'return_arrive_before', label: 'Arrive back before' },
 ];
 export const dayValues = dayOptions.map(([code]) => code);
 const timeNames = timeFields.map(({ name }) => name);
@@ -38,7 +38,7 @@ const timeNames = timeFields.map(({ name }) => name);
 // the names of the fields (ADR 0007). The destination is three lists, in the
 // order of the link and of the destination picker.
 const destinationFields = ['region', 'countries', 'dest'];
-const pickerFields = ['from', ...destinationFields, 'airlines'];
+const pickerFields = ['origin', ...destinationFields, 'airlines'];
 const textFields = ['start', 'end', 'min_nights', 'max_nights'];
 const commonFields = [
   ...pickerFields,
@@ -57,7 +57,7 @@ export const roundtripOnly = new Set([
 ]);
 // The fields in the order of the link.
 const fieldOrder = [
-  'from',
+  'origin',
   'start',
   'end',
   ...destinationFields,
@@ -202,7 +202,7 @@ export function saveForm(store) {
 // region `configured` in the form and in the query, a name config.toml cannot
 // give a region (ADR 0007).
 
-// The query of `form` in `mode` as a link, `?mode=…&from=…`. Commas and
+// The query of `form` in `mode` as a link, `?mode=…&origin=…`. Commas and
 // colons stay unescaped, so that the address reads like the CLI.
 export function formLink(form, mode) {
   const params = [['mode', mode]];
@@ -292,7 +292,7 @@ export function searchFields(form, mode = 'roundtrip') {
   const fields = {
     start: form.start,
     end: form.end,
-    from: [...form.from],
+    origin: [...form.origin],
     depart_days: [...form.depart_days],
     airlines: [...form.airlines],
     allow_codeshare: form.allow_codeshare,

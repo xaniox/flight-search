@@ -123,7 +123,7 @@ def resolve_roundtrip_destinations(
             if code not in known
         )
     if not origins:
-        raise ValueError("At least one home airport is required")
+        raise ValueError("At least one origin airport is required")
 
     choice = replace(choice, exclude_codes=choice.exclude_codes | frozenset(origins))
     destinations, destination_warnings = select_destinations(
@@ -189,10 +189,12 @@ def prepare_roundtrip(
         )
     origins = query.origins
     if not origins:
-        raise RoundtripError("At least one home airport is required.", field="origins")
+        raise RoundtripError(
+            "At least one origin airport is required.", field="origins"
+        )
     if len(origins) > MAX_ROUNDTRIP_ORIGINS:
         raise RoundtripError(
-            f"At most {MAX_ROUNDTRIP_ORIGINS} home airports can be searched at once; "
+            f"At most {MAX_ROUNDTRIP_ORIGINS} origin airports can be searched at once; "
             "Google accepts 14 airports per request.",
             field="origins",
         )
@@ -201,7 +203,7 @@ def prepare_roundtrip(
             resolve_airport(code)
         except ValueError as exc:
             raise RoundtripError(
-                f"Unknown home airport code {code}.", field="origins"
+                f"Unknown origin airport code {code}.", field="origins"
             ) from exc
 
     if destination_resolver is None:

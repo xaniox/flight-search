@@ -55,7 +55,7 @@ SPAIN_AND_ITALY = {"BCN", "CIA", "FCO", "GRO", "PMI"}
 FRI, SAT, SUN = date(2027, 3, 5), date(2027, 3, 6), date(2027, 3, 7)
 
 # Friday to Sunday, so three departure days without --depart-days.
-BASE = ("oneway", "--from", "FRA,STR", "--start", "2027-03-05", "--end", "2027-03-07")
+BASE = ("oneway", "--origin", "FRA,STR", "--start", "2027-03-05", "--end", "2027-03-07")
 
 
 class Transport:
@@ -136,7 +136,7 @@ def test_oneway_is_a_command_of_the_cli(capsys):
 # --- Required inputs, weekdays, options --------------------------------------
 
 
-def test_from_is_required(cache_dir, capsys):
+def test_origin_is_required(cache_dir, capsys):
     code = _run(
         cache_dir,
         "--countries",
@@ -145,7 +145,7 @@ def test_from_is_required(cache_dir, capsys):
     )
 
     assert code == 2
-    assert "--from" in capsys.readouterr().err
+    assert "--origin" in capsys.readouterr().err
 
 
 def test_a_destination_is_required(cache_dir, capsys, transport):
@@ -171,7 +171,7 @@ def test_depart_days_narrow_the_days(cache_dir, transport):
 
 
 def test_a_one_day_range_searches_that_day(cache_dir, transport):
-    base = ("oneway", "--from", "FRA", "--start", "2027-03-06", "--end", "2027-03-06")
+    base = ("oneway", "--origin", "FRA", "--start", "2027-03-06", "--end", "2027-03-06")
     assert _run(cache_dir, "--countries", "IT", base=base) == 0
 
     assert transport.days == {SAT}
@@ -289,6 +289,63 @@ def test_json_keeps_the_envelope_of_roundtrip_with_one_way_hits(
         )
         assert hit["outbound"]["legs"][0]["origin"] in {"FRA", "STR"}
         assert hit["booking_url"]
+
+
+# The query keys only round trip has; every other key both modes share.
+ROUNDTRIP_ONLY_QUERY = {"return_days", "min_nights", "max_nights", "roundtrip_airlines"}
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        ("--countries", "IT,ES", "--add-dest", "LIS"),
+        (
+            "--dest",
+            "PMI",
+        ),
+    ],
+    ids=["broad-and-added", "dest"],
+)
+def test_both_modes_write_the_shared_query_keys_alike(cache_dir, capsys, selection):
+    """ADR 0007: an output field has the same name in both modes."""
+    shared = ("--start", "2027-03-05", "--end", "2027-03-07", "--depart-days", "fri")
+    queries = []
+    for command in ("roundtrip", "oneway"):
+        base = (command, "--origin", "FRA,STR", *shared)
+        assert _run(cache_dir, "--format", "json", *selection, base=base) == 0
+        queries.append(json.loads(capsys.readouterr().out)["query"])
+    roundtrip, oneway = queries
+
+    assert [
+        (key, value)
+        for key, value in roundtrip.items()
+        if key not in ROUNDTRIP_ONLY_QUERY
+    ] == list(oneway.items())
+
+
+@pytest.mark.parametrize(
+    ("config", "selection", "regions"),
+    [
+        ("", ("--countries", "IL"), None),
+        ("", ("--region", "weekend", "--countries", "ES"), ["weekend"]),
+        ("", ("--dest", "TLV"), None),
+        ("", ("--dest", ","), ["europe"]),
+        ('region = "iberia"\n[regions.iberia]\ncountries = ["ES"]\n', (), ["iberia"]),
+    ],
+    ids=["countries", "weekend-and-countries", "dest", "empty-dest", "config-region"],
+)
+def test_roundtrip_json_names_the_region_it_applies(
+    cache_dir, capsys, xdg_config_home, config, selection, regions
+):
+    """Codes and directly chosen countries replace the region; ``weekend``
+    keeps cutting countries by its radius."""
+    _write_config(xdg_config_home, config)
+    base = ("roundtrip", "--origin", "FRA,STR", "--start", "2027-03-05")
+    shared = ("--end", "2027-03-07", "--depart-days", "fri", "--format", "json")
+
+    assert _run(cache_dir, *shared, *selection, base=base) == 0
+
+    assert json.loads(capsys.readouterr().out)["query"]["regions"] == regions
 
 
 def test_json_lists_every_flight_of_the_shown_cities(cache_dir, capsys):
@@ -461,11 +518,19 @@ def test_no_flight_found_exits_1(cache_dir, capsys, transport):
 
 def test_more_than_thirteen_origins_abort(cache_dir, capsys, transport):
     origins = "FRA,STR,MUC,BER,HAM,CGN,DUS,NUE,LEJ,HAJ,BRE,DRS,FMO,PAD"
-    base = ("oneway", "--from", origins, "--start", "2027-03-05", "--end", "2027-03-07")
+    base = (
+        "oneway",
+        "--origin",
+        origins,
+        "--start",
+        "2027-03-05",
+        "--end",
+        "2027-03-07",
+    )
 
     assert _run(cache_dir, "--countries", "IT", base=base) == 2
     assert (
-        "At most 13 home airports can be searched at once." in capsys.readouterr().err
+        "At most 13 origin airports can be searched at once." in capsys.readouterr().err
     )
     assert transport.calls == []
 
@@ -539,7 +604,7 @@ def test_dest_conflicts_even_when_a_selection_flag_is_empty(
 def test_explicit_codes_are_upper_cased(cache_dir, capsys, transport):
     base = (
         "oneway",
-        "--from",
+        "--origin",
         "fra,str",
         "--start",
         "2027-03-05",
@@ -620,7 +685,7 @@ def test_config_gives_filters_and_market_but_no_destinations(
     cache_dir, capsys, transport, xdg_config_home
 ):
     _write_config(xdg_config_home, CONFIG)
-    base = ("oneway", "--from", "STR", "--start", "2027-03-05", "--end", "2027-03-07")
+    base = ("oneway", "--origin", "STR", "--start", "2027-03-05", "--end", "2027-03-07")
 
     assert _run(cache_dir, "--countries", "IT,ES", "--format", "json", base=base) == 0
 
@@ -648,7 +713,7 @@ def test_config_gives_no_destination_and_no_origin(
         base=("oneway", "--start", "2027-03-05", "--end", "2027-03-07"),
     )
     assert code == 2
-    assert "--from" in capsys.readouterr().err
+    assert "--origin" in capsys.readouterr().err
     assert transport.calls == []
 
 
@@ -750,7 +815,7 @@ language = "en"
 def _parsed_oneway(*extra):
     dates = ("--start", "2027-03-05", "--end", "2027-03-07")
     return cli._build_parser(cli.load()).parse_args(
-        ["oneway", "--from", "FRA", *dates, *extra]
+        ["oneway", "--origin", "FRA", *dates, *extra]
     )
 
 

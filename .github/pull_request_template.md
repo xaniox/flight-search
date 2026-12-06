@@ -14,7 +14,7 @@ changed files, no filler. Delete every section that has nothing to say.
 ## How it was tested
 
 <!-- What you ran and what it showed, e.g. `uv run pytest -n 4` (42 passed), or
-`flight-search --from MUC ...` returned X. -->
+`flight-search roundtrip --origin MUC ...` returned X. -->
 
 ## Behaviour change
 

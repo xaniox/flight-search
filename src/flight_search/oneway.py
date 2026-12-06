@@ -177,10 +177,10 @@ def _flight_rank(flight: OnewayFlight) -> tuple:
 def _origins(values: tuple[str, ...]) -> tuple[str, ...]:
     origins = tuple(dict.fromkeys(values))
     if not origins:
-        raise OnewayError("At least one home airport is required.", field="origins")
+        raise OnewayError("At least one origin airport is required.", field="origins")
     if len(origins) > MAX_ONEWAY_ORIGINS:
         raise OnewayError(
-            f"At most {MAX_ONEWAY_ORIGINS} home airports can be searched at once.",
+            f"At most {MAX_ONEWAY_ORIGINS} origin airports can be searched at once.",
             field="origins",
         )
     for code in origins:
@@ -188,7 +188,7 @@ def _origins(values: tuple[str, ...]) -> tuple[str, ...]:
             resolve_airport(code)
         except ValueError as exc:
             raise OnewayError(
-                f"Unknown home airport code {code}.", field="origins"
+                f"Unknown origin airport code {code}.", field="origins"
             ) from exc
     return origins
 
