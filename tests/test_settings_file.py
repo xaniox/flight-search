@@ -337,9 +337,11 @@ def test_dest_with_a_named_region_aborts_and_names_add_dest(capsys, xdg_config_h
     assert "--add-dest" in capsys.readouterr().err
 
 
-def test_the_airports_command_lists_a_named_region(capsys, xdg_config_home):
-    _write_config(xdg_config_home, LEVANT)
-    assert set(_listed(capsys, "--region", "levant")) == {"TLV", "BEY", "AMM"}
+@pytest.mark.parametrize("name", ["levant", "configured"])
+def test_the_airports_command_lists_a_named_region(capsys, xdg_config_home, name):
+    """Every name but ``europe`` is free for an own region."""
+    _write_config(xdg_config_home, LEVANT.replace("levant", name))
+    assert set(_listed(capsys, "--region", name)) == {"TLV", "BEY", "AMM"}
 
 
 @pytest.mark.parametrize("command", ["roundtrip", "airports"])
@@ -382,19 +384,6 @@ def test_an_invalid_region_ends_with_exit_2_naming_the_region(
     code, message = _error(capsys, ["airports"])
     assert code == 2
     assert name in message
-    assert str(path) in message
-
-
-def test_a_region_named_configured_is_reserved_like_the_built_in_ones(
-    capsys, xdg_config_home
-):
-    """``configured`` names the configured destination in the
-    browser's form and link, so config.toml cannot name a region so; the error
-    names the file and the region, as for europe."""
-    path = _write_config(xdg_config_home, '[regions.configured]\ncountries = ["DE"]\n')
-    code, message = _error(capsys, ["airports"])
-    assert code == 2
-    assert "'configured'" in message
     assert str(path) in message
 
 

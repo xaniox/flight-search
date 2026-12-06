@@ -19,7 +19,7 @@ from test_search import DESTINATIONS, ORIGINS, PAIRS, _count_leg_fetches, _reque
 from flight_search.airports import AirportInfo
 from flight_search.cache import Cache
 from flight_search.candidates import request_estimate
-from flight_search.destinations import BrowserDestinationChoice, DestinationChoice
+from flight_search.destinations import DestinationChoice
 from flight_search.fli_api import RequestBudget
 
 # DESTINATIONS: Barcelona metro (BCN, GRO, REU), Lisbon (LIS), Palma (PMI);
@@ -342,10 +342,8 @@ def test_dest_codes_are_explicit():
 
 def test_broad_choices_have_no_explicit_airports():
     plan = _plan(DestinationChoice(countries=frozenset({"PT", "ES"})))
-    browser = _plan(BrowserDestinationChoice(countries=frozenset({"PT"})))
 
     assert plan.request.explicit == frozenset()
-    assert browser.request.explicit == frozenset()
     assert plan.estimated_requests == request_estimate(
         tuple("ABC"), 2, 2, origin_count=1, max_candidates=3
     )
