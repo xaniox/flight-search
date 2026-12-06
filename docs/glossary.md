@@ -29,6 +29,10 @@ Terms used in code, UI and documents. How things are built: [architecture](archi
 | Single fetch | A request for one explicit destination airport alone. | `discover.SingleKey`, the "singles" of a plan |
 | Round trip | The round-trip CLI command and browser mode **Round trip**. `weekend` is its CLI alias, and also a built-in region (`europe` within `--max-distance-km`). | `roundtrip` |
 | One-way | The one-way CLI command, for onward and any other one-way flights; browser mode **One-way**. | `oneway` |
+| Market | One Google Flights market, identified by the two-letter `gl` code (usually a country) and selected through `SearchSettings.country`. Distinct from the destination countries of a search. | `markets.csv`, `markets.Market` |
+| Market comparison | An explicitly started browser job that prices one exact itinerary in every Google Flights market and ranks the cheapest vendor/OTA total. | `market_compare.py`, `booking_browser.py` |
+| Vendor price | A bookable OTA or airline-direct price read from Google's booking page; the shopping price is the fallback when the browser lookup fails. | `fli_api.parse_booking_offers` |
+| Thorough | The market-comparison option that always loads every eligible booking page a second time and merges both vendor lists. | `BookingBrowser(thorough=True)` |
 
 ## UI wording
 
@@ -36,5 +40,5 @@ The UI is English only, no translation layer ([ADR 0012](adr/0012-english-ui-wit
 
 - **Formats**: en-GB through `web_assets/format.js` (day before month, 24-hour clock, British spelling); native date inputs keep the browser locale.
 - **Error texts**: one English sentence, capital first letter and full stop, written once in the core and shown at the field in the browser and by the CLI.
-- **Terms for new UI texts**: Home airports, Destinations, Departure days, Return days, Outbound after/before, Return after, Arrive home before, Complete pairs, Outbound first, date pair, combination, Your combination, cheapest, Deep search, Confirm next n pairs, All days of this city, Fully searched, Price matrix, Departure airport, Destination city, Return flights; matrix states Checked, Estimated, No flight, Excluded, Request failed; matrix views Destinations × outbound, Outbound × return.
+- **Terms for new UI texts**: Home airports, Destinations, Departure days, Return days, Outbound after/before, Return after, Arrive home before, Complete pairs, Outbound first, date pair, combination, Your combination, cheapest, Deep search, Confirm next n pairs, All days of this city, Fully searched, Price matrix, Departure airport, Destination city, Return flights, Compare markets, Market prices, Start comparison, Compare again, Cheapest market, current, Vendor, Google price, Thorough; matrix states Checked, Estimated, No flight, Excluded, Request failed; matrix views Destinations × outbound, Outbound × return.
 - Not: "Matching return flights" (now "Return flights"), "weekend" as a browser mode.

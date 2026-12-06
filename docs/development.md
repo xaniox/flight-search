@@ -12,7 +12,10 @@ uv run playwright install --only-shell chromium webkit
 ```
 
 WebKit needs system libraries; on a fresh Linux machine add `--with-deps` to
-the Playwright install, as CI does (ADR 0001).
+the Playwright install, as CI does (ADR 0001). The browser app's market
+comparison needs a **headful** Chrome/Chromium window; its setup, limits and
+fallback are in [Market comparison](behaviour.md#market-comparison)
+([ADR 0015](adr/0015-browser-ota-vendor-prices.md)).
 
 ## Running a selection
 
