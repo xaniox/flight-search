@@ -10,7 +10,6 @@ CI (ADR 0001).
 The clock of an empty time field does not cover its "any".
 """
 
-import json
 import re
 
 import pytest
@@ -76,7 +75,9 @@ def test_clear_button_empties_the_field_leaves_the_focus_outside_and_sends_no_bo
 
     with page.expect_request("**/api/searches") as posted:
         page.get_by_role("button", name="Search flights").click()
-    assert json.loads(posted.value.post_data)[name] is None
+    body = posted.value.post_data_json
+    assert body is not None
+    assert body[name] is None
 
 
 TIME_FIELDS = (

@@ -1,6 +1,7 @@
 """Search clearing and selected-option removal in browser pickers."""
 
 import pytest
+from geometry import bounds
 from picker_controls import chip_remove, chips, combobox, field, listbox, option
 from playwright.sync_api import Page, expect
 
@@ -48,7 +49,7 @@ def test_search_clear_x_and_escape_restore_options_without_changing_selection(
     clear = clear_button(page, picker)
     expect(clear).to_be_visible()
     assert clear.evaluate("element => element.tabIndex") == -1
-    x, area = clear.bounding_box(), field(page, picker).bounding_box()
+    x, area = bounds(clear), bounds(field(page, picker))
     assert area["x"] <= x["x"] and x["x"] + x["width"] <= area["x"] + area["width"]
     assert area["y"] <= x["y"] and x["y"] + x["height"] <= area["y"] + area["height"]
     clear.click()
@@ -128,6 +129,7 @@ def test_selected_chip_remove_updates_option_request_and_reload(
     with page.expect_request("**/api/searches") as request:
         page.get_by_role("button", name="Search flights").click()
     submitted = request.value.post_data_json
+    assert submitted is not None
     # A removed destination changes it, so the body carries its three lists.
     assert value not in submitted[field_name]
 

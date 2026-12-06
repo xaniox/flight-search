@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 
+from geometry import bounds
 from outbound_first_page import (
     DESKTOP,
     PHONE,
@@ -107,13 +108,13 @@ def test_on_a_phone_a_chosen_outbound_below_the_returns_stays_in_place(
     below = outbound_cards(page).nth(1)
     below.evaluate("node => node.scrollIntoView({ block: 'start' })")
     assert follows(page.locator("#returns"), below)
-    before = below.bounding_box()["y"]
+    before = bounds(below)["y"]
 
     below.click()
 
     expect(below).to_have_attribute("aria-pressed", "true")
     assert_returns_right_after(page, below)
-    assert abs(below.bounding_box()["y"] - before) <= 2
+    assert abs(bounds(below)["y"] - before) <= 2
 
 
 def test_on_a_phone_the_panel_keeps_stops_metrics_and_links_but_no_segment_lines(
@@ -134,7 +135,7 @@ def test_on_a_phone_the_panel_keeps_stops_metrics_and_links_but_no_segment_lines
     ).to_have_text(stop_label(stops))
     for which in ("outbound", "return", "round"):
         expect(link(panel, which)).to_be_visible()
-        box = link(panel, which).bounding_box()
+        box = bounds(link(panel, which))
         assert box["x"] >= 0 and box["x"] + box["width"] <= PHONE["width"]
 
 
@@ -172,7 +173,7 @@ def test_on_a_phone_no_text_runs_out_of_its_card(page: Page, app_url: str):
         "the page must not scroll sideways"
     )
     for card in (*return_cards(page).all(), combination(page)):
-        box = card.bounding_box()
+        box = bounds(card)
         assert box["x"] >= 0 and box["x"] + box["width"] <= PHONE["width"]
 
 

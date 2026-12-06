@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 from urllib.parse import urljoin
 
+from attributes import attribute
+from geometry import bounds
 from outbound_first_page import (
     DESKTOP,
     PRICE,
@@ -72,12 +74,12 @@ def test_return_cards_are_as_compact_as_the_outbound_cards(page: Page, app_url: 
             expect(card.locator(part).first).to_be_attached()
         expect(card.locator(".segments")).to_have_count(0)
     tallest = max(
-        card.bounding_box()["height"]
+        bounds(card)["height"]
         for card in outbound_cards(page).all()
         if card.is_visible()
     )
     for card in return_cards(page).all():
-        assert card.bounding_box()["height"] <= 1.25 * tallest
+        assert bounds(card)["height"] <= 1.25 * tallest
 
 
 def test_cards_of_both_columns_are_toggle_buttons_with_one_pressed_each(
@@ -114,7 +116,9 @@ def test_a_chosen_return_forms_the_combination_named_by_both_ids(
     choose_in_rome(page)
     second = return_cards(page).nth(1)
     total_text, _ = price_parts(second)
-    single = money(re.search(PRICE, second.locator("small").inner_text()).group(1))
+    single_price = re.search(PRICE, second.locator("small").inner_text())
+    assert single_price
+    single = money(single_price.group(1))
 
     second.click()
 
@@ -139,7 +143,7 @@ def test_a_chosen_return_forms_the_combination_named_by_both_ids(
     )
     # The panel shows its price in the same box as the chosen return card.
     assert price_parts(panel.locator(".trip-heading")) == price_parts(second)
-    href = link(panel, "round").get_attribute("href")
+    href = attribute(link(panel, "round"), "href")
     assert href.startswith(f"{data['url']}/booking?")
     response = page.request.get(urljoin(page.url, href), max_redirects=0)
     assert response.status == 302
@@ -220,19 +224,19 @@ def test_the_return_column_stays_in_view_while_scrolling_the_outbounds(
     open_outbound_first(page, app_url)
     choose_in_rome(page)
     column = page.locator("section.returns-col")
-    top_before = column.bounding_box()["y"]
+    top_before = bounds(column)["y"]
 
     scrolled = scroll_into_the_outbounds(page)
 
     assert scrolled > top_before
-    box = column.bounding_box()
+    box = bounds(column)
     assert 0 <= box["y"] <= 24, box
     assert box["y"] + box["height"] <= DESKTOP["height"] + 0.5
     panel = combination(page)
     expect(panel).to_be_visible()
-    assert in_viewport(panel.bounding_box(), DESKTOP), panel.bounding_box()
+    assert in_viewport(bounds(panel), DESKTOP), bounds(panel)
     for which in ("outbound", "return", "round"):
-        assert in_viewport(link(panel, which).bounding_box(), DESKTOP)
+        assert in_viewport(bounds(link(panel, which)), DESKTOP)
     # The combination follows the list of return flights in the column.
     assert page.evaluate(
         """() => Boolean(document.querySelector('#returns')
@@ -251,13 +255,13 @@ def test_on_a_short_window_the_panel_drops_its_segment_lines_and_stays_in_view(
 
     scroll_into_the_outbounds(page)
 
-    assert 0 <= column.bounding_box()["y"] <= 24
+    assert 0 <= bounds(column)["y"] <= 24
     panel = combination(page)
     expect(panel).to_be_visible()
     assert visible_segment_lines(panel) == 0
     expect(panel.locator(".metrics")).to_be_visible()
     for which in ("outbound", "return", "round"):
-        assert in_viewport(link(panel, which).bounding_box(), SHORT_DESKTOP)
+        assert in_viewport(bounds(link(panel, which)), SHORT_DESKTOP)
 
     page.set_viewport_size(DESKTOP)
     expect(panel.locator(".segments li").first).to_be_visible()

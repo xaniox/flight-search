@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qs, urljoin, urlparse
 
+from geometry import bounds
 from outbound_first_page import BUTTONS, run_data, search, stop_label
 from playwright.sync_api import Page, expect
 
@@ -117,8 +118,8 @@ def test_with_enough_width_the_directions_stand_side_by_side(page: Page, app_url
     card = page.locator("#pairs .trip").first
     expect(card).to_be_visible(timeout=2000)
 
-    outbound = direction_heading(card, "Outbound").bounding_box()
-    back = direction_heading(card, "Return").bounding_box()
+    outbound = bounds(direction_heading(card, "Outbound"))
+    back = bounds(direction_heading(card, "Return"))
     assert abs(outbound["y"] - back["y"]) < 2
     assert back["x"] > outbound["x"] + outbound["width"]
 
@@ -132,12 +133,12 @@ def test_on_a_narrow_screen_the_directions_stack_and_all_buttons_fit(
     expect(card).to_be_visible(timeout=2000)
 
     assert_compact(card)
-    outbound = direction_heading(card, "Outbound").bounding_box()
-    back = direction_heading(card, "Return").bounding_box()
+    outbound = bounds(direction_heading(card, "Outbound"))
+    back = bounds(direction_heading(card, "Return"))
     assert back["y"] >= outbound["y"] + outbound["height"]
     for which in BUTTONS:
         expect(button(card, which)).to_be_visible()
-        box = button(card, which).bounding_box()
+        box = bounds(button(card, which))
         assert box["x"] >= 0 and box["x"] + box["width"] <= 390
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (
         "the page must not scroll sideways"

@@ -7,6 +7,7 @@ provider rows into ``FlightOption`` values and the real request path.
 
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -18,6 +19,7 @@ from flight_search.combine import FlightOption
 from flight_search.config import SearchSettings
 from flight_search.detail import fetch_options
 from flight_search.fli_api import RequestBudget, options_from_results
+from flight_search.windows import HourBounds
 
 # The real provider functions, which other tests' fakes replace.
 DETAIL_RESULTS = fli_api.detail_results
@@ -53,7 +55,7 @@ class FakeLeg:
 class SegmentLeg(FakeLeg):
     """A fli leg whose operator can be an airline, None or absent."""
 
-    def __init__(self, origin, destination, when, airline, operating=MISSING):
+    def __init__(self, origin, destination, when, airline, operating: Any = MISSING):
         super().__init__(origin, destination, when, 120, airline, "100")
         if operating is not MISSING:
             self.operating_airline = (
@@ -94,7 +96,7 @@ def _record_detail_results(monkeypatch, results=None):
 def test_fetch_leg_out_searches_home_to_codes(monkeypatch):
     calls = _record_detail_results(monkeypatch, results=[ROW, (ROW, ROW)])
     settings = SearchSettings()
-    restrictions = object()
+    restrictions = HourBounds(earliest_departure=6)
 
     result = fli_api.fetch_leg(
         ("FRA", "STR"), ("BCN", "PMI"), DAY, "out", restrictions, settings
@@ -109,7 +111,7 @@ def test_fetch_leg_out_searches_home_to_codes(monkeypatch):
 def test_fetch_leg_ret_searches_codes_to_home(monkeypatch):
     calls = _record_detail_results(monkeypatch)
     settings = SearchSettings()
-    restrictions = object()
+    restrictions = HourBounds(earliest_departure=6)
 
     result = fli_api.fetch_leg(
         ("FRA", "STR"), ("BCN", "PMI"), DAY, "ret", restrictions, settings

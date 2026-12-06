@@ -86,9 +86,10 @@ def itinerary(out, ret, *, city="Larnaca", country="CY", roundtrip_price=None):
 
 
 def render(itineraries, *, width=200, show_roundtrip=False):
+    buffer = io.StringIO()
     console = Console(
         width=width,
-        file=io.StringIO(),
+        file=buffer,
         color_system=None,
         force_terminal=False,
         legacy_windows=False,
@@ -100,7 +101,7 @@ def render(itineraries, *, width=200, show_roundtrip=False):
         show_roundtrip=show_roundtrip,
     )
     # A non-breaking space is as good as a space to the reader.
-    return console.file.getvalue().replace(" ", " ")
+    return buffer.getvalue().replace(" ", " ")
 
 
 def test_compact_results_align_directions_and_show_layovers_at_80_columns():
@@ -154,15 +155,16 @@ def cell_under(header, row, title):
 
 
 def render_best(itineraries, *, width=200):
+    buffer = io.StringIO()
     console = Console(
         width=width,
-        file=io.StringIO(),
+        file=buffer,
         color_system=None,
         force_terminal=False,
         legacy_windows=False,
     )
     render_best_per_city(itineraries, console=console)
-    return console.file.getvalue().replace(" ", " ")
+    return buffer.getvalue().replace(" ", " ")
 
 
 def test_best_per_city_route_shows_every_stop():

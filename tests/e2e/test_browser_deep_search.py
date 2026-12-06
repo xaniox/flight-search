@@ -233,7 +233,7 @@ def test_one_failed_poll_does_not_end_the_watch_of_a_running_deep_search(
 
     page.route(RUN_STATE, fail_first_poll)
     with page.expect_event(
-        "requestfailed", predicate=lambda request: RUN_STATE.search(request.url)
+        "requestfailed", predicate=lambda request: bool(RUN_STATE.search(request.url))
     ):
         start_all_days(page)
     fetch.release.set()
@@ -273,7 +273,7 @@ def test_polls_that_keep_failing_end_in_an_error_toast(
     page.route(RUN_STATE, fail_poll)
     toasts = page.locator(".toasts")
     with page.expect_event(
-        "requestfailed", predicate=lambda request: RUN_STATE.search(request.url)
+        "requestfailed", predicate=lambda request: bool(RUN_STATE.search(request.url))
     ):
         start_all_days(page)
 
@@ -286,7 +286,8 @@ def test_polls_that_keep_failing_end_in_an_error_toast(
         page.clock.run_for(349)
         assert len(failed) == failed_count
         with page.expect_event(
-            "requestfailed", predicate=lambda request: RUN_STATE.search(request.url)
+            "requestfailed",
+            predicate=lambda request: bool(RUN_STATE.search(request.url)),
         ):
             page.clock.run_for(1)
 

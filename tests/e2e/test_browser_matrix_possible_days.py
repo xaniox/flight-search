@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import pytest
+from geometry import bounds
 from playwright.sync_api import Page, Playwright, expect
 from test_browser_search import search
 
@@ -87,9 +88,9 @@ def test_the_price_matrix_is_as_wide_as_its_days(page: Page, app_url: str):
     matrix = price_matrix(page)
     section = page.locator("section.price-matrix")
 
-    table = matrix.bounding_box()
-    scroll = section.locator(".matrix-scroll").bounding_box()
-    width = section.bounding_box()["width"]
+    table = bounds(matrix)
+    scroll = bounds(section.locator(".matrix-scroll"))
+    width = bounds(section)["width"]
     # Three Fridays and the destinations need far less than the section.
     assert table["width"] < width - 100, (table, width)
     assert scroll["width"] <= table["width"] + 2, (scroll, table)

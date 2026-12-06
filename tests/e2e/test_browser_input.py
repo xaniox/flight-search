@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import pytest
 from picker_controls import chips, choose, combobox, unchoose
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Browser, Page, expect
 
 
 def submit_button(page: Page):
@@ -122,7 +122,7 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
 
 
 def test_restarted_server_restores_dates_and_uses_its_current_date_constraints(
-    page: Page, restartable_server
+    page: Page, browser: Browser, restartable_server
 ):
     url, restart = restartable_server
     searches = watch_search_requests(page)
@@ -149,7 +149,7 @@ def test_restarted_server_restores_dates_and_uses_its_current_date_constraints(
     submit_button(page).click()
     assert not searches
 
-    fresh_context = page.context.browser.new_context()
+    fresh_context = browser.new_context()
     try:
         fresh_page = fresh_context.new_page()
         open_form(fresh_page, url)
@@ -181,5 +181,7 @@ def test_unavailable_storage_still_allows_using_the_form(page: Page, app_url: st
     with page.expect_request("**/api/searches") as request:
         submit_button(page).click()
 
-    assert request.value.post_data_json["max_nights"] == 4
+    body = request.value.post_data_json
+    assert body is not None
+    assert body["max_nights"] == 4
     assert page.evaluate("window.storageAttempts") > 0

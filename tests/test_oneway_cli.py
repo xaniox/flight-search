@@ -20,6 +20,7 @@ import json
 import time
 from dataclasses import replace
 from datetime import date, datetime
+from typing import Any
 
 import pytest
 from airport_factory import airport
@@ -573,7 +574,7 @@ def test_small_airports_count_only_with_include_small(cache_dir, transport):
 def _core_plan(**changes):
     from flight_search.oneway import OnewayQuery, prepare_oneway
 
-    values = {
+    values: dict[str, Any] = {
         "origins": ("FRA",),
         "start": "2027-03-05",
         "end": "2027-03-05",

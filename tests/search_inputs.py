@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import date
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -61,7 +62,7 @@ def roundtrip_error(today=TODAY, **changes) -> RoundtripError:
 
 def oneway_error(today=ONEWAY_TODAY, **changes) -> OnewayError:
     """The error ``prepare_oneway`` raises for the query with ``changes``."""
-    values = {
+    values: dict[str, Any] = {
         "origins": ("LCA", "PFO"),
         "start": "2027-04-16",
         "end": "2027-04-20",

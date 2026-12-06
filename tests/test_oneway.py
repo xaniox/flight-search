@@ -819,7 +819,7 @@ def test_a_deep_search_refetches_only_the_days_no_single_fetch_brought(
     # A successful single fetch of the search counts; a failed one and a
     # batched one do not.
     from flight_search.airports import build_city_groups
-    from flight_search.deep_search import plan_deep_search
+    from flight_search.deep_search import OnewayDeepSearch, plan_deep_search
 
     plan = _prepare(airports=("SKG",))
     result = _run(monkeypatch, tmp_path, plan, Transport(failing={("SKG", SAT)}))
@@ -827,6 +827,8 @@ def test_a_deep_search_refetches_only_the_days_no_single_fetch_brought(
 
     alone = plan_deep_search(result, plan, city["Thessaloniki"], "all")
     batched = plan_deep_search(result, plan, city["Athens"], "all")
+    assert isinstance(alone, OnewayDeepSearch)
+    assert isinstance(batched, OnewayDeepSearch)
 
     assert alone.fetches == ((SAT, "SKG"),)
     assert batched.fetches == tuple((day, "ATH") for day in plan.days)

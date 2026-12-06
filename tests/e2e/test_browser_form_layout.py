@@ -1,8 +1,9 @@
 """Layout and pointer interaction on the round-trip search form."""
 
 import pytest
+from geometry import bounds
 from picker_controls import combobox, field, listbox, option
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Page, expect
 
 
 @pytest.fixture
@@ -11,12 +12,6 @@ def desktop_form(page: Page, app_url: str) -> Page:
     page.goto(app_url)
     expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
     return page
-
-
-def bounds(control: Locator):
-    box = control.bounding_box()
-    assert box is not None, f"{control} has no visible bounds"
-    return box
 
 
 def test_dates_and_pickers_start_on_the_same_line(desktop_form: Page):

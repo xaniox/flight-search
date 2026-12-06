@@ -115,9 +115,8 @@ def restartable_server():
     def no_search(*args, cancel=None, **kwargs):
         raise AssertionError("The form must not start a search")
 
-    def replace_app(**changes):
-        nonlocal app
-        app = create_app(
+    def build_app(**changes):
+        return create_app(
             _defaults(**changes),
             configured_regions={},
             search_runner=no_search,
@@ -125,7 +124,10 @@ def restartable_server():
             cache_enabled=False,
         )
 
-    app = None
-    replace_app()
+    def replace_app(**changes):
+        nonlocal app
+        app = build_app(**changes)
+
+    app = build_app()
     with local_server(lambda env, start: app(env, start)) as url:
         yield url, replace_app
