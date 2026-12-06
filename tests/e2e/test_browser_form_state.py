@@ -39,10 +39,10 @@ def test_an_edit_saves_what_the_form_would_submit(page: Page, app_url: str):
     ]
     # The pickers are no form controls, so their values are compared with the
     # chosen options instead.
-    pickers = ("from", "region", "countries", "dest", "airlines")
+    pickers = ("origin", "region", "countries", "dest", "airlines")
     assert [entry for entry in saved if entry[0] not in pickers] == expected
     assert [entry for entry in saved if entry[0] in pickers] == [
-        ["from", "FRA"],
+        ["origin", "FRA"],
         ["region", "europe"],
         ["airlines", "LH"],
     ]
@@ -53,7 +53,7 @@ def test_an_edit_before_the_catalogs_are_loaded_keeps_the_saved_entries(
 ):
     """The form saves only once the catalogs set it up: an
     edit while they fail does not overwrite the saved entries."""
-    saved = "mode=roundtrip&from=FKB,STR&countries=ES"
+    saved = "mode=roundtrip&origin=FKB,STR&countries=ES"
     page.goto(app_url)
     page.evaluate(
         "([key, saved]) => localStorage.setItem(key, saved)",

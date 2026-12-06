@@ -19,7 +19,7 @@ import {
 // The defaults and the form use the names of the link and the request body;
 // the destination is the three lists region, countries and dest.
 const DEFAULTS = {
-  from: ['FRA', 'STR'],
+  origin: ['FRA', 'STR'],
   region: ['europe'],
   countries: [],
   dest: [],
@@ -37,7 +37,7 @@ const DEFAULTS = {
   allow_codeshare: true,
 };
 const CHOICES = {
-  from: ['BCN', 'FRA', 'STR'],
+  origin: ['BCN', 'FRA', 'STR'],
   region: ['europe'],
   countries: ['IT', 'ES'],
   dest: [],
@@ -85,14 +85,14 @@ function restoredFrom(saved, mode = 'roundtrip') {
 
 test('restoreForm takes the given entries instead of the saved form', () => {
   const { entries } = linkedForm(
-    '?mode=roundtrip&from=BCN&start=2026-12-05&end=2026-12-21' +
+    '?mode=roundtrip&origin=BCN&start=2026-12-05&end=2026-12-21' +
       '&countries=IT&airlines=LH&depart_days=sat&return_days=mon' +
       '&min_nights=1&max_nights=4&depart_before=20:00' +
       '&return_depart_after=15:35',
   );
   const store = createStore();
   const { result: form } = withStorage(
-    { roundtrip: 'mode=roundtrip&from=STR&max_nights=9' },
+    { roundtrip: 'mode=roundtrip&origin=STR&max_nights=9' },
     () => restoreForm(store, DEFAULTS, CHOICES, entries),
   );
 
@@ -100,7 +100,7 @@ test('restoreForm takes the given entries instead of the saved form', () => {
   assert.deepEqual(
     { ...form },
     {
-      from: ['BCN'],
+      origin: ['BCN'],
       start: '2026-12-05',
       end: '2026-12-21',
       region: [],
@@ -125,7 +125,7 @@ test('restoreForm drops given picker values the catalogs do not offer', () => {
   const store = createStore();
   store.mode = 'oneway';
   const { entries } = linkedForm(
-    '?mode=oneway&from=XXX,FRA&region=europe&countries=ZZ&airlines=ZZ' +
+    '?mode=oneway&origin=XXX,FRA&region=europe&countries=ZZ&airlines=ZZ' +
       '&allow_codeshare=true',
   );
   const { result: form } = withStorage({}, () =>
@@ -133,7 +133,7 @@ test('restoreForm drops given picker values the catalogs do not offer', () => {
   );
 
   assert.deepEqual(store.forms.oneway, form);
-  assert.deepEqual(form.from, ['FRA']);
+  assert.deepEqual(form.origin, ['FRA']);
   assert.deepEqual(form.region, ['europe']);
   assert.deepEqual(form.countries, []);
   assert.deepEqual(form.airlines, []);
@@ -166,7 +166,7 @@ test('without a saved form the form takes the defaults in its own format', () =>
   assert.deepEqual(
     { ...restoredFrom({}) },
     {
-      from: ['FRA', 'STR'],
+      origin: ['FRA', 'STR'],
       start: '2026-12-04',
       end: '2026-12-20',
       region: ['europe'],
@@ -191,14 +191,14 @@ test('without a saved form the form takes the defaults in its own format', () =>
 test('the saved query of a mode restores its form; a missing field is empty', () => {
   const form = restoredFrom({
     roundtrip:
-      'mode=roundtrip&from=XXX,BCN,STR&countries=IT,ES&depart_days=thu,fri' +
+      'mode=roundtrip&origin=XXX,BCN,STR&countries=IT,ES&depart_days=thu,fri' +
       '&max_nights=4&max_requests=42',
   });
 
   assert.deepEqual(
     { ...form },
     {
-      from: ['BCN', 'STR'],
+      origin: ['BCN', 'STR'],
       start: '',
       end: '',
       region: [],
@@ -230,18 +230,18 @@ test('a saved form in the former format is ignored like no saved form', () => {
     restoreForm(createStore(), DEFAULTS, CHOICES),
   );
   assert.equal(
-    new URLSearchParams(items[formKeys.roundtrip]).get('from'),
+    new URLSearchParams(items[formKeys.roundtrip]).get('origin'),
     'FRA,STR',
   );
 
   assert.deepEqual(restoredFrom({ roundtrip: former }), restoredFrom({}));
-  assert.deepEqual(restoredFrom({ roundtrip: former }).from, ['FRA', 'STR']);
+  assert.deepEqual(restoredFrom({ roundtrip: former }).origin, ['FRA', 'STR']);
 });
 
 test('saving a form stores the query of its link, which restores it equal', () => {
   const store = createStore();
   const { entries } = linkedForm(
-    '?mode=roundtrip&from=BCN&start=2026-12-05&end=2026-12-21&region=europe' +
+    '?mode=roundtrip&origin=BCN&start=2026-12-05&end=2026-12-21&region=europe' +
       '&airlines=LH&depart_days=fri&return_days=sun&min_nights=1&max_nights=4' +
       '&depart_after=07:30&allow_codeshare=true',
   );
@@ -256,7 +256,7 @@ test('saving a form stores the query of its link, which restores it equal', () =
     storedFields(formLink(store.forms.roundtrip, 'roundtrip')),
   );
   assert.deepEqual(storedFields(stored), [
-    ['from', 'BCN'],
+    ['origin', 'BCN'],
     ['start', '2026-12-05'],
     ['end', '2026-12-21'],
     ['region', 'europe'],

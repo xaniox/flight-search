@@ -859,7 +859,7 @@ def test_roundtrip_benchmark_identifies_its_unfiltered_airline_scope(
 
     use_provider(monkeypatch, detail_results)
     flags = (
-        "--from",
+        "--origin",
         "FRA",
         "--dest",
         "BCN",

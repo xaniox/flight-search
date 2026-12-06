@@ -512,7 +512,7 @@ def _add_oneway_parser(subparsers, settings: Settings) -> argparse.ArgumentParse
         formatter_class=_DefaultsHelpFormatter,
     )
     oneway.add_argument(
-        "--from",
+        "--origin",
         dest="origins",
         required=True,
         help="Comma-separated origin airports, at most 13.",
@@ -528,7 +528,7 @@ def _add_oneway_parser(subparsers, settings: Settings) -> argparse.ArgumentParse
             "(comma-separated), e.g. ES,IT,IL."
         ),
     )
-    _add_exclude_options(oneway, named="--dest, --add-dest or --from")
+    _add_exclude_options(oneway, named="--dest, --add-dest or --origin")
     oneway.add_argument(
         "--depart-days",
         default="",
@@ -593,10 +593,11 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         formatter_class=_DefaultsHelpFormatter,
     )
     roundtrip.add_argument(
-        "--from",
+        "--origin",
         dest="home_airports",
+        metavar="ORIGINS",
         default=",".join(DEFAULT_HOME_AIRPORTS),
-        help="Comma-separated home airports (default: %(default)s).",
+        help="Comma-separated origin airports (default: %(default)s).",
     )
     _add_dest_options(roundtrip)
     roundtrip.add_argument(
@@ -621,7 +622,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
             "instead of the default region, e.g. ES,IT,IL; --region weekend keeps its radius."
         ),
     )
-    _add_exclude_options(roundtrip, named="--dest, --add-dest or --from")
+    _add_exclude_options(roundtrip, named="--dest, --add-dest or --origin")
     roundtrip.add_argument(
         "--depart-days",
         default="fri",
@@ -648,7 +649,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
     roundtrip.add_argument(
         "--return-arrive-before",
         default=None,
-        help="Latest return arrival at the home airport, local time (HH or HH:MM).",
+        help="Latest return arrival at the origin airport, local time (HH or HH:MM).",
     )
     _add_airline_and_market_options(roundtrip)
     roundtrip.add_argument(
@@ -827,6 +828,38 @@ def _destination_choice(args, **extra) -> DestinationChoice:
         exclude_countries=frozenset(_csv_tuple(args.exclude_countries)),
         **extra,
     )
+
+
+def _roundtrip_regions(args) -> list[str] | None:
+    """The region a round-trip selection applies, for the JSON ``query``.
+
+    Codes replace the region, and so do countries given directly, except for
+    ``weekend``, whose radius still cuts them (``_select_choice``). The
+    countries of a config region are that region (``_countries``).
+    """
+    choice = _destination_choice(args)
+    if choice.codes:
+        return None
+    if _csv_tuple(args.countries) and choice.region != "weekend":
+        return None
+    return [choice.region]
+
+
+def _destination_query(args, regions: list[str] | None) -> dict:
+    """The destination options in the JSON ``query``, alike in both modes.
+
+    ``regions`` is the mode's list of regions, None when none applies. The
+    ``--dest`` codes go under ``dest``, as ``destinations`` names every
+    resolved target in the core (ADR 0007).
+    """
+    return {
+        "regions": regions,
+        "countries": list(_csv_tuple(args.countries)) if args.countries else None,
+        "dest": list(_csv_tuple(args.dest)) if args.dest else None,
+        "added_destinations": (
+            list(_csv_tuple(args.add_dest)) if args.add_dest else None
+        ),
+    }
 
 
 def _select_airports(
@@ -1132,20 +1165,14 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
         "discovery_failures": len(failures),
     }
     query = {
-        "home_airports": list(origins),
+        "origins": list(origins),
         "depart_days": sorted(depart_days),
         "return_days": sorted(return_days),
         "start": start.isoformat(),
         "end": end.isoformat(),
         "min_nights": args.min_nights,
         "max_nights": args.max_nights,
-        "region": "dest" if args.dest else args.region,
-        "destinations": list(_csv_tuple(args.dest)) if args.dest else None,
-        "countries": list(_csv_tuple(args.countries)) if args.countries else None,
-    }
-    if args.add_dest:
-        query["added_destinations"] = list(_csv_tuple(args.add_dest))
-    query |= {
+        **_destination_query(args, _roundtrip_regions(args)),
         "airlines": sorted(airlines),
         "allow_codeshare": bool(airlines) and args.allow_codeshare,
         "settings": settings.cache_key(),
@@ -1428,12 +1455,7 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
         "depart_days": sorted(plan.depart_days),
         "start": plan.start.isoformat(),
         "end": plan.end.isoformat(),
-        "regions": list(_csv(args.region)) if args.region else None,
-        "countries": list(_csv_tuple(args.countries)) if args.countries else None,
-        "destinations": list(_csv_tuple(args.dest)) if args.dest else None,
-        "added_destinations": (
-            list(_csv_tuple(args.add_dest)) if args.add_dest else None
-        ),
+        **_destination_query(args, list(_csv(args.region)) if args.region else None),
         "airlines": sorted(plan.airlines),
         "allow_codeshare": bool(plan.airlines) and plan.allow_codeshare,
         "settings": plan.settings.cache_key(),

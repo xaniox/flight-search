@@ -1,10 +1,10 @@
 """The JSON API names its fields like the shareable link.
 
 The request body of ``/api/estimate`` and ``/api/searches`` and the defaults of
-``/api/catalogs`` use ``from``, ``airlines``, ``region``, ``countries`` and
-``dest``; the core keeps its own names. An old name is not read: a body with
-one is rejected instead of searching with the configured destination behind
-the sender's back.
+``/api/catalogs`` use ``origin``, ``airlines``, ``region``, ``countries`` and
+``dest``; ``web.py`` translates them to the core's names. An old name is not
+read: a body with one is rejected instead of searching with the configured
+destination behind the sender's back.
 """
 
 from unittest.mock import Mock
@@ -15,6 +15,7 @@ from test_web import app_for
 from test_web_destination_airports import DEST_PRESET, client_for
 
 OLD_NAMES = {
+    "from": ["FRA"],
     "origins": ["FRA"],
     "airline_codes": ["LH"],
     "regions": ["europe"],

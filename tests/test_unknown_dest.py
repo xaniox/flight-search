@@ -42,7 +42,7 @@ def _roundtrip_args(*extra):
             "2026-12-04",
             "--end",
             "2026-12-20",
-            "--from",
+            "--origin",
             "FRA",
             *extra,
         ]
@@ -91,7 +91,7 @@ def test_roundtrip_dest_unknown_ends_with_exit_2_and_no_destination_message(
             start.isoformat(),
             "--end",
             "2026-12-20",
-            "--from",
+            "--origin",
             "FRA",
             "--dest",
             "ZZZ",

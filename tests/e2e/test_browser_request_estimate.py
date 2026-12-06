@@ -39,15 +39,15 @@ def test_invalid_form_shows_no_estimate_and_its_error_at_the_field(
     estimate = page.locator(".request-estimate")
     expect(estimate).to_have_text(re.compile(r"^≈ \d+ requests$"))
 
-    unchoose(page, "Home airports", "FRA")
+    unchoose(page, "Origins", "FRA")
     expect(estimate).to_have_text("No estimate")
-    expect(page.locator("#error-from")).to_have_text(
-        "At least one home airport is required."
+    expect(page.locator("#error-origin")).to_have_text(
+        "At least one origin airport is required."
     )
     submit = page.get_by_role("button", name="Search flights")
     expect(submit).to_be_enabled()
     submit.click()
-    expect(combobox(page, "Home airports")).to_be_focused()
+    expect(combobox(page, "Origins")).to_be_focused()
     expect(page.locator("#status")).to_be_hidden()
     assert not searches
 

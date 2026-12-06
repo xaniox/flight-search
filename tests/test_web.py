@@ -132,7 +132,7 @@ def test_web_serves_form_and_local_catalogs():
     airlines = {item["code"]: item["name"] for item in catalogs["airlines"]}
     assert airlines["LH"]
     assert len(airlines) > 1
-    assert catalogs["defaults"]["from"] == ["FRA"]
+    assert catalogs["defaults"]["origin"] == ["FRA"]
     assert catalogs["defaults"]["airlines"] == ["LH"]
 
 

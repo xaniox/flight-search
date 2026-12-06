@@ -17,7 +17,7 @@ def desktop_form(page: Page, app_url: str) -> Page:
 def test_dates_and_pickers_start_on_the_same_line(desktop_form: Page):
     page = desktop_form
     controls = {
-        "Home airports": field(page, "Home airports"),
+        "Origins": field(page, "Origins"),
         "Start": page.get_by_label("Start", exact=True),
         "End": page.get_by_label("End", exact=True),
         "Destinations": field(page, "Destinations"),
@@ -29,7 +29,7 @@ def test_dates_and_pickers_start_on_the_same_line(desktop_form: Page):
 
     single_line_heights = {
         label: boxes[label]["height"]
-        for label in ("Home airports", "Start", "End", "Airlines")
+        for label in ("Origins", "Start", "End", "Airlines")
     }
     assert max(single_line_heights.values()) - min(single_line_heights.values()) <= 1, (
         single_line_heights
@@ -54,7 +54,7 @@ def test_wrapped_destination_chip_leaves_space_to_its_right(desktop_form: Page):
 @pytest.mark.parametrize(
     ("search_name", "query", "option_name"),
     [
-        ("Home airports", "FRA", "FRA"),
+        ("Origins", "FRA", "FRA"),
         ("Destinations", "Italy", "Italy"),
         ("Airlines", "LH", "LH · Lufthansa"),
     ],

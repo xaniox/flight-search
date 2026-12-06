@@ -261,7 +261,7 @@ class Itinerary:
         if self.open_jaw_origin and self.open_jaw_destination:
             return "both"
         if self.open_jaw_origin:
-            return "home"
+            return "origin"
         if self.open_jaw_destination:
             return "dest"
         return ""
@@ -282,7 +282,7 @@ class Itinerary:
             "total": round(self.total, 2),
             "currency": self.out.currency,
             "open_jaw": {
-                "home": self.open_jaw_origin,
+                "origin": self.open_jaw_origin,
                 "destination": self.open_jaw_destination,
                 "label": self.open_jaw_label,
             },

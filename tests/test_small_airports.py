@@ -97,7 +97,7 @@ def test_radius_includes_small_airports_with_include_small():
 
 
 def test_roundtrip_dest_selects_naxos_without_include_small():
-    destinations, warnings = _search("--from", "FRA", "--dest", "JNX")
+    destinations, warnings = _search("--origin", "FRA", "--dest", "JNX")
     assert [a.iata for a in destinations] == ["JNX"]
     assert not any("JNX" in w for w in warnings)
 
@@ -105,13 +105,13 @@ def test_roundtrip_dest_selects_naxos_without_include_small():
 def test_roundtrip_countries_without_include_small_contain_no_small_airport():
     # Guard: without --include-small a country selection has no small airport.
     types = {a.iata: a.type for a in load_airports(include_small=True)}
-    destinations, _ = _search("--from", "FRA", "--countries", "GR")
+    destinations, _ = _search("--origin", "FRA", "--countries", "GR")
     assert destinations
     assert all(types[a.iata] != "small_airport" for a in destinations)
 
 
-def test_roundtrip_small_home_airport_raises_no_unknown_code_warning():
-    _, warnings = _search("--from", "JNX", "--dest", "ATH")
+def test_roundtrip_small_origin_airport_raises_no_unknown_code_warning():
+    _, warnings = _search("--origin", "JNX", "--dest", "ATH")
     assert not any("JNX" in w for w in warnings)
 
 

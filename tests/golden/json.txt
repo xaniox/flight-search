@@ -1,6 +1,6 @@
 {
   "query": {
-    "home_airports": [
+    "origins": [
       "FRA",
       "STR"
     ],
@@ -14,9 +14,12 @@
     "end": "2027-03-21",
     "min_nights": 1,
     "max_nights": 4,
-    "region": "europe",
-    "destinations": null,
+    "regions": [
+      "europe"
+    ],
     "countries": null,
+    "dest": null,
+    "added_destinations": null,
     "airlines": [],
     "allow_codeshare": false,
     "settings": {
@@ -59,7 +62,7 @@
       "total": 101.0,
       "currency": "EUR",
       "open_jaw": {
-        "home": false,
+        "origin": false,
         "destination": true,
         "label": "dest"
       },
@@ -132,7 +135,7 @@
       "total": 104.0,
       "currency": "EUR",
       "open_jaw": {
-        "home": false,
+        "origin": false,
         "destination": false,
         "label": ""
       },
@@ -205,7 +208,7 @@
       "total": 106.0,
       "currency": "EUR",
       "open_jaw": {
-        "home": false,
+        "origin": false,
         "destination": false,
         "label": ""
       },
@@ -278,7 +281,7 @@
       "total": 107.0,
       "currency": "EUR",
       "open_jaw": {
-        "home": true,
+        "origin": true,
         "destination": true,
         "label": "both"
       },
@@ -351,7 +354,7 @@
       "total": 107.0,
       "currency": "EUR",
       "open_jaw": {
-        "home": true,
+        "origin": true,
         "destination": true,
         "label": "both"
       },
@@ -424,9 +427,9 @@
       "total": 110.0,
       "currency": "EUR",
       "open_jaw": {
-        "home": true,
+        "origin": true,
         "destination": false,
-        "label": "home"
+        "label": "origin"
       },
       "outbound": {
         "price": 44.0,
@@ -499,7 +502,7 @@
       "total": 101.0,
       "currency": "EUR",
       "open_jaw": {
-        "home": false,
+        "origin": false,
         "destination": true,
         "label": "dest"
       },
@@ -572,7 +575,7 @@
       "total": 106.0,
       "currency": "EUR",
       "open_jaw": {
-        "home": false,
+        "origin": false,
         "destination": false,
         "label": ""
       },
