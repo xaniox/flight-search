@@ -20,6 +20,7 @@ jobs:
       - run: uv run actionlint
       - run: uv run ruff check .
       - run: uv run ruff format --check .
+      - run: uv run ty check
       - run: uv run pytest
 
   web-assets:
@@ -41,8 +42,8 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.12"
-      - run: uv sync --locked --group e2e
+      - run: uv sync --locked
       # --only-shell applies to Chromium only; WebKit runs the Safari cases
       # (ADR 0001) and needs its system libraries from --with-deps.
-      - run: uv run --group e2e playwright install --with-deps --only-shell chromium webkit
-      - run: uv run --group e2e pytest -m e2e
+      - run: uv run playwright install --with-deps --only-shell chromium webkit
+      - run: uv run pytest -m e2e
