@@ -1843,8 +1843,26 @@ label.check input:checked::before,
 }
 
 .market-thorough {
-  margin: 4px 0 8px;
+  margin: 0;
   font-size: 0.85rem;
+}
+
+.market-options {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 4px 0 8px;
+}
+
+.market-adults {
+  display: flex;
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.market-adults-select {
+  padding: 2px 4px;
+  margin-left: 6px;
 }
 
 .market-itinerary {

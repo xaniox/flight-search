@@ -29,7 +29,7 @@ class FakeBookingBrowser:
                 "full",
                 price=VENDOR_PRICES.get(item.market.code, 90.0),
                 currency="EUR",
-                vendor="Test OTA",
+                vendor=f"Test OTA {self.settings.adults}",
                 booking_url="https://example.test/vendor",
             )
             bookings.append(booking)
@@ -143,3 +143,29 @@ def test_outbound_first_combination_opens_the_comparison(
     dialog = page.get_by_role("dialog")
     expect(dialog).to_contain_text("3 markets")
     expect(dialog).to_contain_text("≈ 6 search requests")
+
+
+@ONE_PER_CITY
+def test_a_comparison_prices_the_selected_adult_count(
+    page: Page, app_url: str, market_setup, flight_gates
+):
+    search(page, app_url)
+    compare_button(page.locator("#pairs .trip").first).click()
+    dialog = page.get_by_role("dialog")
+    adults = dialog.get_by_label("Adults")
+
+    expect(adults).to_be_enabled()
+    adults.select_option("2")
+    expect(dialog).to_contain_text("2 adults")
+
+    # Hold the return-leg fetch so the comparison stays running while the
+    # select's disabled state is observed, then let it finish. The return leg
+    # flies back to FRA, the fixture's only home airport.
+    held = flight_gates.block_next("FRA")
+    dialog.get_by_role("button", name="Start comparison").click()
+    expect(adults).to_be_disabled()
+    held.release.set()
+    expect(dialog).to_contain_text("Cheapest market", timeout=15_000)
+
+    winner = dialog.get_by_role("row").filter(has_text="United States")
+    expect(winner.locator("td.vendor")).to_contain_text("Test OTA 2")
