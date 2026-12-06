@@ -1,11 +1,14 @@
 import {
   cancelDeepSearch,
+  cancelMarketCompare as cancelMarketCompareRequest,
   cancelSearch,
   deepSearchChoices,
   estimateSearch,
+  marketCompareEstimate,
   pollSearch,
   pollWhile,
   startDeepSearch,
+  startMarketCompare as startMarketCompareRequest,
   startSearch,
 } from './api.js';
 import { weekdays } from './format.js';
@@ -354,6 +357,8 @@ export function createStore() {
     active: null,
     // The open deep-search dialog: { mode, url, cityKey, city, pair, choices }.
     dialog: null,
+    // The open market-comparison dialog: { mode, url, kind, ... }.
+    marketDialog: null,
     switchingSearch: false,
     statuses: { oneway: { ...hiddenStatus }, roundtrip: { ...hiddenStatus } },
     views: { oneway: defaultView(), roundtrip: defaultView() },
@@ -445,6 +450,7 @@ export function showRun(store, url, data, mode = store.mode, submitted = null) {
     actions: {},
     dismissed: {},
     estimates: {},
+    comparison: null,
   };
   store.views[mode] = defaultView();
 }
@@ -599,6 +605,8 @@ const FAILED_POLLS_UNTIL_ERROR = 3;
 function leaveRun(run) {
   if (!run) return;
   watchers.get(run)?.abort();
+  if (run.comparison?.status === 'running')
+    cancelMarketCompareRequest(run.url).catch(() => {});
   for (const [cityKey, action] of Object.entries(run.actions)) {
     if (action.status === 'running')
       cancelDeepSearch(run.url, cityKey).catch(() => {});
@@ -606,6 +614,7 @@ function leaveRun(run) {
 }
 
 const running = (run) =>
+  run.comparison?.status === 'running' ||
   Object.values(run.actions).some((action) => action.status === 'running');
 
 // Counts the starts of deep searches; by run and city key the count of the
@@ -618,7 +627,27 @@ const startedAt = new WeakMap();
 // start does not know that city yet, and its local `running` entry stays.
 // An answer to a poll sent before a city's latest start may still show that
 // city's earlier job, so the city keeps its local entry.
-function takeState(store, run, mode, { result, warnings }, sent) {
+// A poll sent before a new comparison started can still answer after its
+// running stub is set. Such an older terminal comparison must not replace the
+// fresh run, or the loop would stop while the server job keeps running.
+function isStaleComparison(run, comparison) {
+  const local = run.comparison;
+  if (!local || local.status !== 'running') return false;
+  const localStart = Date.parse(local.started_at);
+  const serverStart = Date.parse(comparison.started_at);
+  if (Number.isNaN(localStart) || Number.isNaN(serverStart)) return false;
+  return serverStart < localStart;
+}
+
+export function takeState(
+  store,
+  run,
+  mode,
+  { result, warnings, comparison },
+  sent,
+) {
+  if (comparison && !isStaleComparison(run, comparison))
+    run.comparison = comparison;
   const before = run.actions;
   const changed = applyAnswer(store, run.url, result);
   const latest = startedAt.get(run) ?? {};
@@ -671,6 +700,11 @@ async function watchActions(store, run) {
     );
   } catch (error) {
     if (controller.signal.aborted) return;
+    if (run.comparison?.status === 'running')
+      Object.assign(run.comparison, {
+        status: 'error',
+        error: error.message,
+      });
     for (const action of Object.values(run.actions)) {
       if (action.status === 'running')
         Object.assign(action, { status: 'error', error: error.message });
@@ -786,4 +820,164 @@ export async function cancelCityDeepSearch(run, cityKey) {
     if (error.status === 409) return;
     run.actions[cityKey].error = error.message;
   }
+}
+
+// The target fields of a comparison dialog: only IDs, never flight data.
+function targetFields({ kind, row, outbound, return: returnId, thorough }) {
+  return { kind, row, outbound, return: returnId, thorough: Boolean(thorough) };
+}
+
+function fieldsForTarget(target) {
+  if (!target) return null;
+  if (target.kind === 'combination')
+    return {
+      kind: 'combination',
+      outbound: target.outbound_id,
+      return: target.return_id,
+    };
+  return { kind: target.kind, row: target.id };
+}
+
+export function sameComparisonTarget(target, dialog) {
+  if (!target || target.kind !== dialog.kind) return false;
+  if (dialog.kind === 'combination')
+    return (
+      target.outbound_id === dialog.outbound &&
+      target.return_id === dialog.return
+    );
+  return target.id === dialog.row;
+}
+
+export async function openMarketCompare(store, fields) {
+  const mode = fields.mode ?? store.mode;
+  const run = store.runs[mode];
+  if (!run) return;
+  store.marketDialog = {
+    mode,
+    url: run.url,
+    kind: fields.kind,
+    row: fields.row,
+    outbound: fields.outbound,
+    return: fields.return,
+    thorough: Boolean(fields.thorough),
+  };
+  const dialog = store.marketDialog;
+  const comparison = run.comparison;
+  if (
+    comparison?.status === 'running' &&
+    !sameComparisonTarget(comparison.target, dialog)
+  ) {
+    dialog.blocked = true;
+    dialog.error = `A market comparison is already running for ${comparison.target?.label ?? 'another selection'}.`;
+    return;
+  }
+  const thorough = dialog.thorough;
+  try {
+    const estimate = await marketCompareEstimate(run.url, targetFields(dialog));
+    // Thorough may have been toggled before this first estimate arrived.
+    if (store.marketDialog === dialog && dialog.thorough === thorough) {
+      dialog.estimate = estimate;
+      delete dialog.error;
+    }
+  } catch (error) {
+    if (store.marketDialog === dialog && dialog.thorough === thorough)
+      dialog.error = error.message;
+  }
+}
+
+export function closeMarketCompare(store) {
+  store.marketDialog = null;
+}
+
+export async function setMarketCompareThorough(store, value) {
+  const dialog = store.marketDialog;
+  if (!dialog) return;
+  const thorough = Boolean(value);
+  dialog.thorough = thorough;
+  if (dialog.blocked) return;
+  try {
+    const estimate = await marketCompareEstimate(
+      dialog.url,
+      targetFields(dialog),
+    );
+    // A slow answer for an earlier toggle must not overwrite the current one.
+    if (store.marketDialog === dialog && dialog.thorough === thorough) {
+      dialog.estimate = estimate;
+      delete dialog.error;
+    }
+  } catch (error) {
+    if (store.marketDialog === dialog && dialog.thorough === thorough)
+      dialog.error = error.message;
+  }
+}
+
+export async function startMarketCompare(store) {
+  const dialog = store.marketDialog;
+  if (!dialog || dialog.starting) return;
+  const run = store.runs[dialog.mode];
+  if (!run || run.url !== dialog.url) return;
+  if (run.comparison?.status === 'running') {
+    dialog.error = 'A market comparison is already running.';
+    return;
+  }
+  dialog.starting = true;
+  delete dialog.error;
+  let answer;
+  try {
+    answer = await startMarketCompareRequest(run.url, targetFields(dialog));
+  } catch (error) {
+    dialog.error = error.message;
+    return;
+  } finally {
+    delete dialog.starting;
+  }
+  if (store.runs[dialog.mode] !== run) {
+    cancelMarketCompareRequest(run.url).catch(() => {});
+    return;
+  }
+  delete run.dismissed.__comparison__;
+  run.comparison = {
+    status: 'running',
+    target: answer.target,
+    phase: answer.phase ?? 'searching',
+    search: { done: 0, total: answer.total },
+    vendors: { done: 0, total: 0 },
+    vendor_requests: answer.vendor_requests ?? 0,
+    estimated_seconds: answer.estimated_seconds ?? 0,
+    passes: answer.passes ?? 1,
+    vendor_error: null,
+    requests: answer.requests,
+    markets: [],
+    winner: null,
+    current: null,
+    error: null,
+    checked_at: null,
+    started_at: answer.started_at ?? null,
+  };
+  watchActions(store, run);
+}
+
+export async function cancelMarketCompare(store, run = null) {
+  const dialog = store.marketDialog;
+  const target = run ?? (dialog ? store.runs[dialog.mode] : null);
+  if (!target || target.comparison?.status !== 'running') return;
+  try {
+    await cancelMarketCompareRequest(target.url);
+  } catch (error) {
+    if (error.status === 409) return;
+    if (dialog && store.runs[dialog.mode] === target)
+      dialog.error = error.message;
+  }
+}
+
+export function reopenMarketCompare(store, run) {
+  const fields = fieldsForTarget(run.comparison?.target);
+  if (!fields) return;
+  const mode = Object.keys(store.runs).find((key) => store.runs[key] === run);
+  if (!mode) return;
+  return openMarketCompare(store, {
+    ...fields,
+    mode,
+    thorough: (run.comparison?.passes ?? 1) > 1,
+  });
 }

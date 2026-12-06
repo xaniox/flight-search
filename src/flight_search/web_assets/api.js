@@ -139,3 +139,38 @@ export function cancelDeepSearch(url, cityKey) {
     'The deep search could not be cancelled.',
   );
 }
+
+function marketCompareUrl(url) {
+  return `${url}/market-comparison`;
+}
+
+function comparisonFields(fields) {
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value != null),
+  );
+}
+
+export function marketCompareEstimate(url, fields) {
+  return json(
+    `${marketCompareUrl(url)}?${new URLSearchParams(comparisonFields(fields))}`,
+    {},
+    'The market comparison could not be estimated.',
+  );
+}
+
+export function startMarketCompare(url, fields) {
+  return postFields(
+    marketCompareUrl(url),
+    comparisonFields(fields),
+    undefined,
+    'The market comparison could not be started.',
+  );
+}
+
+export function cancelMarketCompare(url) {
+  return json(
+    `${marketCompareUrl(url)}/cancel`,
+    { method: 'POST' },
+    'The market comparison could not be cancelled.',
+  );
+}

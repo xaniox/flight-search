@@ -178,10 +178,6 @@ class OutboundProjection:
             "returns_by_outbound": self.returns_by_outbound,
         }
 
-    def option(self, flight_id: str) -> FlightOption | None:
-        """The flight behind a listed option ID, or None when it is unknown."""
-        return self._flights.get(flight_id)
-
     def pair(
         self, outbound_id: str, return_id: str
     ) -> tuple[FlightOption, FlightOption] | None:

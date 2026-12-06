@@ -1417,7 +1417,7 @@ label.check input:checked::before,
   color: var(--amber);
 }
 
-.toasts {
+.toast-region {
   position: fixed;
   inset-inline-end: 16px;
   inset-block-end: 16px;
@@ -1425,6 +1425,12 @@ label.check input:checked::before,
   display: grid;
   gap: 8px;
   max-width: min(92vw, 360px);
+}
+
+.toasts,
+.market-toasts {
+  display: grid;
+  gap: 8px;
 }
 
 .toast {
@@ -1807,4 +1813,137 @@ label.check input:checked::before,
 
 .combo-row .pricebox .total {
   font-size: 0.98rem;
+}
+
+.compare-btn {
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  padding: 3px 10px;
+  background: transparent;
+  color: var(--blue);
+  font-size: 0.82rem;
+}
+
+.compare-btn:hover {
+  background: var(--hover);
+}
+
+.market-dialog {
+  max-width: min(96vw, 880px);
+  max-height: 88vh;
+  overflow: auto;
+}
+
+.market-dialog h3 {
+  margin-bottom: 2px;
+}
+
+.market-note {
+  font-size: 0.78rem;
+}
+
+.market-thorough {
+  margin: 4px 0 8px;
+  font-size: 0.85rem;
+}
+
+.market-itinerary {
+  margin: 6px 0 10px;
+  font-size: 0.8rem;
+}
+
+.market-itinerary h4 {
+  margin: 8px 0 2px;
+}
+
+.market-itinerary .segments {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.market-open {
+  margin-left: 6px;
+  white-space: nowrap;
+}
+
+.vendor a {
+  display: block;
+}
+
+.market-estimate,
+.market-progress,
+.winner-summary {
+  font-weight: 650;
+}
+
+/* stylelint-disable no-descending-specificity -- separate result tables */
+.market-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 12px;
+  font-size: 0.8rem;
+}
+
+.market-table th,
+.market-table td {
+  padding: 5px 7px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.market-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.market-table tr.winner {
+  background: var(--hover);
+}
+
+.market-table tr.current td:first-child {
+  box-shadow: inset 3px 0 0 var(--blue);
+}
+
+/* stylelint-enable no-descending-specificity */
+
+.badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.winner-badge {
+  background: var(--green);
+  color: var(--primary-text);
+}
+
+.current-badge {
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.fallback-badge {
+  background: var(--amber);
+  color: var(--primary-text);
+}
+
+.dialog-link {
+  display: block;
+  margin-bottom: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  text-decoration: underline;
+}
+
+.market-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
