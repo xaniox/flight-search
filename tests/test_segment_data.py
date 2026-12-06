@@ -78,6 +78,17 @@ def test_leg_dict_carries_operating_airline_and_round_trips():
     data = leg.to_dict()
 
     assert data["operating_airline"] == "OA"
+    assert data["operating_airline_reported"] is True
+    assert LegInfo.from_dict(data) == leg
+
+
+def test_leg_without_operator_round_trips_as_unreported():
+    leg = flight_leg("MUC", "ATH", _when(), airline=("A3", "Aegean"))
+
+    data = leg.to_dict()
+
+    assert data["operating_airline"] == "A3"
+    assert data["operating_airline_reported"] is False
     assert LegInfo.from_dict(data) == leg
 
 
@@ -100,7 +111,10 @@ def test_dicts_keep_every_old_key_with_its_value():
     leg_data = data["legs"][0]
     assert {key: leg_data[key] for key in OLD_LEG_DICT} == OLD_LEG_DICT
     assert set(data) == set(OLD_OPTION_KEYS) | {"legs", "self_transfer"}
-    assert set(leg_data) == set(OLD_LEG_DICT) | {"operating_airline"}
+    assert set(leg_data) == set(OLD_LEG_DICT) | {
+        "operating_airline",
+        "operating_airline_reported",
+    }
 
 
 @pytest.fixture

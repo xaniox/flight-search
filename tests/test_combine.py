@@ -7,6 +7,7 @@ from flight_search.combine import (
     combine_itineraries,
     filter_departures,
     filter_return_legs,
+    options_from_cache,
     reduce_best,
 )
 from flight_search.windows import DepartureWindow, ReturnWindow
@@ -118,3 +119,12 @@ def test_option_roundtrip_serialisation():
     )
     restored = FlightOption.from_dict(option.to_dict())
     assert restored == option
+
+
+def test_an_entry_without_the_operator_flag_reads_as_a_miss():
+    option = make_option(
+        "SXB", "BCN", "2026-11-13T14:45:00", "2026-11-13T16:35:00", 88.0
+    ).to_dict()
+    del option["legs"][0]["operating_airline_reported"]
+
+    assert options_from_cache([option]) is None
