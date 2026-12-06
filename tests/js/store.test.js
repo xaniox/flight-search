@@ -14,6 +14,7 @@ import {
   restoreForm,
   sameComparisonTarget,
   searchFields,
+  setMarketCompareAdults,
   setMarketCompareThorough,
   showRun,
   startMarketCompare,
@@ -530,26 +531,46 @@ test('a picked value splits at its first colon only', () => {
   });
 });
 
-test('a comparison target names the same row or combination', () => {
-  assert.equal(
-    sameComparisonTarget({ kind: 'pair', id: 'r' }, { kind: 'pair', row: 'r' }),
-    true,
-  );
-  assert.equal(
-    sameComparisonTarget({ kind: 'pair', id: 'r' }, { kind: 'pair', row: 'x' }),
-    false,
-  );
+test('a comparison target names the same row or combination and adult count', () => {
   assert.equal(
     sameComparisonTarget(
-      { kind: 'combination', outbound_id: 'o', return_id: 'i' },
-      { kind: 'combination', outbound: 'o', return: 'i' },
+      { kind: 'pair', id: 'r', adults: 1 },
+      { kind: 'pair', row: 'r', adults: 1 },
     ),
     true,
   );
   assert.equal(
     sameComparisonTarget(
-      { kind: 'combination', outbound_id: 'o', return_id: 'i' },
-      { kind: 'combination', outbound: 'o', return: 'x' },
+      { kind: 'pair', id: 'r', adults: 1 },
+      { kind: 'pair', row: 'x', adults: 1 },
+    ),
+    false,
+  );
+  assert.equal(
+    sameComparisonTarget(
+      { kind: 'combination', outbound_id: 'o', return_id: 'i', adults: 1 },
+      { kind: 'combination', outbound: 'o', return: 'i', adults: 1 },
+    ),
+    true,
+  );
+  assert.equal(
+    sameComparisonTarget(
+      { kind: 'combination', outbound_id: 'o', return_id: 'i', adults: 1 },
+      { kind: 'combination', outbound: 'o', return: 'x', adults: 1 },
+    ),
+    false,
+  );
+  assert.equal(
+    sameComparisonTarget(
+      { kind: 'pair', id: 'r', adults: 2 },
+      { kind: 'pair', row: 'r', adults: 2 },
+    ),
+    true,
+  );
+  assert.equal(
+    sameComparisonTarget(
+      { kind: 'pair', id: 'r', adults: 2 },
+      { kind: 'pair', row: 'r', adults: 1 },
     ),
     false,
   );
@@ -559,7 +580,11 @@ test('a second target is blocked while another comparison runs', async () => {
   const store = createStore();
   store.runs.roundtrip = {
     url: RUN,
-    comparison: { status: 'running', target: { kind: 'pair', id: 'other' } },
+    data: { adults: 1 },
+    comparison: {
+      status: 'running',
+      target: { kind: 'pair', id: 'other', adults: 1 },
+    },
   };
 
   await openMarketCompare(store, { kind: 'pair', row: 'mine' });
@@ -569,7 +594,239 @@ test('a second target is blocked while another comparison runs', async () => {
   assert.equal(store.marketDialog.estimate, undefined);
 });
 
-test('reopening from the toast restores thorough and the estimate', async (t) => {
+test('a finished comparison is visible before its estimate', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const pending = [];
+  globalThis.fetch = () => new Promise((resolve) => pending.push(resolve));
+  const store = createStore();
+  const target = { kind: 'pair', id: 'row', adults: 2, label: 'FRA → LIS' };
+  const comparison = { status: 'done', target, markets: [] };
+  store.runs.roundtrip = { url: RUN, data: { adults: 2 }, comparison };
+
+  const opening = openMarketCompare(store, { kind: 'pair', row: 'row' });
+
+  assert.equal(store.marketDialog.adults, 2);
+  assert.equal(
+    sameComparisonTarget(comparison.target, store.marketDialog),
+    true,
+  );
+  assert.deepEqual(store.marketDialog.target, target);
+
+  pending[0]({
+    ok: true,
+    json: async () => ({ markets: 2, target }),
+  });
+  await opening;
+});
+
+test('opening a running comparison of the same row adopts its count', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    return {
+      ok: true,
+      json: async () => ({
+        markets: 3,
+        target: { kind: 'pair', id: 'row', adults: 2 },
+      }),
+    };
+  };
+  const store = createStore();
+  store.runs.roundtrip = {
+    url: RUN,
+    data: { adults: 1 },
+    comparison: {
+      status: 'running',
+      target: { kind: 'pair', id: 'row', adults: 2 },
+    },
+  };
+
+  await openMarketCompare(store, { kind: 'pair', row: 'row' });
+
+  assert.equal(store.marketDialog.adults, 2);
+  assert.equal(store.marketDialog.blocked, undefined);
+  assert.equal(store.marketDialog.error, undefined);
+  assert.equal(store.marketDialog.target.adults, 2);
+  assert.match(urls.at(-1), /adults=2/);
+});
+
+test('a running comparison keeps an explicitly chosen count and blocks it', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return { ok: true, json: async () => ({ markets: 3 }) };
+  };
+  const store = createStore();
+  store.runs.roundtrip = {
+    url: RUN,
+    data: { adults: 1 },
+    comparison: {
+      status: 'running',
+      target: { kind: 'pair', id: 'row', adults: 2 },
+    },
+  };
+
+  await openMarketCompare(store, { kind: 'pair', row: 'row', adults: 1 });
+
+  assert.equal(store.marketDialog.adults, 1);
+  assert.equal(store.marketDialog.blocked, true);
+  assert.equal(calls, 0);
+});
+
+test('a dialog starts at the search adult count before the estimate', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const pending = [];
+  globalThis.fetch = () => new Promise((resolve) => pending.push(resolve));
+  const store = createStore();
+  store.runs.roundtrip = {
+    url: RUN,
+    data: { adults: 2 },
+    comparison: null,
+  };
+
+  const opening = openMarketCompare(store, { kind: 'pair', row: 'row' });
+
+  assert.equal(store.marketDialog.adults, 2);
+
+  pending[0]({ ok: true, json: async () => ({ markets: 2 }) });
+  await opening;
+});
+
+test('changing the adults discards the old estimate and keeps the target', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const pending = [];
+  globalThis.fetch = (url) =>
+    new Promise((resolve) => pending.push({ url: String(url), resolve }));
+  const store = createStore();
+  const target = { label: 'FRA → LIS · 2027-03-25' };
+  store.marketDialog = {
+    url: RUN,
+    mode: 'roundtrip',
+    kind: 'pair',
+    row: 'row',
+    adults: 1,
+    thorough: false,
+    estimate: { markets: 7 },
+    target,
+  };
+
+  const changing = setMarketCompareAdults(store, 3);
+
+  assert.equal(store.marketDialog.estimate, null);
+  assert.deepEqual(store.marketDialog.target, target);
+
+  pending[0].resolve({ ok: true, json: async () => ({ markets: 2 }) });
+  await changing;
+
+  assert.equal(store.marketDialog.adults, 3);
+  assert.match(pending[0].url, /adults=3/);
+  assert.equal(store.marketDialog.estimate.markets, 2);
+  assert.deepEqual(store.marketDialog.target, target);
+});
+
+test('setting the same adult count sends no request and keeps the estimate', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return { ok: true, json: async () => ({ markets: 2 }) };
+  };
+  const store = createStore();
+  store.marketDialog = {
+    url: RUN,
+    mode: 'roundtrip',
+    kind: 'pair',
+    row: 'row',
+    adults: 1,
+    thorough: false,
+    estimate: { markets: 7 },
+  };
+
+  await setMarketCompareAdults(store, 1);
+
+  assert.equal(calls, 0);
+  assert.equal(store.marketDialog.estimate.markets, 7);
+});
+
+test('changing adults while a comparison starts sends no request', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return { ok: true, json: async () => ({ markets: 2 }) };
+  };
+  const store = createStore();
+  store.marketDialog = {
+    url: RUN,
+    mode: 'roundtrip',
+    kind: 'pair',
+    row: 'row',
+    adults: 1,
+    thorough: false,
+    starting: true,
+  };
+
+  await setMarketCompareAdults(store, 2);
+
+  assert.equal(calls, 0);
+  assert.equal(store.marketDialog.adults, 1);
+});
+
+test('a late first estimate does not replace a chosen adult count', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const pending = [];
+  globalThis.fetch = () => new Promise((resolve) => pending.push(resolve));
+  const store = createStore();
+  store.runs.roundtrip = {
+    url: RUN,
+    data: { adults: 1 },
+    comparison: null,
+  };
+
+  const opening = openMarketCompare(store, { kind: 'pair', row: 'row' });
+  const changing = setMarketCompareAdults(store, 2);
+  pending[1]({ ok: true, json: async () => ({ markets: 2 }) });
+  await changing;
+  pending[0]({
+    ok: true,
+    json: async () => ({
+      markets: 9,
+      target: { kind: 'pair', id: 'row', adults: 1 },
+    }),
+  });
+  await opening;
+
+  assert.equal(store.marketDialog.adults, 2);
+  assert.equal(store.marketDialog.estimate.markets, 2);
+});
+
+test('reopening from the toast restores thorough, the adult count and the estimate', async (t) => {
   const originalFetch = globalThis.fetch;
   t.after(() => {
     globalThis.fetch = originalFetch;
@@ -584,7 +841,7 @@ test('reopening from the toast restores thorough and the estimate', async (t) =>
     comparison: {
       status: 'done',
       passes: 2,
-      target: { kind: 'pair', id: 'row' },
+      target: { kind: 'pair', id: 'row', adults: 2 },
       markets: [],
     },
   };
@@ -593,6 +850,7 @@ test('reopening from the toast restores thorough and the estimate', async (t) =>
   await reopenMarketCompare(store, run);
 
   assert.equal(store.marketDialog.thorough, true);
+  assert.equal(store.marketDialog.adults, 2);
   assert.equal(store.marketDialog.estimate.markets, 3);
 });
 
@@ -615,6 +873,7 @@ test('a combination reopens with its outbound and return ids', async (t) => {
         kind: 'combination',
         outbound_id: 'out',
         return_id: 'ret',
+        adults: 1,
       },
       markets: [],
     },
@@ -636,7 +895,11 @@ test('a late first estimate does not replace a newer thorough toggle', async (t)
   const pending = [];
   globalThis.fetch = () => new Promise((resolve) => pending.push(resolve));
   const store = createStore();
-  store.runs.roundtrip = { url: RUN, comparison: null };
+  store.runs.roundtrip = {
+    url: RUN,
+    data: { adults: 1 },
+    comparison: null,
+  };
 
   const opening = openMarketCompare(store, { kind: 'pair', row: 'row' });
   const toggling = setMarketCompareThorough(store, true);
@@ -662,7 +925,7 @@ test('a failed poll marks a running comparison as failed', async (t) => {
       return {
         ok: true,
         json: async () => ({
-          target: { kind: 'pair', id: 'row' },
+          target: { kind: 'pair', id: 'row', adults: 1 },
           total: 2,
           phase: 'searching',
         }),
@@ -682,6 +945,7 @@ test('a failed poll marks a running comparison as failed', async (t) => {
     url: RUN,
     kind: 'pair',
     row: 'row',
+    adults: 1,
     thorough: false,
   };
 
