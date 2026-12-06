@@ -29,7 +29,11 @@ batches per date for the default origins). How the user chooses is in
    command line names a destination option, the file's `region`,
    `countries`, `dest` and `add_dest` are dropped, so the two selections
    are never united (ADR 0007). A `dest` of the file together with another
-   selection of the file is a conflict, as on the command line.
+   selection of the file is a conflict, as on the command line. The file's
+   destination keys (`region`, `countries`, `dest`, `add_dest`, `exclude`,
+   `exclude_countries`, `include_small`) apply wherever the destination
+   options exist, so `oneway` reads the same file as `roundtrip`, `airports`
+   and the browser.
 4. **A region is data.** A region is the airports on its continents, in its
    countries and within its `within_km` of home (Karlsruhe without a
    `[home]`). `europe` is the only built-in region, a value of continents
@@ -65,6 +69,8 @@ ordinary own region instead of a special case.
   selects the same airports for a home in Europe.
 - **`europe` as its own membership function.** A second form of a region
   beside the config regions.
+- **One-way without the file's destination.** The same file then meant a
+  destination in browser one-way and none in CLI `oneway`, for no reason.
 - **A browser preset for the config's `dest` beside own regions.** A fourth
   form of a choice with its own selection rules, a reserved region name and
   a client that sent the destination only once it differed from the
@@ -75,6 +81,8 @@ ordinary own region instead of a special case.
 - Some selections cost more requests than under the replacing rules (a
   region with countries), others fewer (a lone `--add-dest`, no
   destination); ADR 0005 keeps their count visible before a search.
+- CLI `oneway` searches the file's destination when the command line names
+  none, instead of stopping with a usage error.
 - The JSON `query.regions` lists the chosen regions in their order, `null`
   without one.
 - The union contract is enforced by `tests/test_destinations.py`.
