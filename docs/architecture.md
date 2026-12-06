@@ -99,13 +99,17 @@ City-scoped follow-up on a finished browser search, planned from that run's quer
 An explicitly started, process-wide job on a finished result (ADR 0015).
 `market_compare.resolve_target` turns the browser's IDs into the exact
 `FlightOption`s; a pair uses `web_results.confirmed_pairs`, a combination uses
-the run's `OutboundProjection`.
+the run's `OutboundProjection`. `ComparisonTarget.adults` is the count the
+comparison prices, `search_adults` the count of the finished search, and
+`ComparisonTarget.settings` derives the comparison's search settings once.
 
-- **Estimate** `GET …/market-comparison`: resolves the ID fields, returns the
+- **Estimate** `GET …/market-comparison`: resolves the ID fields and the
+  optional whole-number `adults` (absent means the search's count; range and
+  default: [Market comparison](behaviour.md#market-comparison)), returns the
   markets, shopping and vendor pages, passes, time and `over_limit`.
 - **Start** `POST …/market-comparison`: validates origin and body, refuses a
   second comparison with 409, and starts one daemon thread; unknown target 404,
-  malformed kind or non-string IDs 400.
+  malformed kind, non-string IDs or invalid adults 400.
 - **Cancel** `POST …/market-comparison/cancel`: sets the run's event, 409 when
   none is running.
 
