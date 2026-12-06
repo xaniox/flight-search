@@ -2,7 +2,7 @@
 
 from flight_search.airports import build_city_groups, load_airports
 from flight_search.config import EUROPE, KARLSRUHE
-from flight_search.destinations import in_region
+from flight_search.destinations import DestinationChoice, in_region, select_destinations
 
 
 def _codes(airports) -> set[str]:
@@ -30,6 +30,16 @@ def test_europe_excludes_tel_aviv_and_new_york():
     region = _codes(a for a in airports if in_region(a, EUROPE, center=KARLSRUHE))
     assert "TLV" not in region
     assert "JFK" not in region
+
+
+def test_the_shipped_dataset_knows_every_code_of_europe():
+    """Else every search of europe warns about an unknown code (ADR 0016)."""
+    selection = select_destinations(
+        DestinationChoice(regions={"europe": EUROPE}),
+        airports=load_airports(include_small=True),
+        center=KARLSRUHE,
+    )
+    assert selection.warnings == ()
 
 
 def test_tenerife_metro_group_holds_tfs():

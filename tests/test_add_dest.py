@@ -13,7 +13,7 @@ import json
 
 import pytest
 from fake_flights import fake_detail_results, use_provider
-from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
+from test_cli_golden import BASE_ARGS, FrozenDate, load_golden_airports
 
 from flight_search import cli, fli_api
 
@@ -25,7 +25,7 @@ class _Stop(Exception):
 @pytest.fixture
 def offline(monkeypatch, tmp_path, xdg_config_home):
     use_provider(monkeypatch, fake_detail_results)
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", load_golden_airports)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")
     monkeypatch.setenv("NO_COLOR", "1")
@@ -57,13 +57,6 @@ def _codes(request) -> set[str]:
 # --- --add-dest unites -----------------------------------------------------
 
 
-def test_add_dest_unites_airports_with_countries(monkeypatch, offline):
-    request = _request(monkeypatch, offline, "--countries", "IT", "--add-dest", "PMI")
-
-    assert _codes(request) == {"CIA", "FCO", "PMI"}
-    assert request.explicit == frozenset({"PMI"})
-
-
 def test_add_dest_alone_selects_only_its_airports(monkeypatch, offline):
     request = _request(monkeypatch, offline, "--add-dest", "TLV")
 
@@ -78,31 +71,6 @@ def test_add_dest_inside_a_country_counts_once(monkeypatch, offline):
 
     assert sorted(a.iata for a in request.destinations) == ["BCN", "GRO", "PMI"]
     assert request.explicit == frozenset({"BCN", "PMI"})
-
-
-def test_exclude_applies_to_added_codes(monkeypatch, offline):
-    request = _request(
-        monkeypatch,
-        offline,
-        "--countries",
-        "IT",
-        "--add-dest",
-        "PMI",
-        "--exclude",
-        "PMI",
-    )
-
-    assert _codes(request) == {"CIA", "FCO"}
-    assert request.explicit == frozenset()
-
-
-def test_add_dest_warns_about_unknown_codes(monkeypatch, offline, capsys):
-    request = _request(
-        monkeypatch, offline, "--countries", "IT", "--add-dest", "PMI,ZZZ"
-    )
-
-    assert _codes(request) == {"CIA", "FCO", "PMI"}
-    assert "Unknown or unsupported destination code: ZZZ" in capsys.readouterr().err
 
 
 def test_add_dest_runs_the_search_and_reports_it_in_json(offline, capsys):

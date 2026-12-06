@@ -43,7 +43,11 @@ def test_oneway_estimate_and_job_use_the_same_days_and_warn_without_a_budget(
     estimate = client.post("/api/estimate", json=fields)
 
     assert estimate.status_code == 200, estimate.get_json()
-    assert estimate.get_json() == {"requests": days, "over_limit": True}
+    assert estimate.get_json() == {
+        "requests": days,
+        "over_limit": True,
+        "warnings": [],
+    }
     fetch.assert_not_called()
     runner.assert_not_called()
 

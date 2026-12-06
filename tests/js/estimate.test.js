@@ -117,3 +117,34 @@ test('a late estimate does not replace the count of newer fields', async () => {
 
   assert.equal(store.estimate?.requests, 22);
 });
+
+// The warnings of the shown count concern its mode and destination: an edit
+// of another field keeps them while its count is pending, a change of the
+// mode or the destination makes them stale until its count answers.
+test('a pending estimate makes the shown one stale only for another mode or destination', async () => {
+  const store = createStore();
+  const shown = { ...FIELDS, countries: ['ES'], dest: [] };
+  await withFetch(
+    async () => answer(4),
+    async () => {
+      updateEstimate(store, shown);
+      mock.timers.tick(300);
+      await settle();
+      assert.equal(store.estimateStale, false);
+
+      for (const [edit, stale] of [
+        [{ max_nights: 5, start: '2027-01-02' }, false],
+        [{ countries: ['GR'] }, true],
+        [{ dest: ['LIS'] }, true],
+        [{ type: 'oneway' }, true],
+      ]) {
+        updateEstimate(store, { ...shown, ...edit });
+        assert.equal(store.estimatePending, true);
+        assert.equal(store.estimateStale, stale, JSON.stringify(edit));
+      }
+      mock.timers.tick(300);
+      await settle();
+      assert.equal(store.estimateStale, false);
+    },
+  );
+});
