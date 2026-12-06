@@ -290,6 +290,18 @@ class _StoreGiven(argparse.Action):
         namespace.given = namespace.given | {self.dest}
 
 
+# The config keys of the destination options, one per option (ADR 0016).
+DESTINATION_KEYS = (
+    "region",
+    "countries",
+    "add_dest",
+    "dest",
+    "exclude",
+    "exclude_countries",
+    "include_small",
+)
+
+
 def _add_destination_options(
     parser: argparse.ArgumentParser, regions: Mapping[str, Region], *, named: str
 ) -> None:
@@ -299,40 +311,39 @@ def _add_destination_options(
     region_help = REGION_HELP
     if own:
         region_help += f" From the config file: {', '.join(own)}."
-    parser.add_argument("--region", action=_StoreGiven, default="", help=region_help)
-    parser.add_argument(
-        "--countries", action=_StoreGiven, default="", help=COUNTRIES_HELP
-    )
-    parser.add_argument(
-        "--add-dest",
-        action=_StoreGiven,
-        default="",
-        help=(
-            "Destination airport codes (comma-separated), united with --region and "
-            "--countries; each is fetched alone."
-        ),
-    )
-    parser.add_argument(
-        "--dest",
-        action=_StoreGiven,
-        default="",
-        help=(
-            "Only these destination airport codes (comma-separated), each fetched "
-            "alone; cannot be combined with --region, --countries or --add-dest."
-        ),
-    )
-    parser.add_argument(
-        "--exclude",
-        default="",
-        help="Additional destination airport codes to exclude (comma-separated).",
-    )
-    parser.add_argument("--exclude-countries", default="", help=EXCLUDE_COUNTRIES_HELP)
-    parser.add_argument(
-        "--include-small",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help=INCLUDE_SMALL_HELP.format(named=named),
-    )
+    options: dict[str, dict] = {
+        "region": {"action": _StoreGiven, "default": "", "help": region_help},
+        "countries": {"action": _StoreGiven, "default": "", "help": COUNTRIES_HELP},
+        "add_dest": {
+            "action": _StoreGiven,
+            "default": "",
+            "help": (
+                "Destination airport codes (comma-separated), united with --region "
+                "and --countries; each is fetched alone."
+            ),
+        },
+        "dest": {
+            "action": _StoreGiven,
+            "default": "",
+            "help": (
+                "Only these destination airport codes (comma-separated), each "
+                "fetched alone; cannot be combined with --region, --countries or "
+                "--add-dest."
+            ),
+        },
+        "exclude": {
+            "default": "",
+            "help": "Additional destination airport codes to exclude (comma-separated).",
+        },
+        "exclude_countries": {"default": "", "help": EXCLUDE_COUNTRIES_HELP},
+        "include_small": {
+            "action": argparse.BooleanOptionalAction,
+            "default": False,
+            "help": INCLUDE_SMALL_HELP.format(named=named),
+        },
+    }
+    for key in DESTINATION_KEYS:
+        parser.add_argument(f"--{key.replace('_', '-')}", **options[key])
 
 
 def _add_date_range(parser: argparse.ArgumentParser) -> None:
@@ -479,12 +490,13 @@ def _add_run_options(parser: argparse.ArgumentParser, *, verbose_help: str) -> N
     )
 
 
-# oneway takes only these keys of config.toml as defaults (ADR 0007) and the
-# file's regions through --region NAME. Origins, destinations and every other
+# The file's destination keys apply wherever the destination options exist
+# (ADR 0016), so oneway takes them like roundtrip; of the other keys of
+# config.toml only these are its defaults (ADR 0007). Origins and every other
 # key stay with roundtrip.
 ONEWAY_CONFIG_KEYS = (
+    *DESTINATION_KEYS,
     "airlines",
-    "exclude_countries",
     "allow_codeshare",
     "max_requests",
     "cache_dir",

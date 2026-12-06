@@ -387,7 +387,7 @@ file. Use `flight-search web 2>browser-search.log` to capture them in a file.
 
 The config file `~/.config/flight-search/config.toml` (or
 `$XDG_CONFIG_HOME/flight-search/config.toml`) sets defaults for `roundtrip`,
-`airports` and the browser server (`web`).
+`oneway`, `airports` and the browser server (`web`).
 
 - The keys are the option names with `_` instead of `-` (`--origin` of
   `roundtrip` is `home_airports`); lists become comma-separated values, and
@@ -398,21 +398,22 @@ The config file `~/.config/flight-search/config.toml` (or
   `--add-dest`, the file's `region`, `countries`, `dest` and `add_dest` no
   longer apply, so `countries = ["ES"]` in the file plus `--region levant`
   searches the Levant only. Inside the file, `dest` together with `region`,
-  `countries` or `add_dest` stops `roundtrip`, `airports` and `web` with exit
-  code 2.
+  `countries` or `add_dest` stops `roundtrip`, `oneway`, `airports` and `web`
+  with exit code 2.
 - An own region `[regions.<name>]` is used as `--region <name>`, also in a
   list. `countries = ["IL", "LB", "JO"]` selects the airports of these
   countries worldwide; `within_km = 1200` selects every airport within that
   many km of `home`, or of Karlsruhe without `home`; a region with both
   unites them. `home` also sets the km column of `flight-search airports`.
 - A `region` of the file that names no known region stops `roundtrip`,
-  `airports` and `web` with exit code 2, naming the known regions and the
+  `oneway`, `airports` and `web` with exit code 2, naming the known regions and the
   file; a destination on the command line drops it first.
-- `oneway` takes only `airlines`, `exclude_countries`, `allow_codeshare`,
-  `max_requests`, the cache keys `cache_dir`, `cache_ttl` and `cache`, and the
-  market keys `currency`, `country` and `language`, plus the file's regions
-  chosen with `--region` and `home` as the centre of `within_km`;
-  `home_airports`, destinations and every other key do not apply.
+- `oneway` takes the destination keys `region`, `countries`, `dest`,
+  `add_dest`, `exclude`, `exclude_countries` and `include_small`, and
+  `airlines`, `allow_codeshare`, `max_requests`, the cache keys
+  `cache_dir`, `cache_ttl` and `cache`, and the market keys `currency`,
+  `country` and `language`, plus the file's regions and `home` as the centre
+  of `within_km`; `home_airports` and every other key do not apply.
 - The run stops with exit code 2 on an unknown key (also inside `home` or a
   region, and `start`/`end`, which are set per search), a value of the wrong
   type, a `home` outside -90..90 / -180..180, a file that cannot be read or is

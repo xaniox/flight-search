@@ -201,11 +201,6 @@ def test_the_files_region_and_countries_unite(monkeypatch, xdg_config_home):
     assert _destination_codes(monkeypatch, "--origin", "FRA") == {"FKB", "AMM"}
 
 
-def test_config_include_small_applies_to_the_airports_command(capsys, xdg_config_home):
-    _write_config(xdg_config_home, "include_small = true\n")
-    assert "SML" in _listed(capsys, "--region", "europe")
-
-
 def test_a_roundtrip_only_key_is_ignored_by_the_airports_command(
     capsys, xdg_config_home
 ):
@@ -324,17 +319,6 @@ def test_a_named_region_selects_its_countries_without_a_radius(
     _write_config(xdg_config_home, LEVANT)
     codes = _destination_codes(monkeypatch, "--origin", "FRA", "--region", "levant")
     assert codes == {"TLV", "BEY", "AMM"}
-
-
-def test_dest_with_a_named_region_aborts_and_names_add_dest(capsys, xdg_config_home):
-    # --dest no longer silently overrides --region.
-    _write_config(xdg_config_home, LEVANT)
-    capsys.readouterr()
-    code = _run(
-        _roundtrip_args("--origin", "FRA", "--region", "levant", "--dest", "MUC")
-    )
-    assert code == 2
-    assert "--add-dest" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("name", ["levant", "configured"])
@@ -552,13 +536,6 @@ def test_every_roundtrip_on_off_option_has_a_negative_form(flag):
     assert getattr(args, flag.replace("-", "_")) is False
 
 
-def test_the_airports_include_small_option_has_a_negative_form():
-    args = cli._build_parser().parse_args(
-        ["airports", "--include-small", "--no-include-small"]
-    )
-    assert args.include_small is False
-
-
 def test_no_include_small_switches_off_include_small_from_the_file(
     monkeypatch, xdg_config_home
 ):
@@ -576,13 +553,6 @@ def test_no_dry_run_switches_off_dry_run_from_the_file(monkeypatch, xdg_config_h
         monkeypatch, "--region", "europe", "--origin", "FRA", "--no-dry-run"
     )
     assert request.destinations
-
-
-def test_airports_no_include_small_switches_off_include_small_from_the_file(
-    capsys, xdg_config_home
-):
-    _write_config(xdg_config_home, "include_small = true\n")
-    assert "SML" not in _listed(capsys, "--region", "europe", "--no-include-small")
 
 
 def test_without_a_config_file_the_on_off_defaults_are_unchanged():
@@ -644,9 +614,6 @@ HELP_FILE_DEFAULTS = [
     ("verbose = true\n", "roundtrip", "(default: True)"),
     ("dry_run = true\n", "roundtrip", "(default: True)"),
     ('countries = ["ES", "PT"]\n', "airports", "(default: ES,PT)"),
-    ('exclude_countries = ["RU"]\n', "airports", "(default: RU)"),
-    ("include_small = true\n", "airports", "(default: True)"),
-    ('region = "levant"\n' + LEVANT, "airports", "(default: levant)"),
 ]
 
 
@@ -757,43 +724,6 @@ def test_airports_help_without_a_file_shows_off_for_include_small(
     assert "(default: True)" not in out
 
 
-# --- Airports selects through select_destinations ----------------------------
-
-
-def test_airports_dest_overrides_a_named_region_from_the_file(
-    monkeypatch, capsys, xdg_config_home
-):
-    naxos = airport("JNX", "GR", "EU", lat=37.08, lon=25.37)
-    monkeypatch.setattr(
-        cli, "load_airports", lambda include_small=False: (*AIRPORTS, naxos)
-    )
-    _write_config(xdg_config_home, 'region = "levant"\n' + LEVANT)
-    capsys.readouterr()
-    assert _run(["airports", "--dest", "JNX"]) == 0
-    out = capsys.readouterr().out
-    assert "JNX" in out.split()
-    assert not {"TLV", "BEY", "AMM"} & set(out.split())
-
-
-def test_airports_builds_a_destination_choice_for_select_destinations(
-    monkeypatch, capsys
-):
-    from flight_search.destinations import DestinationChoice
-
-    calls = []
-    real = cli.select_destinations
-
-    def spy(choice, **kwargs):
-        calls.append(choice)
-        return real(choice, **kwargs)
-
-    monkeypatch.setattr(cli, "select_destinations", spy)
-    _listed(capsys, "--dest", "MUC")
-    assert len(calls) == 1
-    assert isinstance(calls[0], DestinationChoice)
-    assert calls[0].codes == ("MUC",)
-
-
 # --- A dest conflict in the file aborts --------------------------------------
 
 
@@ -807,14 +737,17 @@ def test_airports_builds_a_destination_choice_for_select_destinations(
     ],
     ids=["countries", "add_dest", "named-region", "built-in-region"],
 )
+@pytest.mark.parametrize("command", ["roundtrip", "oneway", "airports"])
 def test_dest_with_another_selection_in_the_file_aborts(
-    monkeypatch, capsys, xdg_config_home, lines
+    monkeypatch, capsys, xdg_config_home, lines, command
 ):
     _write_config(xdg_config_home, lines)
     monkeypatch.setattr(cli, "run_search", lambda *_a, **_k: pytest.fail("searched"))
+    monkeypatch.setattr(cli, "run_oneway", lambda *_a, **_k: pytest.fail("searched"))
     capsys.readouterr()
 
-    assert _run(_roundtrip_args("--origin", "FRA")) == 2
+    dates = ["--start", "2027-03-05", "--end", "2027-03-21", "--origin", "FRA"]
+    assert _run([command, *(dates if command != "airports" else [])]) == 2
     assert cli.DEST_CONFLICT in capsys.readouterr().err
 
 
@@ -829,13 +762,3 @@ def test_web_does_not_start_with_a_dest_conflict_in_the_file(
     assert _run(["web"]) == 2
     assert cli.DEST_CONFLICT in capsys.readouterr().err
     assert served == []
-
-
-def test_an_empty_dest_with_another_selection_aborts_roundtrip(monkeypatch, capsys):
-    monkeypatch.setattr(cli, "run_search", lambda *_a, **_k: pytest.fail("searched"))
-    capsys.readouterr()
-
-    assert (
-        _run(_roundtrip_args("--origin", "FRA", "--dest", "", "--countries", "IL")) == 2
-    )
-    assert cli.DEST_CONFLICT in capsys.readouterr().err

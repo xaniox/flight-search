@@ -30,6 +30,7 @@ COMMANDS = {
 def fake_airports(monkeypatch):
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
     monkeypatch.setattr(cli, "run_search", lambda *_a, **_k: pytest.fail("searched"))
+    monkeypatch.setattr(cli, "run_oneway", lambda *_a, **_k: pytest.fail("searched"))
     monkeypatch.setenv("COLUMNS", "1000")
 
 
@@ -113,11 +114,23 @@ def test_airports_takes_add_dest_and_exclude_from_the_config_file(
     assert _listed_codes(capsys) == {"FRA", "IST", "LIS", "TLV"}
 
 
-def test_airports_dest_with_a_region_is_a_conflict(capsys):
-    message = _usage_error(capsys, ["airports", "--region", "europe", "--dest", "LIS"])
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        ("--dest", "PMI", "--region", "europe"),
+        ("--dest", "", "--countries", "IT"),
+        ("--dest", "PMI", "--add-dest", ""),
+    ],
+    ids=["region", "empty-dest", "empty-add-dest"],
+)
+def test_dest_with_another_selection_is_a_usage_error_naming_add_dest(
+    capsys, command, conflict
+):
+    message = _usage_error(capsys, [*COMMANDS[command], *conflict])
 
     assert cli.DEST_CONFLICT in message
-    assert "usage: flight-search airports" in message
+    assert f"usage: flight-search {command}" in message
 
 
 @pytest.mark.parametrize("command", COMMANDS)
@@ -131,7 +144,7 @@ def test_an_unknown_region_is_a_usage_error_naming_the_known_regions(
     assert "Unknown region nowhere. Known regions: europe, levant." in message
 
 
-@pytest.mark.parametrize("command", ["roundtrip", "airports", "web"])
+@pytest.mark.parametrize("command", [*COMMANDS, "web"])
 def test_an_unknown_region_of_the_config_file_names_the_file(
     monkeypatch, capsys, xdg_config_home, command
 ):
