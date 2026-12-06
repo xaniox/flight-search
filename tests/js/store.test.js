@@ -12,6 +12,7 @@ import {
   restoreForm,
   searchFields,
   showRun,
+  takeState,
   toggleSort,
 } from '../../src/flight_search/web_assets/store.js';
 
@@ -73,6 +74,53 @@ test('the store discards a late answer of an older run', () => {
   assert.equal(accepted, false);
   assert.equal(run.url, NEWER_RUN);
   assert.deepEqual(run.data, result(1, 'Palma'));
+});
+
+test('a poll ignores an older terminal comparison while a fresh one runs', () => {
+  const store = createStore();
+  const state = { ...result(1, 'Rome'), actions: {} };
+  showRun(store, RUN, state);
+  const run = store.runs.roundtrip;
+  run.warnings = null;
+  run.comparison = {
+    status: 'running',
+    started_at: '2026-12-05T10:00:02+00:00',
+    markets: [],
+  };
+
+  takeState(
+    store,
+    run,
+    'roundtrip',
+    {
+      result: state,
+      warnings: [],
+      comparison: {
+        status: 'done',
+        started_at: '2026-12-05T10:00:00+00:00',
+        markets: [],
+      },
+    },
+    5,
+  );
+  assert.equal(run.comparison.status, 'running');
+
+  takeState(
+    store,
+    run,
+    'roundtrip',
+    {
+      result: state,
+      warnings: [],
+      comparison: {
+        status: 'done',
+        started_at: '2026-12-05T10:00:02+00:00',
+        markets: [],
+      },
+    },
+    6,
+  );
+  assert.equal(run.comparison.status, 'done');
 });
 
 test('showing a new run resets the view and the loading cities', () => {

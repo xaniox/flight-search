@@ -1,4 +1,5 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
+import { openMarketCompare, useStore } from '../store.js';
 import { countLabel } from '../format.js';
 import FlightCard from './flight-card.js';
 import FlightOption from './flight-option.js';
@@ -23,12 +24,22 @@ export default {
   },
   emits: ['choose'],
   setup(props) {
+    const store = useStore();
     const links = computed(() => [
       [props.row.outbound.booking_url, 'Outbound'],
       [props.chosen.option.booking_url, 'Return'],
       [props.bookingUrl, 'Round trip'],
     ]);
-    return { links, countLabel };
+    return {
+      links,
+      countLabel,
+      compare: () =>
+        openMarketCompare(store, {
+          kind: 'combination',
+          outbound: props.row.id,
+          return: props.chosen.id,
+        }),
+    };
   },
   template: /* HTML */ `
     <p class="muted selected-context" id="selected-context">{{ context }}</p>
@@ -70,6 +81,9 @@ export default {
           :surcharge="chosen.option.price - returns.cheapest"
           :currency="currency"
         />
+        <button class="outline compare-btn" type="button" @click.stop="compare">
+          Compare markets
+        </button>
       </template>
     </flight-card>
   `,

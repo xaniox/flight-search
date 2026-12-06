@@ -353,6 +353,34 @@ def test_options_from_results_skips_unpriced_and_tuple_rows():
     assert options[0].currency == "EUR"
 
 
+def test_parse_booking_offers_maps_provider_rows(monkeypatch):
+    from types import SimpleNamespace
+
+    options = [
+        SimpleNamespace(
+            vendor_name="Opodo",
+            price=134.0,
+            currency="EUR",
+            is_airline_direct=False,
+            fare_name="Basic",
+            booking_url="https://example.test/opodo",
+        )
+    ]
+    monkeypatch.setattr(
+        "fli.search._wire.iter_wrb_chunks", lambda body: iter([object()])
+    )
+    monkeypatch.setattr(
+        "fli.search._decoders.parse_booking_chunk", lambda chunk: options
+    )
+
+    offers = fli_api.parse_booking_offers(["body"])
+
+    assert len(offers) == 1
+    assert offers[0].vendor == "Opodo"
+    assert offers[0].price == 134.0
+    assert offers[0].booking_url == "https://example.test/opodo"
+
+
 # --- The real request path -------------------------------------------------
 
 

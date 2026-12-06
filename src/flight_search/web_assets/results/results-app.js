@@ -1,5 +1,11 @@
 import { computed, nextTick } from '../vendor/vue.esm-browser.prod.js';
-import { currentRun, searchFields, switchMode, useStore } from '../store.js';
+import {
+  currentRun,
+  reopenMarketCompare,
+  searchFields,
+  switchMode,
+  useStore,
+} from '../store.js';
 import {
   citiesOf,
   cityGroups,
@@ -13,6 +19,8 @@ import {
 import CityGroup from './city-group.js';
 import DeepSearchDialog from './deep-search-dialog.js';
 import DeepSearchToasts from './deep-search-toasts.js';
+import MarketCompareDialog from './market-compare-dialog.js';
+import MarketCompareToasts from './market-compare-toasts.js';
 import { countLabel } from '../format.js';
 import OnewayCard from './oneway-card.js';
 import OutboundFirst from './outbound-first.js';
@@ -36,6 +44,8 @@ export default {
     CityGroup,
     DeepSearchDialog,
     DeepSearchToasts,
+    MarketCompareDialog,
+    MarketCompareToasts,
     OnewayCard,
     OutboundFirst,
     PairCard,
@@ -104,6 +114,14 @@ export default {
         .getElementById(`${panel}-${cityKey}`)
         ?.scrollIntoView({ block: 'start' });
     }
+    async function showComparison({ mode, run }) {
+      if (mode !== store.mode) {
+        switchMode(store, mode);
+        await nextTick();
+      }
+      reopenMarketCompare(store, run);
+    }
+
     async function onTabKey(event, tab) {
       const moves = {
         ArrowRight: tabs.find((other) => other !== tab),
@@ -133,6 +151,7 @@ export default {
       context,
       formChanged,
       showCity,
+      showComparison,
       tabs,
       buttons,
       onTabKey,
@@ -249,6 +268,10 @@ export default {
       </template>
     </section>
     <deep-search-dialog v-if="store.dialog?.mode === store.mode" />
-    <deep-search-toasts @show-city="showCity" />
+    <div class="toast-region">
+      <deep-search-toasts @show-city="showCity" />
+      <market-compare-toasts @show-comparison="showComparison" />
+    </div>
+    <market-compare-dialog v-if="store.marketDialog" />
   `,
 };

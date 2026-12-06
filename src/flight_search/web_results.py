@@ -178,6 +178,23 @@ class OutboundProjection:
             "returns_by_outbound": self.returns_by_outbound,
         }
 
+    def option(self, flight_id: str) -> FlightOption | None:
+        """The flight behind a listed option ID, or None when it is unknown."""
+        return self._flights.get(flight_id)
+
+    def pair(
+        self, outbound_id: str, return_id: str
+    ) -> tuple[FlightOption, FlightOption] | None:
+        """The flights of a listed outbound/return combination, or None."""
+        outbound = self._flights.get(outbound_id)
+        inbound = self._flights.get(return_id)
+        if outbound is None or inbound is None:
+            return None
+        for group_id in self._return_groups_by_outbound.get(outbound_id, ()):
+            if return_id in self.return_groups[group_id]["options"]:
+                return outbound, inbound
+        return None
+
     def add_options(self, flights: list[FlightOption], *, outbound: bool) -> list[str]:
         timestamp_field = "arrival_utc" if outbound else "departure_utc"
         flight_timestamp = arrival_utc if outbound else departure_utc

@@ -84,6 +84,7 @@ def flight_leg(
         arrival=(when + timedelta(minutes=minutes)).isoformat(),
         duration=int(minutes),
         operating_airline=operating[0] if operating else "",
+        operating_airline_reported=operating is not None,
     )
 
 

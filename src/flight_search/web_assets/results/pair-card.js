@@ -1,5 +1,10 @@
 import { computed, ref } from '../vendor/vue.esm-browser.prod.js';
-import { bookingLink, currentRun, useStore } from '../store.js';
+import {
+  bookingLink,
+  currentRun,
+  openMarketCompare,
+  useStore,
+} from '../store.js';
 import { combinationGrid, combinationLayout } from '../matrix.js';
 import {
   atCheapest,
@@ -101,8 +106,20 @@ export default {
         ...(cheapest > 1 ? [`${cheapest} cheapest`] : []),
       ].join(' · ');
     });
+    const compare = () => {
+      const combination = chosen.value;
+      if (combination.pair)
+        openMarketCompare(store, { kind: 'pair', row: combination.pair.id });
+      else
+        openMarketCompare(store, {
+          kind: 'combination',
+          outbound: combination.outboundId,
+          return: combination.returnId,
+        });
+    };
     return {
       announcement,
+      compare,
       card,
       choosable: computed(() => combinations.value.length > 1),
       chosen,
@@ -143,6 +160,9 @@ export default {
           :surcharge="chosen.keys.price - minimum"
           :currency="currency"
         />
+        <button class="outline compare-btn" type="button" @click.stop="compare">
+          Compare markets
+        </button>
       </template>
       <details
         v-if="choosable"
