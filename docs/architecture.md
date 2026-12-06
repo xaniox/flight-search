@@ -7,8 +7,8 @@ How the `flight-search` CLI and its local browser app are built: which module ow
 ```
  CLI (cli.py, argparse + rich) ─┐                        ┌─ Google Flights (search page)
                                 ├─ search core (Python) ─┤     via fli, only in fli_api.py
- Browser ── HTTP ── web.py ─────┘          │             └─ offline booking links (links.py)
- (Vue 3, web_assets/)  Flask + Waitress    │
+ Browser ── HTTP ── web.py ─────┘          │             ├─ Google booking page (GetBookingResults)
+ (Vue 3, web_assets/)  Flask + Waitress    │             │     via an offscreen Chrome in booking_browser.py
                        on 127.0.0.1        ├─ JSON disk cache
                                            ├─ airport snapshot (data/airports.csv, data/metros.toml)
  config.toml ──────────────────────────────┘  read by cli.py as parser defaults
@@ -16,7 +16,7 @@ How the `flight-search` CLI and its local browser app are built: which module ow
 
 - **CLI** subcommands: [command line](../README.md#on-the-command-line).
 - **Browser app** `flight-search web`: a local single-user server; searches run as server-side jobs the page polls ([Browser](behaviour.md#browser), [ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
-- **Google Flights** is the only provider, reached through the pinned `fli` library behind `fli_api.py`. The import rule is in [AGENTS.md](../AGENTS.md#hard-constraints), the reasons in [ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md).
+- **Google Flights** is the only provider. Searching goes through the pinned `fli` library behind `fli_api.py`; the vendor phase of a market comparison loads Google's booking page in the offscreen Chrome of `booking_browser.py` and parses its response in `fli_api.py`. The import rule is in [AGENTS.md](../AGENTS.md#hard-constraints), the reasons in [ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md) and [ADR 0015](adr/0015-browser-ota-vendor-prices.md).
 - **Disk cache** of provider answers, shared by CLI, browser, deep search and estimates.
 - **Config file** `config.toml`, whose keys are the CLI option names ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md), [Configuration](behaviour.md#configuration)).
 
@@ -36,6 +36,7 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 | | `search.py` | round-trip core `run_search` (discovery → shortlist → confirmation → cached pairs) and its result model |
 | | `oneway.py` | one-way core: plan, run, group by city, estimate |
 | | `deep_search.py` | plan, run and merge city-scoped follow-up jobs on a finished browser result |
+| | `market_compare.py` | exact-itinerary market comparison: target lookup, physical matching, market fan-out and ranking |
 | Search phases and domain rules | `discover.py` | discovery, the shared batch planner `plan_batches` and the discovery cache key `batch_key` |
 | | `candidates.py` | candidates and per-city shortlist |
 | | `detail.py` | confirmation, eligibility, ranking, round-trip fare comparison, their cache keys |
@@ -43,10 +44,12 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 | | `leg_options.py` | cache-or-fetch of one leg: budget charge, cancel check |
 | | `destinations.py`, `dates.py`, `windows.py` | destination choice, date pairs, time windows |
 | | `search_setup.py` | `SearchInputError`, field-tagged parse helpers, cache and budget factory |
-| Provider | `fli_api.py` | the only module importing `fli`: batch caps, `RequestBudget`, conversion to project types, provider errors, catalogues, booking token |
+| Provider | `fli_api.py` | the only module importing `fli`: batch caps, `RequestBudget`, conversion to project types, provider errors, catalogues, booking token, booking-response parsing |
+| | `booking_browser.py` | offscreen headful-Chrome vendor-page fetch and response capture; the second path to Google |
 | | `links.py` | offline Google Flights links through `fli_api` |
 | Data | `cache.py` | JSON disk cache |
 | | `airports.py`, `airport_timezones.py`, `refresh.py` | airport snapshot, metros and city groups, default region; time zones; snapshot refresh |
+| | `markets.py` | vendored Google Flights market (`gl`) snapshot |
 | | `config.py` | constants and `SearchSettings` |
 
 **Browser** (`web_assets/`, no build step, [ADR 0011](adr/0011-browser-modules-without-a-build-step.md)): `main.js` bootstraps; `api.js` does HTTP and polling; `store.js` holds the one reactive store (form codec between link, localStorage and JSON body; estimate; search start, poll and cancel; runs and revisions; deep searches); Vue components live in `form/`, `picker/` and `results/`. Logic without Vue or DOM sits in pure modules tested with `node --test` ([AGENTS.md](../AGENTS.md#conventions)).
@@ -91,6 +94,33 @@ City-scoped follow-up on a finished browser search, planned from that run's quer
 - **Poll** `store.watchActions` polls while any action runs; a per-city start counter ignores answers to polls sent before the latest start.
 - **Cancel** `POST …/deep-search/cancel` sets the city's event; what was fetched is merged.
 
+### Market comparison
+
+An explicitly started, process-wide job on a finished result (ADR 0015).
+`market_compare.resolve_target` turns the browser's IDs into the exact
+`FlightOption`s; a pair uses `web_results.confirmed_pairs`, a combination uses
+the run's `OutboundProjection`.
+
+- **Estimate** `GET …/market-comparison`: resolves the ID fields, returns the
+  markets, shopping and vendor pages, passes, time and `over_limit`.
+- **Start** `POST …/market-comparison`: validates origin and body, refuses a
+  second comparison with 409, and starts one daemon thread; unknown target 404,
+  malformed kind or non-string IDs 400.
+- **Cancel** `POST …/market-comparison/cancel`: sets the run's event, 409 when
+  none is running.
+
+The job first repeats one-way shopping searches
+in every market of the snapshot with a departure-hour bound and matches the same
+physical itinerary (codeshares by reported operator, route and times). It goes
+directly to `fli_api.detail_results`, deliberately bypassing the disk cache so
+prices are fresh; a throttled shopping phase stops at the discovery thresholds.
+It then opens each eligible leg's `links.leg_url` in one offscreen headful
+Chrome with the run's `--concurrency`, captures every `GetBookingResults`
+response, parses it in `fli_api.py`, and merges/reloads a sparse list. The final
+table ranks by the cheapest vendor total, falling back to the shopping price and
+marking it. Progress is `searching` then `vendors`; cancel stops queued pages,
+and one comparison per process is enforced in `web.py`.
+
 ### Request estimate and cached pairs
 
 `discover.plan_batches` is the one planner for estimate, progress totals and run ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)). CLI and browser estimate the same way (`roundtrip.uncached_requests`, `oneway.uncached_requests`): count the planned fetches whose key is not fresh in the cache. Freshness is read from the file time without reading the entry, so an unreadable entry can still cost a request; a round trip with at least one batch adds an upper bound for confirmation, and the fare comparison is not counted. `RequestBudget` enforces `--max-requests` live; the browser only warns above it; deep searches have no budget. Pairs known from the cache are added without requests through pure lookups (`detail.cached_options`, `oneway.cached_oneway`, `leg_options.cached_leg_options`).
@@ -126,7 +156,7 @@ Search-domain validation errors derive from `search_setup.SearchInputError` and 
 | 2 | usage, input, config, airport data, abort and output errors, and errors of the search run itself |
 | 130 | Ctrl-C, scope in [Cancellation and threads](#cancellation-and-threads) |
 
-Web statuses: 400 input, unknown deep-search kind or untrusted host; 403 cross-origin POST; 404 unknown search, city or flight combination; 409 search without a result, deep search already running for the city or none to cancel; 413 oversized body; 500 airport data or booking link. Hosts are limited to `localhost`/`127.0.0.1` ([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
+Web statuses: 400 input, unknown deep-search or market-comparison kind or untrusted host; 403 cross-origin POST; 404 unknown search, city, flight combination or comparison target; 409 search without a result, deep search already running for the city, no deep search to cancel, or a market comparison already running or none to cancel; 413 oversized body; 500 airport data or booking link. Hosts are limited to `localhost`/`127.0.0.1` ([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
 
 ### Logging and diagnostics
 
@@ -143,9 +173,11 @@ Modules log at DEBUG to `logging.getLogger(__name__)`. `--debug` (default on for
 | CLI option | `cli._build_parser` (the `dest` becomes the config key); the query dataclass and `prepare_*` in `roundtrip.py`/`oneway.py`; for `oneway`, `ONEWAY_CONFIG_KEYS` if configurable. Validation raises a `SearchInputError` subclass with `field` | `tests/test_settings_file.py`, `tests/test_search_input_fields.py`, `tests/test_cli_golden.py` |
 | Form/API field | the option name is the field name ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md)): `web._parse_fields` maps it to the core name, `_json_defaults` gives defaults, `_FORM_FIELD` places errors; in `store.js` the field list `fieldOrder`, `roundtripOnly` for round-trip-only fields, `searchFields` and the restore path `restoreForm`; the component in `form/`; texts per the [glossary](glossary.md#ui-wording) | `tests/test_web_field_names.py`, `tests/test_web_field_errors.py`, `tests/js/restore-form.test.js`, `tests/e2e/test_browser_form_state.py` |
 | Result view | rules and core ranking in Python (`web_results.py`, `result_view.py`, `coverage.py`), IDs stay content-based ([ADR 0010](adr/0010-the-backend-sends-a-view-model-with-content-ids.md)); display, sorting and grouping in the pure browser modules and `results/` | `tests/test_web_results.py`, `tests/test_coverage.py`, `tests/js/view-model.test.js`, `tests/js/matrix.test.js` |
+| Market comparison | `market_compare.py` (target, matching, job), `booking_browser.py` (Chrome), `fli_api.py` (booking response parsing), `web.py` (job state/routes), `results/market-compare-*` (dialog/toast) ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)) | `tests/test_market_compare.py`, `tests/test_booking_browser.py`, `tests/test_web_market_compare.py`, `tests/e2e/test_browser_market_compare.py` |
 | Provider call | only `fli_api.py` ([ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md)); fetching through `leg_options.py`; planning in `discover.plan_batches` so estimate, progress and run agree ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)); the fake provider in `tests/fake_flights.py` follows | `tests/test_fli_api.py`, `tests/test_discover.py` |
 | Cache key or payload | `discover.batch_key`, the `detail.py` keys, the payload decoding. A change to the discovery key's meaning or the payload shape bumps `discover.CACHE_FORMAT`; a changed field order or window form silently splits entries and costs requests; estimate and run must use the same keys | `tests/test_cache.py`, `tests/test_discover.py`, `tests/test_cached_pairs.py` |
 | Region or metro | built-in regions in `destinations.py` and `settings_file.BUILT_IN_REGIONS`, the default region in `config.py` and `airports.in_default_region`; metros (city groups) in `data/metros.toml`; config regions are user data ([Configuration](behaviour.md#configuration)) | `tests/test_region_selection.py`, `tests/test_region_airports.py`, `tests/test_airports.py` |
+| Market snapshot | `data/markets.csv`, regenerated by `scripts/refresh_markets.py` and read/validated by `markets.read_markets` | `tests/test_markets.py` |
 | Run or deep-search lifecycle | `web.py` (registry, run state, actions, merge lock), `deep_search.py` (plan, run, merge per mode), `store.js` (start, poll, `showRun`/`applyAnswer`/`takeState`, cancel); keep revisions and per-city start counters | `tests/test_web.py`, `tests/test_web_deep_search.py`, `tests/js/store.test.js`, `tests/e2e/test_browser_deep_search.py`, `tests/e2e/test_browser_lifecycle.py` |
 
 Where tests go: [ADR 0001](adr/0001-test-strategy.md).

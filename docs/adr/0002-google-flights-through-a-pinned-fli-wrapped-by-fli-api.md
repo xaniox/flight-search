@@ -19,8 +19,11 @@ single home airport worked with 10 destinations and failed with 11–13
 ## Decision
 
 1. **Search through `fli`, pinned to one exact version** in `pyproject.toml`.
-   Updating it is its own commit that re-checks the measured limits and the
-   link encoder live, because both rest on undocumented Google behaviour.
+   Updating it is its own commit that re-checks the measured limits, the link
+   encoder and the booking-response parser live, because all three rest on
+   undocumented Google behaviour. The parser is the private
+   `fli.search._decoders`/`_wire` path used by the vendor phase of a market
+   comparison (ADR 0015).
 2. **At most 10 destinations and 14 airports per request.** A batch holds
    `min(10, 14 - home airports)` destinations, at least 1. Origins are never
    split across requests: every request carries all home airports, so one
