@@ -25,6 +25,8 @@ class LegInfo:
     overnight: bool = False
     operating_airline: str = ""
     """IATA code of the operating airline; the selling ``airline`` when empty."""
+    operating_airline_reported: bool = False
+    """Whether the provider reported an operator instead of falling back to the seller."""
 
     def __post_init__(self) -> None:
         if not self.operating_airline:
@@ -42,6 +44,7 @@ class LegInfo:
             "duration": self.duration,
             "aircraft": self.aircraft,
             "operating_airline": self.operating_airline,
+            "operating_airline_reported": self.operating_airline_reported,
             "overnight": self.overnight,
         }
 
@@ -50,7 +53,17 @@ class LegInfo:
         """Raises KeyError for a leg written before it carried its operator."""
         if "operating_airline" not in data:
             raise KeyError("operating_airline")
-        return cls(**data)
+        values = {
+            key: value
+            for key, value in data.items()
+            if key != "operating_airline_reported"
+        }
+        return cls(
+            **values,
+            operating_airline_reported=bool(
+                data.get("operating_airline_reported", False)
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)

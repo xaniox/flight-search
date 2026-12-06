@@ -85,6 +85,7 @@
             "duration": 108,
             "aircraft": null,
             "operating_airline": "FR",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -111,6 +112,7 @@
             "duration": 97,
             "aircraft": null,
             "operating_airline": "VY",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -156,6 +158,7 @@
             "duration": 97,
             "aircraft": null,
             "operating_airline": "VY",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -182,6 +185,7 @@
             "duration": 97,
             "aircraft": null,
             "operating_airline": "VY",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -227,6 +231,7 @@
             "duration": 122,
             "aircraft": null,
             "operating_airline": "LH",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -253,6 +258,7 @@
             "duration": 122,
             "aircraft": null,
             "operating_airline": "LH",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -298,6 +304,7 @@
             "duration": 108,
             "aircraft": null,
             "operating_airline": "FR",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -324,6 +331,7 @@
             "duration": 129,
             "aircraft": null,
             "operating_airline": "FR",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -369,6 +377,7 @@
             "duration": 140,
             "aircraft": null,
             "operating_airline": "LH",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -395,6 +404,7 @@
             "duration": 97,
             "aircraft": null,
             "operating_airline": "VY",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -440,6 +450,7 @@
             "duration": 97,
             "aircraft": null,
             "operating_airline": "VY",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -466,6 +477,7 @@
             "duration": 129,
             "aircraft": null,
             "operating_airline": "FR",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -513,6 +525,7 @@
             "duration": 108,
             "aircraft": null,
             "operating_airline": "FR",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -539,6 +552,7 @@
             "duration": 97,
             "aircraft": null,
             "operating_airline": "VY",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -584,6 +598,7 @@
             "duration": 122,
             "aircraft": null,
             "operating_airline": "LH",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
@@ -610,6 +625,7 @@
             "duration": 122,
             "aircraft": null,
             "operating_airline": "LH",
+            "operating_airline_reported": false,
             "overnight": false
           }
         ]
