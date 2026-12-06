@@ -31,3 +31,4 @@
 | [ADR 0013 · Time zones from airportsdata](0013-time-zones-from-airportsdata.md) | Accepted |
 | [ADR 0014 · Types checked with ty](0014-types-checked-with-ty.md) | Accepted |
 | [ADR 0015 · Browser-based OTA vendor prices for one itinerary](0015-browser-ota-vendor-prices.md) | Proposed |
+| [ADR 0016 · Destinations are the union of regions, countries and airports](0016-destinations-are-the-union-of-regions-countries-and-airports.md) | Accepted |

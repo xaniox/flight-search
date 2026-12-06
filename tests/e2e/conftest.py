@@ -23,7 +23,7 @@ from fake_flights import fake_detail_results, use_provider
 from local_test_server import FlightGates, local_server
 
 from flight_search import web
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app
@@ -55,7 +55,7 @@ def _defaults(**changes) -> RoundtripQuery:
         min_nights=2,
         max_nights=2,
         origins=("FRA",),
-        destination=DestinationChoice(region="europe"),
+        destination=DestinationChoice(regions={"europe": EUROPE}),
         center=KARLSRUHE,
         settings=SearchSettings(currency="EUR"),
         max_requests=200,
@@ -99,7 +99,7 @@ def app_url(monkeypatch, request, flight_gates):
     use_provider(monkeypatch, gated_detail_results)
     app = create_app(
         _defaults(**getattr(request, "param", {})),
-        configured_regions={},
+        known_regions=BUILT_IN_REGIONS,
         airport_loader=lambda *, include_small: AIRPORTS,
         cache_enabled=False,
     )
@@ -117,7 +117,7 @@ def restartable_server():
     def build_app(**changes):
         return create_app(
             _defaults(**changes),
-            configured_regions={},
+            known_regions=BUILT_IN_REGIONS,
             search_runner=no_search,
             airport_loader=lambda *, include_small: AIRPORTS,
             cache_enabled=False,

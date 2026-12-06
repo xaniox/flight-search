@@ -93,3 +93,18 @@ def test_invalid_airline_code_is_reported_under_the_api_field_name(fetch, mode):
         "airlines entry 'XYZ' is not an airline code (two letters or digits)."
     )
     runner.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
+def test_an_unknown_region_is_reported_at_the_destination_field(fetch, mode):
+    """The error names the known regions; nothing is searched."""
+    runner = Mock()
+    client = app_for(runner).test_client()
+
+    answer = rejected(client, {"type": mode, "region": ["europe", "nowhere"]})
+
+    assert answer == {
+        "error": "Unknown region nowhere. Known regions: europe, transatlantic.",
+        "field": "destination",
+    }
+    runner.assert_not_called()

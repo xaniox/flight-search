@@ -1,6 +1,6 @@
-"""``--add-dest`` and the exclusive ``--dest`` of roundtrip and weekend.
+"""``--add-dest`` and the exclusive ``--dest`` of roundtrip.
 
-``--add-dest`` unites airports with the region or the countries; ``--dest``
+``--add-dest`` unites airports with the regions and the countries; ``--dest``
 stays exclusive: together with ``--region`` or ``--countries`` it aborts
 with an error naming ``--add-dest``.
 Calls without explicit airports keep their fetches (project rule: the
@@ -16,8 +16,6 @@ from fake_flights import fake_detail_results, use_provider
 from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
 
 from flight_search import cli, fli_api
-
-COMMANDS = ("roundtrip", "weekend")
 
 
 class _Stop(Exception):
@@ -35,11 +33,11 @@ def offline(monkeypatch, tmp_path, xdg_config_home):
     return tmp_path / "cache"
 
 
-def _args(offline, *extra, command="roundtrip"):
-    return [command, *BASE_ARGS[1:], "--cache-dir", str(offline), *extra]
+def _args(offline, *extra):
+    return [*BASE_ARGS, "--cache-dir", str(offline), *extra]
 
 
-def _request(monkeypatch, offline, *extra, command="roundtrip"):
+def _request(monkeypatch, offline, *extra):
     captured = {}
 
     def fake_run_search(request, **_kwargs):
@@ -47,7 +45,7 @@ def _request(monkeypatch, offline, *extra, command="roundtrip"):
         raise _Stop
 
     monkeypatch.setattr(cli, "run_search", fake_run_search)
-    cli.main(_args(offline, *extra, command=command))
+    cli.main(_args(offline, *extra))
     assert "request" in captured, "the search was not reached"
     return captured["request"]
 
@@ -59,20 +57,17 @@ def _codes(request) -> set[str]:
 # --- --add-dest unites -----------------------------------------------------
 
 
-@pytest.mark.parametrize("command", COMMANDS)
-def test_add_dest_unites_airports_with_countries(monkeypatch, offline, command):
-    request = _request(
-        monkeypatch, offline, "--countries", "IT", "--add-dest", "PMI", command=command
-    )
+def test_add_dest_unites_airports_with_countries(monkeypatch, offline):
+    request = _request(monkeypatch, offline, "--countries", "IT", "--add-dest", "PMI")
 
     assert _codes(request) == {"CIA", "FCO", "PMI"}
     assert request.explicit == frozenset({"PMI"})
 
 
-def test_add_dest_unites_airports_with_the_default_region(monkeypatch, offline):
+def test_add_dest_alone_selects_only_its_airports(monkeypatch, offline):
     request = _request(monkeypatch, offline, "--add-dest", "TLV")
 
-    assert _codes(request) == {"BCN", "CIA", "FCO", "GRO", "LIS", "PMI", "TLV"}
+    assert _codes(request) == {"TLV"}
     assert request.explicit == frozenset({"TLV"})
 
 
@@ -83,21 +78,6 @@ def test_add_dest_inside_a_country_counts_once(monkeypatch, offline):
 
     assert sorted(a.iata for a in request.destinations) == ["BCN", "GRO", "PMI"]
     assert request.explicit == frozenset({"BCN", "PMI"})
-
-
-def test_add_dest_keeps_codes_of_excluded_countries(monkeypatch, offline):
-    request = _request(
-        monkeypatch,
-        offline,
-        "--countries",
-        "IT",
-        "--add-dest",
-        "TLV",
-        "--exclude-countries",
-        "IL",
-    )
-
-    assert "TLV" in _codes(request)
 
 
 def test_exclude_applies_to_added_codes(monkeypatch, offline):
@@ -156,13 +136,12 @@ def test_dry_run_estimate_counts_the_single_fetches(offline, capsys):
 # --- --dest stays exclusive --------------------------------------------------
 
 
-@pytest.mark.parametrize("command", COMMANDS)
 @pytest.mark.parametrize(
     "selection",
     [("--region", "europe"), ("--countries", "IT"), ("--add-dest", "LIS")],
 )
 def test_dest_with_another_selection_aborts_and_names_add_dest(
-    monkeypatch, offline, capsys, command, selection
+    monkeypatch, offline, capsys, selection
 ):
     fetches = []
     monkeypatch.setattr(
@@ -170,7 +149,7 @@ def test_dest_with_another_selection_aborts_and_names_add_dest(
     )
 
     try:
-        code = cli.main(_args(offline, "--dest", "PMI", *selection, command=command))
+        code = cli.main(_args(offline, "--dest", "PMI", *selection))
     except SystemExit as exc:  # argparse reports usage errors by exiting
         code = exc.code
 
@@ -179,24 +158,6 @@ def test_dest_with_another_selection_aborts_and_names_add_dest(
     assert "--add-dest" in err
     assert "unrecognized arguments" not in err
     assert fetches == []
-
-
-def test_dest_alone_still_overrides_the_default_region(monkeypatch, offline):
-    request = _request(monkeypatch, offline, "--dest", "TLV,PMI")
-
-    assert _codes(request) == {"TLV", "PMI"}
-
-
-def test_dest_on_the_command_line_beats_countries_of_the_config_file(
-    monkeypatch, offline, xdg_config_home
-):
-    config = xdg_config_home / "flight-search" / "config.toml"
-    config.parent.mkdir(parents=True, exist_ok=True)
-    config.write_text('countries = ["IT"]\n', encoding="utf-8")
-
-    request = _request(monkeypatch, offline, "--dest", "PMI")
-
-    assert _codes(request) == {"PMI"}
 
 
 # --- parity: calls without explicit airports keep their fetches ----------------
@@ -213,7 +174,16 @@ def test_a_call_without_explicit_airports_keeps_its_fetches(monkeypatch, offline
     monkeypatch.setattr(fli_api, "fetch_leg", counting)
 
     code = cli.main(
-        _args(offline, "--batch-size", "4", "--no-cache", "--format", "json")
+        _args(
+            offline,
+            "--region",
+            "europe",
+            "--batch-size",
+            "4",
+            "--no-cache",
+            "--format",
+            "json",
+        )
     )
 
     assert code == 0

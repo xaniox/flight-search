@@ -31,7 +31,7 @@ from fake_flights import (
     use_provider,
     with_airline,
 )
-from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
+from test_cli_golden import AIRPORTS, BASE_ARGS, REGION_ARGS, FrozenDate
 
 from flight_search import cli
 from flight_search.cache import Cache
@@ -71,9 +71,15 @@ def _run(argv: list[str]) -> int | str | None:
         return exc.code
 
 
+def _with_destination(extra: tuple[str, ...]) -> tuple[str, ...]:
+    """``extra``, with the region europe when it names no destination."""
+    options = {"--region", "--countries", "--add-dest", "--dest"}
+    return extra if options & set(extra) else (*REGION_ARGS, *extra)
+
+
 def _roundtrip(offline, capsys, *extra: str) -> tuple[object, str, str]:
     capsys.readouterr()
-    code = _run([*BASE_ARGS, "--cache-dir", str(offline), *extra])
+    code = _run([*BASE_ARGS, "--cache-dir", str(offline), *_with_destination(extra)])
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -105,7 +111,7 @@ def _roundtrip_request(monkeypatch, offline, *extra: str) -> SearchRequest:
         raise _Stop
 
     monkeypatch.setattr(cli, "run_search", fake_run_search)
-    code = _run([*BASE_ARGS, "--cache-dir", str(offline), *extra])
+    code = _run([*BASE_ARGS, "--cache-dir", str(offline), *_with_destination(extra)])
     assert "request" in captured, f"the search was not reached (exit {code})"
     return captured["request"]
 
@@ -669,7 +675,7 @@ def test_the_airports_command_ignores_the_roundtrip_only_airline_keys(
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
     _write_config(xdg_config_home, 'airlines = ["A3"]\nallow_codeshare = true\n')
 
-    assert _run(["airports"]) == 0
+    assert _run(["airports", *REGION_ARGS]) == 0
 
 
 def _roundtrip_help(capsys) -> str:

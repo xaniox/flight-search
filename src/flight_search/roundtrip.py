@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 
-from flight_search.airports import AirportInfo, load_airports
+from flight_search.airports import load_airports
 from flight_search.cache import Cache
 from flight_search.candidates import request_estimate
 from flight_search.config import Coordinate, SearchSettings
@@ -21,7 +20,7 @@ from flight_search.dates import (
 from flight_search.destinations import (
     BrowserDestinationChoice,
     DestinationChoice,
-    explicit_codes,
+    Selection,
     select_destinations,
 )
 from flight_search.discover import discovery_jobs, plan_batches
@@ -112,7 +111,7 @@ def resolve_roundtrip_destinations(
     center: Coordinate,
     airport_loader: AirportLoader,
     warn_unknown_origins: bool = False,
-) -> tuple[tuple[AirportInfo, ...], list[str]]:
+) -> Selection:
     airports = airport_loader(include_small=True)
     warnings = []
     if warn_unknown_origins:
@@ -126,10 +125,8 @@ def resolve_roundtrip_destinations(
         raise ValueError("At least one origin airport is required")
 
     choice = replace(choice, exclude_codes=choice.exclude_codes | frozenset(origins))
-    destinations, destination_warnings = select_destinations(
-        choice, airports=airports, center=center
-    )
-    return destinations, warnings + destination_warnings
+    selection = select_destinations(choice, airports=airports, center=center)
+    return replace(selection, warnings=(*warnings, *selection.warnings))
 
 
 def prepare_roundtrip(
@@ -137,8 +134,7 @@ def prepare_roundtrip(
     *,
     today: date,
     airport_loader: AirportLoader = load_airports,
-    destination_resolver: Callable[[], tuple[tuple[AirportInfo, ...], list[str]]]
-    | None = None,
+    warn_unknown_origins: bool = False,
     airline_source: str = "airline_codes",
 ) -> RoundtripPlan:
     """Resolve inputs and estimate a search without creating resources or running it."""
@@ -206,15 +202,14 @@ def prepare_roundtrip(
                 f"Unknown origin airport code {code}.", field="origins"
             ) from exc
 
-    if destination_resolver is None:
-        destinations, warnings = resolve_roundtrip_destinations(
-            origins,
-            query.destination,
-            center=query.center,
-            airport_loader=airport_loader,
-        )
-    else:
-        destinations, warnings = destination_resolver()
+    selection = resolve_roundtrip_destinations(
+        origins,
+        query.destination,
+        center=query.center,
+        airport_loader=airport_loader,
+        warn_unknown_origins=warn_unknown_origins,
+    )
+    destinations, warnings = selection.destinations, selection.warnings
     if not destinations:
         raise RoundtripError(
             "No destination airports selected.",
@@ -222,7 +217,7 @@ def prepare_roundtrip(
             field="destination",
         )
 
-    explicit = explicit_codes(query.destination) & {a.iata for a in destinations}
+    explicit = selection.explicit
     batch_size = destination_batch_size(len(origins), query.batch_size)
     estimated_requests = request_estimate(
         [a.iata for a in destinations],

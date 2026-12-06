@@ -4,7 +4,8 @@
 
 ## Context
 
-A weekend search spans hundreds of destinations and many date pairs. A
+A round-trip search over a region spans hundreds of destinations and many
+date pairs. A
 detailed fetch of every destination, date and direction would cost far
 more requests than Google tolerates (ADR 0005). A discovery request with a
 batch of destinations is cheap but returns only the cheapest flights per

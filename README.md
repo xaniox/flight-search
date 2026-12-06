@@ -97,7 +97,7 @@ Cheapest round trip across Europe, North Africa, Turkey and the Caucasus
 (about 2–4 minutes on a cold cache):
 
 ```sh
-flight-search roundtrip \
+flight-search roundtrip --region europe \
   --start 2027-03-05 --end 2027-03-22 \
   --depart-days fri --return-days sun,mon \
   --min-nights 2 --max-nights 3 \
@@ -105,7 +105,8 @@ flight-search roundtrip \
 ```
 
 Faster: only airports within 1200 km of the home coordinate, Karlsruhe or
-`home` in the config file, wherever the search starts (about 1–2 minutes):
+`home` in the config file, wherever the search starts, with the region
+`weekend` of the config file below (about 1–2 minutes):
 
 ```sh
 flight-search roundtrip --region weekend \
@@ -148,7 +149,10 @@ home_airports = ["MUC"]          # like --origin MUC
 exclude_countries = ["RU", "BY"]
 airlines = ["A3", "OA"]          # like --airlines A3,OA
 allow_codeshare = true           # like --allow-codeshare
-home = { lat = 48.354, lon = 11.786 }  # centre of --region weekend
+home = { lat = 48.354, lon = 11.786 }  # centre of within_km
+
+[regions.weekend]                # use as --region weekend
+within_km = 1200
 
 [regions.levant]                 # use as --region levant
 countries = ["IL", "LB", "JO"]

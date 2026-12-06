@@ -47,7 +47,7 @@ Rules for every change to flight-search, by humans or agents.
 
 ## Conventions
 
-- Code says `roundtrip`; `weekend` is only the CLI alias and the region name.
+- Code says `roundtrip`.
 - User-visible text of CLI and browser is English, with the terms of
   `docs/glossary.md` (ADR 0012).
 - Browser code has no build step (ADR 0011); its conventions are in

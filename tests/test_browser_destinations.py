@@ -1,10 +1,8 @@
 from dataclasses import replace
 from datetime import date
 
-import pytest
-
 from flight_search.airports import AirportInfo
-from flight_search.config import KARLSRUHE, Region, SearchSettings
+from flight_search.config import EUROPE, KARLSRUHE, Region, SearchSettings
 from flight_search.destinations import select_destinations
 from flight_search.roundtrip import RoundtripQuery, prepare_roundtrip
 
@@ -64,15 +62,17 @@ def prepared_destination_codes(choice):
 def test_prepared_browser_destinations_union_regions_and_countries():
     from flight_search.destinations import BrowserDestinationChoice
 
-    weekend = BrowserDestinationChoice(regions=("weekend",), max_distance_km=400)
+    near = BrowserDestinationChoice(regions={"near": Region(within_km=400)})
     mixed = replace(
-        weekend,
-        regions=("weekend", "transatlantic"),
-        configured_regions={"transatlantic": Region(countries=frozenset({"DE", "US"}))},
+        near,
+        regions={
+            "near": Region(within_km=400),
+            "transatlantic": Region(countries=frozenset({"DE", "US"})),
+        },
         countries=frozenset({"PT"}),
     )
 
-    assert sorted(prepared_destination_codes(weekend)) == ["FKB", "MUC"]
+    assert sorted(prepared_destination_codes(near)) == ["FKB", "MUC"]
     assert sorted(prepared_destination_codes(mixed)) == ["FKB", "JFK", "LIS", "MUC"]
 
 
@@ -80,8 +80,7 @@ def test_prepared_browser_destinations_apply_exclusions_and_small_airport_settin
     from flight_search.destinations import BrowserDestinationChoice
 
     choice = BrowserDestinationChoice(
-        regions=("europe", "custom"),
-        configured_regions={"custom": Region(countries=frozenset({"DE", "PT"}))},
+        regions={"europe": EUROPE, "custom": Region(countries=frozenset({"DE", "PT"}))},
         countries=frozenset({"DE", "PT"}),
         exclude_codes=frozenset({"MUC"}),
         exclude_countries=frozenset({"PT"}),
@@ -94,19 +93,10 @@ def test_prepared_browser_destinations_apply_exclusions_and_small_airport_settin
     ]
 
 
-def test_browser_destination_selection_keeps_empty_choices_empty_and_rejects_unknown_regions():
+def test_an_empty_browser_choice_selects_nothing():
     from flight_search.destinations import BrowserDestinationChoice
 
-    selected, _ = select_destinations(
+    selection = select_destinations(
         BrowserDestinationChoice(), airports=AIRPORTS, center=KARLSRUHE
     )
-    assert selected == ()
-
-    with pytest.raises(ValueError, match="missing-region"):
-        select_destinations(
-            BrowserDestinationChoice(
-                regions=("europe", "missing-region"), countries=frozenset({"DE"})
-            ),
-            airports=AIRPORTS,
-            center=KARLSRUHE,
-        )
+    assert selection.destinations == ()
