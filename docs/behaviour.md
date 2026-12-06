@@ -279,6 +279,15 @@ markets by the cheapest vendor total, shows the vendor and confirmed price, and
 marks rows that fall back to the Google shopping price. The current market is
 marked, and the cheapest market is highlighted.
 
+An **Adults** select of 1–9 beside **Thorough** chooses the number of adults the
+comparison prices. It starts at the search's adult count, and every market's
+shopping search and booking page is priced for that count. The choice belongs to
+that comparison alone: reopening it restores its count, and a new dialog starts
+again from the search's count. While the comparison's count differs from the
+search's, the dialog does not show the original search total, since a total
+priced for another count is not comparable. The target and estimate lines name
+the chosen count.
+
 A pair takes roughly 9–10 minutes; a one-way about half. Google sometimes
 returns only airline-direct rows or a sparse vendor list on the first load, so
 such a page is reloaded once and the vendor rows are merged. **Thorough** always
