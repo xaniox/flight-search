@@ -510,6 +510,7 @@ def run_oneway(
             progress.stop()
     if tally.aborted.is_set():
         first = tally.first_failure
+        assert first is not None  # the tally aborts only after a failure
         raise OnewayAborted(
             f"{tally.failed} of {tally.done} processed one-way requests failed; "
             f"first: {first.day.isoformat()} {','.join(first.codes)}: {first.message}"

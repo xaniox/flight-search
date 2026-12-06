@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass, replace
@@ -120,7 +120,7 @@ class _ConsoleLogHandler(logging.Handler):
 
 
 @contextmanager
-def _debug_logging(enabled: bool) -> Iterator[Console | None]:
+def _debug_logging(enabled: bool) -> Generator[Console | None, None, None]:
     if not enabled:
         yield None
         return
