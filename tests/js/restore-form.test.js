@@ -116,7 +116,6 @@ test('restoreForm takes the given entries instead of the saved form', () => {
       return_depart_after: '15:35',
       return_arrive_before: '',
       allow_codeshare: false,
-      destinationChanged: true,
     },
   );
 });
@@ -138,28 +137,6 @@ test('restoreForm drops given picker values the catalogs do not offer', () => {
   assert.deepEqual(form.countries, []);
   assert.deepEqual(form.airlines, []);
   assert.equal(form.allow_codeshare, true);
-  assert.equal(form.destinationChanged, false);
-});
-
-// The destination counts as changed once one of its three
-// lists differs from its default, compared as a set per list.
-test('the destination is changed when one of its lists differs from its default', () => {
-  const defaults = { ...DEFAULTS, region: ['europe'], countries: ['IT', 'ES'] };
-  const restored = (query) => {
-    const store = createStore();
-    const { entries } = linkedForm(`?mode=roundtrip&${query}`);
-    return withStorage({}, () => restoreForm(store, defaults, CHOICES, entries))
-      .result;
-  };
-
-  const same = restored('region=europe&countries=ES,IT');
-  assert.deepEqual(
-    [same.region, same.countries, same.dest],
-    [['europe'], ['ES', 'IT'], []],
-  );
-  assert.equal(same.destinationChanged, false);
-  assert.equal(restored('region=europe&countries=IT').destinationChanged, true);
-  assert.equal(restored('countries=IT,ES').destinationChanged, true);
 });
 
 test('without a saved form the form takes the defaults in its own format', () => {
@@ -182,7 +159,6 @@ test('without a saved form the form takes the defaults in its own format', () =>
       return_depart_after: '',
       return_arrive_before: '23:00',
       allow_codeshare: true,
-      destinationChanged: false,
     },
   );
 });
@@ -214,7 +190,6 @@ test('the saved query of a mode restores its form; a missing field is empty', ()
       return_depart_after: '',
       return_arrive_before: '',
       allow_codeshare: false,
-      destinationChanged: true,
     },
   );
 });

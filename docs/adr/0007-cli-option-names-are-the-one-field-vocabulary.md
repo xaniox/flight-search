@@ -35,11 +35,11 @@ body.
   `region`, `countries`, `dest`, `airlines`, ...);
   [behaviour](../behaviour.md#form-and-link) describes how an opened link
   fills the form. The web defaults come from parsing a synthetic
-  `roundtrip` command.
+  `roundtrip` command and reach the form as its plain fields.
 - **One exception: `dest` in the browser.** The browser has no exclusive
   destination: its `dest` field adds single airports to the chosen regions
   and countries, like `--add-dest` of the CLI, and a configured `add_dest`
-  fills it. The exclusive `--dest`/`dest` exists only in the CLI and the
+  fills it, as does a configured `dest`. The exclusive `--dest`/`dest` exists only in the CLI and the
   config file. The shorter name stays, because the browser has nothing that
   `add_` would set it apart from.
 - **Core and output names.** The core calls the airports a search starts
@@ -54,9 +54,8 @@ body.
   an option the core has no shared name for keeps a name of its own that
   does not clash with the core's: `query.dest` holds the `--dest` codes,
   because `destinations` means every resolved target.
-- **Reserved regions.** Only `europe` is built in (ADR 0016); `configured`
-  is the browser's name for the config file's `dest`. The config file
-  cannot define regions with these names.
+- **Reserved regions.** Only `europe` is built in (ADR 0016); the config
+  file cannot define a region with this name.
 - **No migration.** An older format is replaced, not converted: a stored
   form without `mode` is not read, a link parameter the form does not know
   is ignored, an old body field name is rejected.

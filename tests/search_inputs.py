@@ -10,7 +10,7 @@ from airport_factory import airport
 
 from flight_search.airports import AirportInfo
 from flight_search.config import KARLSRUHE, SearchSettings
-from flight_search.destinations import BrowserDestinationChoice, DestinationChoice
+from flight_search.destinations import DestinationChoice
 from flight_search.oneway import OnewayError, OnewayQuery, prepare_oneway
 from flight_search.roundtrip import RoundtripError, RoundtripQuery, prepare_roundtrip
 
@@ -66,7 +66,7 @@ def oneway_error(today=ONEWAY_TODAY, **changes) -> OnewayError:
         "origins": ("LCA", "PFO"),
         "start": "2027-04-16",
         "end": "2027-04-20",
-        "destination": BrowserDestinationChoice(countries=frozenset({"GR"})),
+        "destination": DestinationChoice(countries=frozenset({"GR"})),
     }
     values.update(changes)
     with pytest.raises(OnewayError) as caught:

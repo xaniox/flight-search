@@ -3,6 +3,7 @@ from datetime import date, time, timedelta
 from unittest.mock import Mock
 
 import pytest
+from airport_factory import airport
 
 from flight_search.airports import AirportInfo
 from flight_search.cache import Cache
@@ -71,6 +72,20 @@ def test_prepare_roundtrip_resolves_structured_search():
     assert plan.request.max_candidates == 3
     # LIS is fetched alone and reused, no confirmation fetch.
     assert plan.estimated_requests == 4
+
+
+def test_origins_are_never_destinations():
+    from flight_search.roundtrip import resolve_roundtrip_destinations
+
+    selection = resolve_roundtrip_destinations(
+        ("FRA",),
+        DestinationChoice(countries=frozenset({"DE"}), codes=("FRA",)),
+        center=KARLSRUHE,
+        airport_loader=lambda **_: (airport("FRA"), airport("STR")),
+    )
+
+    assert [a.iata for a in selection.destinations] == ["STR"]
+    assert selection.explicit == frozenset()
 
 
 def test_prepare_roundtrip_rejects_past_start_before_loading_airports():

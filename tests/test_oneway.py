@@ -22,7 +22,7 @@ from gated_pool import Gate
 from flight_search.cache import Cache
 from flight_search.combine import FlightOption
 from flight_search.config import SearchSettings
-from flight_search.destinations import BrowserDestinationChoice
+from flight_search.destinations import DestinationChoice
 from flight_search.fli_api import RequestBudget
 
 TODAY = date(2027, 4, 1)
@@ -54,9 +54,9 @@ def _loader(catalogue=CATALOGUE):
     return load
 
 
-def _greece(**changes) -> BrowserDestinationChoice:
+def _greece(**changes) -> DestinationChoice:
     """The destination of most tests: Greece, with ``changes``."""
-    return replace(BrowserDestinationChoice(countries=frozenset({"GR"})), **changes)
+    return replace(DestinationChoice(countries=frozenset({"GR"})), **changes)
 
 
 def _query(**changes):
@@ -212,16 +212,14 @@ def test_explicit_airport_outside_the_countries_is_added():
 
 
 def test_explicit_airports_alone_are_a_destination():
-    plan = _prepare(destination=BrowserDestinationChoice(codes=("BEY", "SKG")))
+    plan = _prepare(destination=DestinationChoice(codes=("BEY", "SKG")))
 
     assert _codes(plan.explicit) == ["BEY", "SKG"]
     assert plan.batches == ()
 
 
 def test_origins_are_never_destinations():
-    plan = _prepare(
-        destination=BrowserDestinationChoice(countries=frozenset({"CY", "GR"}))
-    )
+    plan = _prepare(destination=DestinationChoice(countries=frozenset({"CY", "GR"})))
 
     assert "LCA" not in _codes(plan.destinations)
     assert "PFO" not in _codes(plan.destinations)
@@ -239,7 +237,7 @@ def test_invalid_query_raises_the_shared_search_input_error_with_field_and_warni
     from flight_search.search_setup import SearchInputError
 
     with pytest.raises(SearchInputError) as exc:
-        _prepare(destination=BrowserDestinationChoice(codes=("XXQ",)))
+        _prepare(destination=DestinationChoice(codes=("XXQ",)))
 
     assert exc.value.field == "destination"
     assert any("XXQ" in warning for warning in exc.value.warnings)
@@ -329,7 +327,7 @@ def test_origins_are_required():
 
 def test_a_destination_is_required():
     with pytest.raises(_oneway().OnewayError):
-        _prepare(destination=BrowserDestinationChoice())
+        _prepare(destination=DestinationChoice())
 
 
 @pytest.mark.parametrize(
@@ -435,7 +433,7 @@ def test_cities_are_ordered_by_their_best_flight(monkeypatch, tmp_path):
 
 def test_airports_of_one_metro_form_one_city(monkeypatch, tmp_path):
     rows = {("CIA", SAT): (Row(40.0),)}
-    plan = _prepare(destination=BrowserDestinationChoice(countries=frozenset({"IT"})))
+    plan = _prepare(destination=DestinationChoice(countries=frozenset({"IT"})))
     result = _run(monkeypatch, tmp_path, plan, Transport(rows))
 
     rome = _city(result, "Rome")
@@ -735,30 +733,6 @@ def test_the_order_of_the_origins_shares_the_cache(monkeypatch, tmp_path):
     _run(monkeypatch, tmp_path, reversed_plan, transport, cache=cache)
 
     assert transport.calls == []
-
-
-def test_configured_destination_fetches_preset_codes_separately(tmp_path):
-    plan = _prepare(
-        start=FRI.isoformat(),
-        end=FRI.isoformat(),
-        destination=BrowserDestinationChoice(configured_default=("ATH", "SKG")),
-        concurrency=1,
-    )
-    calls = []
-
-    def transport(origins, destinations, day, restrictions, settings):
-        calls.append((day, destinations))
-        return []
-
-    _oneway().run_oneway(
-        plan,
-        cache=Cache(tmp_path, timedelta(0)),
-        budget=RequestBudget(None),
-        transport=transport,
-    )
-
-    assert plan.batches == ()
-    assert calls == [(FRI, ("ATH",)), (FRI, ("SKG",))]
 
 
 def test_a_deep_search_refetches_only_the_days_no_single_fetch_brought(
