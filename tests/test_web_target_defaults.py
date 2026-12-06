@@ -2,10 +2,12 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import waitress
 from airport_factory import airport
 from test_web import start_search, wait_for_final_state
 
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search import cli
+from flight_search.config import BUILT_IN_REGIONS, KARLSRUHE, Region, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app
@@ -17,6 +19,9 @@ AIRPORTS = (
     airport("SXB", "FR", lat=48.54, lon=7.63),
     airport("LIS", "PT", lat=38.77, lon=-9.13),
 )
+
+
+NEAR = Region(within_km=150)
 
 
 def browser_with_target(choice, runner):
@@ -37,36 +42,43 @@ def browser_with_target(choice, runner):
             max_requests=10,
             max_candidates=4,
         ),
-        configured_regions={},
+        known_regions={**BUILT_IN_REGIONS, "near": NEAR},
         search_runner=runner,
         airport_loader=lambda *, include_small: AIRPORTS,
     ).test_client()
 
 
-def test_adding_country_keeps_configured_country_and_radius_together():
+def test_configured_regions_and_countries_are_plain_form_defaults_that_unite():
     runner = Mock(return_value=SimpleNamespace(itineraries=list))
     client = browser_with_target(
-        DestinationChoice(
-            region="weekend", countries=frozenset({"DE"}), max_distance_km=150
-        ),
-        runner,
+        DestinationChoice(regions={"near": NEAR}, countries=frozenset({"DE"})), runner
     )
-    catalog = client.get("/api/catalogs").get_json()
-    defaults = catalog["defaults"]
-    assert defaults["countries"] == []
-    [preset] = defaults["region"]
-    assert preset in catalog["regions"]
+    defaults = client.get("/api/catalogs").get_json()["defaults"]
+    assert (defaults["region"], defaults["countries"], defaults["dest"]) == (
+        ["near"],
+        ["DE"],
+        [],
+    )
 
-    path = start_search(client, region=[preset], countries=["PT"])
+    path = start_search(client, region=defaults["region"], countries=["DE", "PT"])
     state = wait_for_final_state(client, path)
     assert state["status"] == "done", state
     runner.assert_called_once()
     [request] = runner.call_args.args
-    assert sorted(item.iata for item in request.destinations) == ["LIS", "STR"]
+    assert sorted(item.iata for item in request.destinations) == [
+        "BER",
+        "LIS",
+        "STR",
+        "SXB",
+    ]
 
 
-def test_simple_weekend_default_preserves_its_existing_region_id():
-    client = browser_with_target(DestinationChoice(region="weekend"), Mock())
+def test_without_a_configured_destination_the_form_opens_empty(
+    monkeypatch, xdg_config_home
+):
+    serve = Mock()
+    monkeypatch.setattr(waitress, "serve", serve)
+    assert cli.main(["web"]) == 0
+    client = serve.call_args.args[0].test_client()
     defaults = client.get("/api/catalogs").get_json()["defaults"]
-    assert defaults["region"] == ["weekend"]
-    assert defaults["countries"] == []
+    assert (defaults["region"], defaults["countries"], defaults["dest"]) == ([], [], [])

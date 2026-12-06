@@ -18,7 +18,7 @@ from fake_flights import (
     flight_option,
     use_provider,
 )
-from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
+from test_cli_golden import AIRPORTS, BASE_ARGS, REGION_ARGS, FrozenDate
 
 from flight_search import cli
 from flight_search.cache import Cache
@@ -136,7 +136,14 @@ def test_roundtrip_json_carries_operating_airline_and_self_transfer(
     offline_roundtrip, capsys
 ):
     code = cli.main(
-        [*BASE_ARGS, "--cache-dir", str(offline_roundtrip), "--format", "json"]
+        [
+            *BASE_ARGS,
+            *REGION_ARGS,
+            "--cache-dir",
+            str(offline_roundtrip),
+            "--format",
+            "json",
+        ]
     )
     payload = json.loads(capsys.readouterr().out)
 

@@ -18,7 +18,7 @@ from test_web import start_search, wait_for_final_state
 from test_web_deep_search import current_revision, deep_url, wait_for_completion
 
 from flight_search.cache import Cache
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.dates import DatePair
 from flight_search.destinations import DestinationChoice
 from flight_search.fli_api import RequestBudget
@@ -220,7 +220,7 @@ def real_app(*, extra_airports=(), **options):
         min_nights=2,
         max_nights=2,
         origins=("FRA",),
-        destination=DestinationChoice(region="europe"),
+        destination=DestinationChoice(regions={"europe": EUROPE}),
         center=KARLSRUHE,
         settings=SearchSettings(currency="EUR"),
         max_requests=200,
@@ -228,7 +228,7 @@ def real_app(*, extra_airports=(), **options):
     )
     return create_app(
         query,
-        configured_regions={},
+        known_regions=BUILT_IN_REGIONS,
         airport_loader=lambda *, include_small: airports,
         cache_enabled=False,
         **options,

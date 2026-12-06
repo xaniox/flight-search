@@ -10,8 +10,8 @@ from unittest.mock import Mock
 
 from test_web_target_defaults import AIRPORTS
 
-from flight_search.config import KARLSRUHE, Region, SearchSettings
-from flight_search.destinations import DestinationChoice
+from flight_search.config import BUILT_IN_REGIONS, KARLSRUHE, Region, SearchSettings
+from flight_search.destinations import BrowserDestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app
 
@@ -28,13 +28,13 @@ def catalogs(configured_regions):
             min_nights=2,
             max_nights=2,
             origins=("FRA",),
-            destination=DestinationChoice(codes=("LIS", "SXB")),
+            destination=BrowserDestinationChoice(configured_default=("LIS", "SXB")),
             center=KARLSRUHE,
             settings=SearchSettings(),
             max_requests=10,
             max_candidates=4,
         ),
-        configured_regions=configured_regions,
+        known_regions={**BUILT_IN_REGIONS, **configured_regions},
         search_runner=Mock(),
         airport_loader=lambda *, include_small: AIRPORTS,
     ).test_client()
@@ -53,4 +53,4 @@ def test_configured_destination_is_the_region_configured():
     assert "configured_destination" not in catalog["defaults"]
     assert catalog["defaults"]["region"] == ["configured"]
     # A region of the config keeps its name, after the built-in ones.
-    assert catalog["regions"] == ["configured", "europe", "weekend", "@configured"]
+    assert catalog["regions"] == ["configured", "europe", "@configured"]

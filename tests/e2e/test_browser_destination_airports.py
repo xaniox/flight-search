@@ -15,7 +15,7 @@ BROAD_TARGETS = {
     "destination": DestinationChoice(countries=frozenset({"ES", "IT"})),
 }
 CONFIGURED_TARGETS = {
-    "destination": DestinationChoice(countries=frozenset({"ES"}), added_codes=("LIS",)),
+    "destination": DestinationChoice(countries=frozenset({"ES"}), codes=("LIS",)),
 }
 
 

@@ -44,18 +44,3 @@ def test_distance_km_measures_from_a_given_center():
     muc_like = airport("MUC", "DE", "EU", lat=MUC_LAT, lon=MUC_LON)
     assert distance_km(muc_like, center=Coordinate(MUC_LAT, MUC_LON)) < 5
     assert distance_km(muc_like) > 200
-
-
-def test_filter_airports_measures_from_a_given_center():
-    from flight_search.airports import filter_airports
-    from flight_search.config import Coordinate
-
-    muc_like = airport("MUC", "DE", "EU", lat=MUC_LAT, lon=MUC_LON)
-    stuttgart_like = airport("STR", "DE", "EU", lat=48.69, lon=9.22)
-    airports = (muc_like, stuttgart_like)
-    centre = Coordinate(MUC_LAT, MUC_LON)
-
-    near_muc = filter_airports(airports, max_distance_km=50, center=centre)
-    assert {a.iata for a in near_muc} == {"MUC"}
-    near_home = filter_airports(airports, max_distance_km=100)
-    assert {a.iata for a in near_home} == {"STR"}

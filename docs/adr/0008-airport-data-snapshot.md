@@ -4,8 +4,8 @@
 
 ## Context
 
-Every search starts from a set of airports: regions, countries, the
-`weekend` radius, city grouping for open jaw, and display names. Google
+Every search starts from a set of airports: regions, countries, a
+region's radius, city grouping for open jaw, and display names. Google
 Flights (through fli) can query only airports in fli's airport enum. Tests
 and the first start must work offline.
 
@@ -36,7 +36,7 @@ lists grow silently.
 - **Filter the snapshot to Europe at refresh time.** Was built and replaced:
   `--countries` and config regions outside Europe then find nothing.
 - **Exception lists per airport** (include or drop single codes). Rejected:
-  hides the rule; the default region is described by its visible content.
+  hides the rule; the region `europe` is described by its visible content.
 - **Download airport data at runtime.** Breaks offline start and
   reproducible tests.
 
