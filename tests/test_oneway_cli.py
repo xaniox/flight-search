@@ -20,7 +20,6 @@ import json
 import time
 from dataclasses import replace
 from datetime import date, datetime
-from typing import Any
 
 import pytest
 from airport_factory import airport
@@ -636,25 +635,28 @@ def test_small_airports_count_only_with_include_small(cache_dir, transport):
     assert "REU" in transport.destinations
 
 
-def _core_plan(**changes):
+def _core_plan(**destination):
+    """The plan of a one-way query to Spain, with ``destination`` changes."""
+    from flight_search.destinations import BrowserDestinationChoice
     from flight_search.oneway import OnewayQuery, prepare_oneway
 
-    values: dict[str, Any] = {
-        "origins": ("FRA",),
-        "start": "2027-03-05",
-        "end": "2027-03-05",
-        "countries": frozenset({"ES"}),
-    }
-    values.update(changes)
+    query = OnewayQuery(
+        origins=("FRA",),
+        start="2027-03-05",
+        end="2027-03-05",
+        destination=replace(
+            BrowserDestinationChoice(countries=frozenset({"ES"})), **destination
+        ),
+    )
     return prepare_oneway(
-        OnewayQuery(**values),
+        query,
         today=FrozenDate.today(),
         airport_loader=lambda include_small: AIRPORTS,
     )
 
 
 def test_query_exclude_codes_leave_broad_and_explicit_airports():
-    plan = _core_plan(exclude_codes=frozenset({"BCN", "LIS"}), airports=("LIS", "PMI"))
+    plan = _core_plan(exclude_codes=frozenset({"BCN", "LIS"}), codes=("LIS", "PMI"))
 
     assert {a.iata for a in plan.destinations} == {"GRO", "PMI"}
     assert {a.iata for a in plan.explicit} == {"PMI"}
