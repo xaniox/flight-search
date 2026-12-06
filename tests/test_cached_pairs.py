@@ -11,6 +11,7 @@ import json
 import os
 from datetime import date, datetime, timedelta
 from threading import Event
+from typing import Any
 
 from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
@@ -141,7 +142,7 @@ def test_cached_options_of_a_city_day_and_direction_send_no_request(
 ):
     recorder = recording(monkeypatch)
     cache = Cache(directory=tmp_path, ttl=HOUR)
-    leg = {
+    leg: dict[str, Any] = {
         "home": ("FRA", "STR"),
         "city_codes": ("BCN", "GRO", "REU"),
         "day": TWELFTH,
@@ -375,7 +376,7 @@ AIRPORTS = (
 
 
 def roundtrip_query(start: date, **changes) -> RoundtripQuery:
-    values = {
+    values: dict[str, Any] = {
         "start": start.isoformat(),
         "end": (start + timedelta(days=16)).isoformat(),
         "depart_days": ("fri",),

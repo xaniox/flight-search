@@ -18,11 +18,14 @@ from __future__ import annotations
 
 import base64
 import re
+from typing import Literal
 from urllib.parse import parse_qs, urljoin, urlparse
 
 import pytest
+from attributes import attribute
+from geometry import bounds
 from outbound_first_page import BUTTONS, clean, price_parts, run_data
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, ViewportSize, expect
 from test_browser_search import (
     ONE_PER_CITY,
     city_group,
@@ -33,9 +36,9 @@ from test_browser_search import (
     sort_by,
 )
 
-DESKTOP = {"width": 1280, "height": 900}
+DESKTOP: ViewportSize = {"width": 1280, "height": 900}
 # An iPhone Pro, the phone the app is checked on.
-PHONE = {"width": 402, "height": 874}
+PHONE: ViewportSize = {"width": 402, "height": 874}
 PRICE = r"€([\d,]+(?:\.\d{2})?)"
 TIME = r"\b\d{2}:\d{2}\b"
 
@@ -58,7 +61,7 @@ def link(card: Locator, which: str) -> Locator:
 
 def shown_ids(card: Locator) -> tuple[str, str]:
     """The ``(outbound id, return id)`` of the card's round-trip link."""
-    href = link(card, "round").get_attribute("href")
+    href = attribute(link(card, "round"), "href")
     query = parse_qs(urlparse(href).query)
     assert {"outbound", "return"} <= set(query), f"no combination named: {href}"
     (outbound,) = query["outbound"]
@@ -153,7 +156,9 @@ def test_a_card_counts_its_combinations_and_spans_their_prices(
         buttons = choices(card)
         prices = [total(button) for button in buttons.all()]
         summary = clean(details.locator(":scope > summary").inner_text())
-        count = int(re.match(r"\d+", summary).group())
+        counted = re.match(r"\d+", summary)
+        assert counted, summary
+        count = int(counted.group())
         span = [money(amount) for amount in re.findall(PRICE, summary)][:2]
         cheapest = buttons.filter(has=card.page.locator(".pricebox .best")).count()
 
@@ -210,7 +215,7 @@ def test_choosing_a_cell_shows_its_combination_in_the_card(page: Page, app_url: 
 
     cell = unpressed(card)[-1]
     price = total(cell)
-    label = cell.get_attribute("aria-label")
+    label = attribute(cell, "aria-label")
     cell.click()
 
     expect(cell).to_have_attribute("aria-pressed", "true")
@@ -226,7 +231,9 @@ def test_choosing_a_cell_shows_its_combination_in_the_card(page: Page, app_url: 
     ], label
     for departure in (options[outbound]["departure"], options[back]["departure"]):
         expect(live).to_contain_text(departure[11:16])
-    assert money(re.search(PRICE, live.text_content()).group()) == price
+    announced = re.search(PRICE, live.text_content() or "")
+    assert announced, live.text_content()
+    assert money(announced.group()) == price
     (entry,) = [e for e in data["returns"][outbound] if e["id"] == back]
     assert entry["keys"]["price"] == price
     heading_total, below = price_parts(card.locator(".trip-heading"))
@@ -394,7 +401,7 @@ def test_matrix_heads_of_one_airport_name_no_airport(page: Page, app_url: str):
     ("width", "layout"), [(820, "list"), (821, "table"), (390, "list")]
 )
 def test_up_to_820_px_the_combinations_form_a_list(
-    page: Page, app_url: str, width: int, layout: str
+    page: Page, app_url: str, width: int, layout: Literal["list", "table"]
 ):
     page.set_viewport_size({"width": width, "height": 900})
     search(page, app_url)
@@ -442,7 +449,7 @@ def test_on_a_phone_no_text_of_the_combinations_runs_out_of_its_card(
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert text_outside_its_card(cards) == []
     for card in cards.all():
-        box = card.bounding_box()
+        box = bounds(card)
         assert box["x"] >= 0 and box["x"] + box["width"] <= PHONE["width"], box
 
 
@@ -496,18 +503,18 @@ def test_a_clicked_cell_stays_in_place_when_the_card_above_it_grows(
     cell = next(
         cell
         for cell in unpressed(card)
-        if re.findall(TIME, cell.get_attribute("aria-label"))[0]
+        if re.findall(TIME, attribute(cell, "aria-label"))[0]
         == data["options"][evening]["departure"][11:16]
     )
     cell.evaluate("node => node.scrollIntoView({ block: 'center' })")
-    top = cell.bounding_box()["y"]
+    top = bounds(cell)["y"]
 
     cell.click()
 
     expect(cell).to_have_attribute("aria-pressed", "true")
     # The second leg and the line `Connection MAD · 1h` between both legs.
     expect(lines).to_have_count(before_lines + 2)
-    assert abs(cell.bounding_box()["y"] - top) <= 2
+    assert abs(bounds(cell)["y"] - top) <= 2
 
 
 @ONE_PER_CITY
@@ -533,8 +540,8 @@ def test_the_combination_matrix_wears_the_frame_of_the_price_matrix(
     assert combinations.evaluate(frame) == prices.evaluate(frame)
     assert combinations.evaluate(frame)[2] == "sticky"
     # The table is as wide as its cells, not as the card.
-    width = combinations.bounding_box()["width"]
-    assert width < card.bounding_box()["width"] - 100, width
+    width = bounds(combinations)["width"]
+    assert width < bounds(card)["width"] - 100, width
 
 
 def without_combinations_of(*cities: str):
@@ -557,10 +564,11 @@ def without_combinations_of(*cities: str):
 
 
 def shown_links(card: Locator) -> tuple[str, str, str]:
-    return tuple(
-        link(card, which).get_attribute("href")
+    outbound, back, round_trip = (
+        attribute(link(card, which), "href")
         for which in ("outbound", "return", "round")
     )
+    return outbound, back, round_trip
 
 
 @ONE_PER_CITY
@@ -623,7 +631,7 @@ def test_a_click_anywhere_in_a_matrix_cell_chooses_it(page: Page, app_url: str):
     first, *_, last = unpressed(card)
 
     for button, edge in ((last, "top"), (first, "bottom")):
-        box = cell_of(button).bounding_box()
+        box = bounds(cell_of(button))
         y = box["y"] + 3 if edge == "top" else box["y"] + box["height"] - 3
         page.mouse.click(box["x"] + box["width"] / 2, y)
         expect(button).to_have_attribute("aria-pressed", "true")
@@ -687,7 +695,7 @@ def test_the_chosen_matrix_cell_keeps_its_frame_under_the_pointer(
 
     page.mouse.move(0, 0)
     resting = ring(page, cell_of(chosen))
-    box = chosen.bounding_box()
+    box = bounds(chosen)
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     hovered = ring(page, cell_of(chosen))
 
@@ -729,9 +737,9 @@ def test_a_cell_of_mixed_airports_names_them(page: Page, app_url: str):
         outbound, back = shown_ids(card)
         there = options[outbound]["legs"][-1]["destination"]
         home = options[back]["legs"][0]["origin"]
-        names_both(cell.get_attribute("aria-label"), there, home)
+        names_both(attribute(cell, "aria-label"), there, home)
         expect(live).to_contain_text(home)
-        names_both(live.text_content(), there, home)
+        names_both(live.text_content() or "", there, home)
 
 
 @ONE_PER_CITY
@@ -745,7 +753,7 @@ def test_a_cell_of_one_airport_names_no_airport(page: Page, app_url: str):
     cells = combinations_list(card).get_by_role("table").locator("button[aria-pressed]")
     expect(cells).to_have_count(4)
 
-    for label in [cell.get_attribute("aria-label") for cell in cells.all()]:
+    for label in [attribute(cell, "aria-label") for cell in cells.all()]:
         assert len(re.findall(TIME, label)) == 2, label
         assert not re.search(r"\b(FRA|LIS)\b", label), label
 
@@ -767,10 +775,10 @@ def test_the_card_keeps_its_height_between_cheapest_and_a_surcharge(
     segments = card.locator(".trip-segments")
 
     def layout() -> tuple[float, float]:
-        top = card.bounding_box()["y"]
+        top = bounds(card)["y"]
         return (
-            heading.bounding_box()["height"],
-            segments.bounding_box()["y"] - top,
+            bounds(heading)["height"],
+            bounds(segments)["y"] - top,
         )
 
     states = choices(card).evaluate_all(
@@ -818,7 +826,7 @@ def test_the_outbound_heads_stay_on_top_when_the_matrix_scrolls_sideways(
     heads = table.locator("tbody th")
     expect(heads).to_have_count(2)
     for head in heads.all():
-        box = head.bounding_box()
+        box = bounds(head)
         assert 0 <= box["y"] and box["y"] + box["height"] <= 900, box
         middle = box["y"] + box["height"] / 2
         # The centre and, where the scrolled cells pass below the head, a

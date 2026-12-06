@@ -3,6 +3,7 @@
 import re
 
 import pytest
+from geometry import bounds
 from picker_controls import combobox, unchoose
 from playwright.sync_api import Page, expect
 
@@ -94,8 +95,8 @@ def test_estimate_stays_dimmed_in_place_until_the_new_answer(page: Page, app_url
         " getComputedStyle(element).color]"
     )
     settled = estimate.evaluate(look)
-    form_box = page.locator("#search").bounding_box()
-    estimate_box = estimate.bounding_box()
+    form_box = bounds(page.locator("#search"))
+    estimate_box = bounds(estimate)
 
     with page.expect_request(ESTIMATE_URL):
         page.get_by_label("Max. nights").fill("3")
@@ -111,8 +112,8 @@ def test_estimate_stays_dimmed_in_place_until_the_new_answer(page: Page, app_url
     expect(estimate).to_have_text("≈ 12 requests")
     pending = estimate.evaluate(look)
     assert float(pending[0]) < float(settled[0]), "the waiting count is not dimmed"
-    assert page.locator("#search").bounding_box() == form_box
-    assert estimate.bounding_box() == estimate_box
+    assert bounds(page.locator("#search")) == form_box
+    assert bounds(estimate) == estimate_box
 
     held[-1].fulfill(json={"requests": 13, "over_limit": False})
     expect(estimate).to_have_text("≈ 13 requests")
@@ -121,7 +122,7 @@ def test_estimate_stays_dimmed_in_place_until_the_new_answer(page: Page, app_url
         " && getComputedStyle(element).color === settled[1]",
         arg=[estimate.element_handle(), settled],
     )
-    assert page.locator("#search").bounding_box() == form_box
+    assert bounds(page.locator("#search")) == form_box
 
 
 def colour_of(page: Page, token: str) -> str:

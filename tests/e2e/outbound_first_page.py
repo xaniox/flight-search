@@ -15,11 +15,19 @@ import re
 import weakref
 from urllib.parse import parse_qs, urlparse
 
-from playwright.sync_api import Locator, Page, Response, expect
+from attributes import attribute
+from playwright.sync_api import (
+    FloatRect,
+    Locator,
+    Page,
+    Response,
+    ViewportSize,
+    expect,
+)
 
-PHONE = {"width": 390, "height": 844}
-DESKTOP = {"width": 1280, "height": 720}
-SHORT_DESKTOP = {"width": 1280, "height": 560}
+PHONE: ViewportSize = {"width": 390, "height": 844}
+DESKTOP: ViewportSize = {"width": 1280, "height": 720}
+SHORT_DESKTOP: ViewportSize = {"width": 1280, "height": 560}
 ROUND_TRIP = "Google Flights: Round trip"
 BUTTONS = {
     "outbound": "Google Flights: Outbound",
@@ -165,7 +173,7 @@ def link(scope: Locator, which: str) -> Locator:
 
 def chosen_pair(page: Page) -> tuple[str, str]:
     """The ``(outbound id, return id)`` of the combination's round-trip link."""
-    href = link(combination(page), "round").get_attribute("href")
+    href = attribute(link(combination(page), "round"), "href")
     query = parse_qs(urlparse(href).query)
     (outbound,) = query["outbound"]
     (back,) = query["return"]
@@ -187,7 +195,7 @@ def visible_segment_lines(scope: Locator) -> int:
     )
 
 
-def in_viewport(box: dict, viewport: dict) -> bool:
+def in_viewport(box: FloatRect, viewport: ViewportSize) -> bool:
     return (
         box["y"] >= -0.5
         and box["y"] + box["height"] <= viewport["height"] + 0.5

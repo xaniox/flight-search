@@ -16,7 +16,9 @@ def day_and_departure(card) -> tuple[str, str]:
     """Day and departure time of an outbound card, like ``('Wed 24 Mar',
     '10:20')``; the context of the return flights names both."""
     when = card.locator(".top strong").inner_text()
-    return when.split(" · ")[0].strip(), re.search(r"\d{2}:\d{2}", when).group()
+    departure = re.search(r"\d{2}:\d{2}", when)
+    assert departure, when
+    return when.split(" · ")[0].strip(), departure.group()
 
 
 MONTHS = [
@@ -249,7 +251,8 @@ def test_empty_time_field_is_sent_as_no_bound(page: Page, app_url: str):
 
     with page.expect_request("**/api/searches") as posted:
         page.get_by_role("button", name="Search flights").click()
-    fields = json.loads(posted.value.post_data)
+    fields = posted.value.post_data_json
+    assert fields is not None
 
     assert fields["depart_after"] == "15:00"
     assert fields["return_depart_after"] is None
@@ -404,14 +407,19 @@ def test_outbound_deltas_are_surcharges_against_the_cheapest_total(
         )
 
 
+def single_price(text: str, direction: str) -> float:
+    """The price of one direction a card names, like ``€80 outbound``."""
+    found = re.search(rf"€([\d,]+(?:\.\d{{2}})?) {direction}", text)
+    assert found, text
+    return money(found.group(1))
+
+
 def test_return_deltas_are_surcharges_against_the_cheapest_return(
     page: Page, app_url: str
 ):
     open_outbound_tab(page, app_url)
     outbound = page.locator("#outbounds .option").first
-    outbound_price = money(
-        re.search(r"€([\d,]+(?:\.\d{2})?) outbound", outbound.inner_text()).group(1)
-    )
+    outbound_price = single_price(outbound.inner_text(), "outbound")
     outbound.click()
     cards = page.locator("#returns > .option")
     expect(cards.first.locator(".pricebox")).to_be_visible(timeout=2000)
@@ -419,7 +427,7 @@ def test_return_deltas_are_surcharges_against_the_cheapest_return(
     lines = price_lines(cards)
     parts = [money(total) - outbound_price for total, _ in lines]
     singles = [
-        money(re.search(r"€([\d,]+(?:\.\d{2})?) return", text).group(1))
+        single_price(text, "return")
         for text in cards.locator("small").all_inner_texts()
     ]
     assert parts == pytest.approx(singles)

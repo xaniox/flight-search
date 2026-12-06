@@ -11,6 +11,7 @@ import dataclasses
 import importlib
 import inspect
 from datetime import date, time, timedelta
+from typing import Any
 
 import pytest
 from airport_factory import airport
@@ -43,7 +44,7 @@ BATCH_SIZE = 3
 def _request(**changes):
     from flight_search.search import SearchRequest
 
-    values = {
+    values: dict[str, Any] = {
         "home": HOME,
         "destinations": DESTINATIONS,
         "pairs": PAIRS,

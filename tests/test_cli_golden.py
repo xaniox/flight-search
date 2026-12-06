@@ -487,7 +487,9 @@ def _roundtrip_estimate(cache_dir, capsys) -> tuple[int, str]:
         == 0
     )
     out = capsys.readouterr().out
-    return int(re.search(r"~(\d+) requests", out).group(1)), out
+    found = re.search(r"~(\d+) requests", out)
+    assert found, out
+    return int(found.group(1)), out
 
 
 def test_cli_budget_counts_only_the_requests_the_cache_cannot_answer(

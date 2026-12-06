@@ -1,5 +1,6 @@
 """The browser test fixtures own the lifetime of their listeners and workers."""
 
+import inspect
 from contextlib import contextmanager
 from datetime import date, timedelta
 from errno import ECONNREFUSED
@@ -26,7 +27,7 @@ class BodyError(Exception):
 
 
 def running_app(fake_lifetime, flight_gates=None):
-    return contextmanager(browser_fixtures.app_url.__wrapped__)(
+    return contextmanager(inspect.unwrap(browser_fixtures.app_url))(
         fake_lifetime, SimpleNamespace(), flight_gates or FlightGates()
     )
 
@@ -130,7 +131,7 @@ def test_listener_sets_short_poll_interval(server):
         context = (
             running_app(fake_lifetime)
             if server == "app_url"
-            else contextmanager(browser_fixtures.restartable_server.__wrapped__)()
+            else contextmanager(inspect.unwrap(browser_fixtures.restartable_server))()
         )
         with context:
             pass

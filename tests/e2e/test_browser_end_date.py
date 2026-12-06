@@ -9,6 +9,7 @@ native calendar, so the tests check ``min``.
 
 from datetime import date, timedelta
 
+from attributes import attribute
 from playwright.sync_api import Locator, Page, expect
 
 END_BEFORE_START = "End date is before the start date."
@@ -41,7 +42,7 @@ def test_end_starts_at_the_chosen_start_date(page: Page, app_url: str):
     open_form(page, app_url)
     start = page.get_by_label("Start", exact=True)
     end = page.get_by_label("End", exact=True)
-    earliest = start.get_attribute("min")
+    earliest = attribute(start, "min")
     assert end.get_attribute("min") == earliest
 
     later = shifted(earliest, 5)
@@ -65,7 +66,7 @@ def test_end_before_start_shows_the_sentence_of_the_core_at_the_end_field(
     searches = open_form(page, app_url)
     start = page.get_by_label("Start", exact=True)
     end = page.get_by_label("End", exact=True)
-    earliest = start.get_attribute("min")
+    earliest = attribute(start, "min")
 
     start.fill(shifted(earliest, 5))
     end.fill(shifted(earliest, 2))

@@ -21,7 +21,7 @@ def test_coordinate_is_a_frozen_dataclass():
     assert dataclasses.is_dataclass(point)
     assert (point.lat, point.lon) == (1.0, 2.0)
     with pytest.raises(dataclasses.FrozenInstanceError):
-        point.lat = 3.0
+        point.lat = 3.0  # ty: ignore[invalid-assignment]  # the test assigns on purpose
 
 
 def test_karlsruhe_is_the_default_home_coordinate():

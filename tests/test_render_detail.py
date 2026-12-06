@@ -83,16 +83,17 @@ def direct_back():
 
 
 def render_verbose(itineraries, *, width=200):
+    buffer = io.StringIO()
     console = Console(
         width=width,
-        file=io.StringIO(),
+        file=buffer,
         color_system=None,
         force_terminal=False,
         legacy_windows=False,
     )
     render_results(itineraries, console=console, query_lines=[], verbose=True)
     # A non-breaking space is as good as a space to the reader.
-    return console.file.getvalue().replace(" ", " ")
+    return buffer.getvalue().replace(" ", " ")
 
 
 def detail_block(text, rank=1):

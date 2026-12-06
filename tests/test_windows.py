@@ -27,6 +27,7 @@ def test_no_window_sends_no_restrictions():
 def test_departure_window_truncates_to_hours_for_google():
     window = DepartureWindow(after=time(17, 30), before=time(21, 15))
     restrictions = window.restrictions()
+    assert restrictions is not None
     # Google only understands whole hours; 17:30/21:15 must not be rounded up,
     # otherwise valid in-window flights would be excluded.
     assert restrictions.earliest_departure == 17
@@ -64,6 +65,7 @@ def test_return_arrival_is_date_aware():
 def test_return_arrival_restrictions_use_hour():
     window = ReturnWindow(arrive_before=time(22, 30))
     restrictions = window.restrictions()
+    assert restrictions is not None
     assert restrictions.latest_arrival == 22
     assert restrictions.earliest_departure is None
     assert restrictions.latest_departure is None
@@ -81,6 +83,7 @@ def test_return_departure_matches_exact_minutes():
 def test_return_restrictions_encode_departure_and_arrival():
     window = ReturnWindow(depart_after=time(15, 30), arrive_before=time(22, 15))
     restrictions = window.restrictions()
+    assert restrictions is not None
     # Hour-truncated for Google, exact minutes enforced locally.
     assert restrictions.earliest_departure == 15
     assert restrictions.latest_arrival == 22

@@ -7,6 +7,7 @@ import re
 
 import pytest
 from fake_flights import fake_detail_results, use_provider
+from geometry import bounds
 from picker_controls import (
     chip_remove,
     chips,
@@ -188,7 +189,9 @@ def test_chosen_options_reach_the_request_and_survive_a_reload(
     )
     with page.expect_request("**/api/searches") as request:
         page.get_by_role("button", name="Search flights").click()
-    assert sorted(request.value.post_data_json["airlines"]) == ["LH", "OA"]
+    body = request.value.post_data_json
+    assert body is not None
+    assert sorted(body["airlines"]) == ["LH", "OA"]
 
 
 # Backspace removes chips one at a time.
@@ -445,11 +448,11 @@ def test_a_picker_with_one_chip_stays_on_one_line_at_phone_width(
     open_form(page, app_url)
     expect(chips(page, "Home airports")).to_have_text(["MUC"])
 
-    home = field(page, "Home airports").bounding_box()
-    start = page.get_by_label("Start", exact=True).bounding_box()
+    home = bounds(field(page, "Home airports"))
+    start = bounds(page.get_by_label("Start", exact=True))
     assert abs(home["height"] - start["height"]) <= 2, (home, start)
-    chip = chips(page, "Home airports").first.bounding_box()
-    search = combobox(page, "Home airports").bounding_box()
+    chip = bounds(chips(page, "Home airports").first)
+    search = bounds(combobox(page, "Home airports"))
     chip_middle = chip["y"] + chip["height"] / 2
     search_middle = search["y"] + search["height"] / 2
     assert abs(chip_middle - search_middle) <= 2, (chip, search)
@@ -577,8 +580,8 @@ def test_a_long_chip_leaves_no_empty_line_below_it(
     chip = chips(page, "Destinations")
     expect(chip).to_have_text(["Europe and neighbouring countries"])
 
-    chip_box = chip.first.bounding_box()
-    search = combobox(page, "Destinations").bounding_box()
+    chip_box = bounds(chip.first)
+    search = bounds(combobox(page, "Destinations"))
     chip_bottom = chip_box["y"] + chip_box["height"]
     search_bottom = search["y"] + search["height"]
     assert search_bottom <= chip_bottom + 2, (chip_box, search)

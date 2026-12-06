@@ -20,6 +20,7 @@ import json
 import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from airport_factory import airport
@@ -164,7 +165,7 @@ PAIRS = (DatePair(date(2027, 3, 5), date(2027, 3, 7)),)
 
 
 def _request(**changes) -> SearchRequest:
-    values = {
+    values: dict[str, Any] = {
         "home": HOME,
         "destinations": DESTINATIONS,
         "pairs": PAIRS,

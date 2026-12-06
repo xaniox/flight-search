@@ -4,6 +4,7 @@ import re
 
 import pytest
 from fake_flights import fake_detail_results, use_provider
+from geometry import bounds
 from picker_controls import combobox, field, pick_single
 from playwright.sync_api import Page, expect
 
@@ -90,7 +91,9 @@ def test_oneway_matrix_shows_the_top_15_destinations_until_all_are_requested(
     show_all = page.get_by_role(
         "button", name=re.compile(r"^Show all \d+ destinations$")
     )
-    total = int(re.search(r"\d+", show_all.inner_text()).group())
+    count = re.search(r"\d+", show_all.inner_text())
+    assert count
+    total = int(count.group())
     assert total > 16
     show_all.click()
     expect(city_rows).to_have_count(total)
@@ -189,10 +192,10 @@ def assert_checkbox_looks_like_the_app(page: Page, checkbox) -> None:
 def assert_matrix_controls_look_like_the_app(page: Page) -> None:
     """Checkbox, select and buttons of the matrix carry the app's styling."""
     checkbox = page.get_by_role("checkbox", name="Show destinations without flights")
-    box = checkbox.bounding_box()
+    box = bounds(checkbox)
     assert box["width"] <= 24 and box["height"] <= 24, box
     label = page.locator(".matrix-controls label").filter(has=checkbox)
-    text_row = label.bounding_box()
+    text_row = bounds(label)
     assert text_row["height"] <= 44, text_row
     text_left = label.evaluate(
         """el => {

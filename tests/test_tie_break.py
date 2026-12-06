@@ -6,7 +6,7 @@ from flight_search.airports import CityGroup
 from flight_search.candidates import Candidate
 from flight_search.combine import FlightOption, LegInfo, combine_itineraries
 from flight_search.dates import DatePair
-from flight_search.detail import rank_itineraries
+from flight_search.detail import OptionKey, rank_itineraries
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 
@@ -76,7 +76,7 @@ LATE = DatePair(date(2026, 11, 13), date(2026, 11, 15))
 def rank(*specs: tuple[str, DatePair, float, int]):
     """One candidate per (city key, dates, price per direction, stops per direction)."""
     candidates = []
-    options = {}
+    options: dict[OptionKey, list[FlightOption]] = {}
     for key, pair, price, stops in specs:
         candidates.append(candidate(key, pair.depart, pair.ret))
         options[(key, pair.depart, "out")] = [

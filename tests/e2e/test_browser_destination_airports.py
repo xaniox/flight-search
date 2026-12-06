@@ -53,6 +53,7 @@ def search_with_destinations(
     response = started.value
     assert response.status == 202, response.text()
     body = response.request.post_data_json
+    assert body is not None
     assert body["type"] == mode
     assert body["region"] == []
     assert body["countries"] == countries

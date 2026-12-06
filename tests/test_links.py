@@ -61,7 +61,8 @@ def make_itinerary() -> Itinerary:
     )
 
 
-def tfs_of(url: str) -> str:
+def tfs_of(url: str | None) -> str:
+    assert url is not None
     return url.split("tfs=", 1)[1].split("&", 1)[0]
 
 

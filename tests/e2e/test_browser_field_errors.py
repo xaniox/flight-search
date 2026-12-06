@@ -12,6 +12,8 @@ import re
 from datetime import date, timedelta
 
 import pytest
+from attributes import attribute
+from geometry import bounds
 from picker_controls import combobox, field, unchoose
 from playwright.sync_api import Locator, Page, expect
 
@@ -64,7 +66,7 @@ def error_colour(page: Page) -> str:
 
 def stands_below(error: Locator, control: Locator) -> bool:
     """The error starts below the control and overlaps it horizontally."""
-    box, under = error.bounding_box(), control.bounding_box()
+    box, under = bounds(error), bounds(control)
     return (
         box["y"] >= under["y"] + under["height"] - 1
         and box["x"] < under["x"] + under["width"]
@@ -138,7 +140,7 @@ def test_error_in_closed_filters_marks_the_summary_until_submit_opens_them(
 
 
 def day_before_minimum(page: Page) -> str:
-    minimum = page.get_by_label("Start", exact=True).get_attribute("min")
+    minimum = attribute(page.get_by_label("Start", exact=True), "min")
     return (date.fromisoformat(minimum) - timedelta(days=1)).isoformat()
 
 
@@ -187,9 +189,9 @@ def test_error_of_the_whole_form_has_its_own_line_below_the_form(
     )
     expect(page.locator(".request-estimate")).to_have_text("No estimate")
     assert error.evaluate("element => element.closest('.form-actions') === null")
-    footer = page.locator(".form-footer").bounding_box()
-    box = error.bounding_box()
-    button = submit_button(page).bounding_box()
+    footer = bounds(page.locator(".form-footer"))
+    box = bounds(error)
+    button = bounds(submit_button(page))
     assert box["y"] >= button["y"] + button["height"] - 1
     assert box["width"] >= footer["width"] - 2
     submit_button(page).focus()

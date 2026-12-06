@@ -12,8 +12,9 @@ import re
 from datetime import date, timedelta
 from urllib.parse import parse_qs, urlencode, urlparse
 
+from attributes import attribute
 from picker_controls import chips, choose
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Browser, Page, expect
 
 KEY = "flight-search:roundtrip-search-input"
 # A list in the address: commas, escaped or not.
@@ -85,7 +86,9 @@ def test_address_follows_the_form_without_new_history_entries(page: Page, app_ur
     assert query(page)["max_nights"] == ["3"]
 
 
-def test_opened_link_fills_the_form_without_searching(page: Page, app_url: str):
+def test_opened_link_fills_the_form_without_searching(
+    page: Page, browser: Browser, app_url: str
+):
     open_form(page, app_url)
     page.locator("summary", has_text="More search filters").click()
     choose(page, "Home airports", "BCN", "BCN")
@@ -94,7 +97,7 @@ def test_opened_link_fills_the_form_without_searching(page: Page, app_url: str):
     expect(page).to_have_url(re.compile(r"[?&]depart_after=09(:|%3A)00(&|$)"))
     link = page.url
 
-    other = page.context.browser.new_context()
+    other = browser.new_context()
     try:
         receiver = other.new_page()
         searches = watch_search_requests(receiver)
@@ -166,7 +169,7 @@ def test_linked_past_start_date_stays_and_shows_its_error(page: Page, app_url: s
     searches = watch_search_requests(page)
     open_form(page, app_url)
     start = page.get_by_label("Start", exact=True)
-    minimum = date.fromisoformat(start.get_attribute("min"))
+    minimum = date.fromisoformat(attribute(start, "min"))
     past = (minimum - timedelta(days=3)).isoformat()
     fields = query(page)
     fields["start"] = [past]
