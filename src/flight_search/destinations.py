@@ -139,7 +139,9 @@ def _select_choice(
         if not known_codes:
             return (), warnings
         selected = filter_airports(
-            _destination_pool(airports, choice.codes, (), choice.include_small),
+            _destination_pool(
+                airports, choice.codes, frozenset(), choice.include_small
+            ),
             codes=known_codes,
             exclude=choice.exclude_codes,
         )

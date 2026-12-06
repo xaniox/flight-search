@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -163,7 +164,7 @@ def expand_date_pairs(
     ]
 
 
-def unique_dates(pairs: list[DatePair]) -> tuple[list[date], list[date]]:
+def unique_dates(pairs: Sequence[DatePair]) -> tuple[list[date], list[date]]:
     """Distinct departure / return dates, which is what drives request count."""
     departures = sorted({p.depart for p in pairs})
     returns = sorted({p.ret for p in pairs})

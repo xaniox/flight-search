@@ -67,7 +67,7 @@ def oneway_results(result: OnewayResult, settings: SearchSettings) -> dict:
                 "booking_url": leg_url(option, settings),
             }
 
-    cities = []
+    cities: list[dict] = []
     for city in result.cities:
         rows = {}
         for flight in city.flights:
@@ -220,7 +220,7 @@ class OutboundProjection:
         listed = [flight_id for g in self.outbound_groups for flight_id in g["options"]]
         for rank, flight_id in enumerate(listed):
             outbound = self.options[flight_id]
-            entries = []
+            entries: list[dict] = []
             for group_id in self._return_groups_by_outbound[flight_id]:
                 group = self.return_groups[group_id]
                 for return_id in group["options"]:

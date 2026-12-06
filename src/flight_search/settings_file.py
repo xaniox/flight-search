@@ -90,7 +90,7 @@ def _value(key: str, action: argparse.Action, value: object, path: Path | None):
     if action.type in (int, float):
         allowed = (int, float) if action.type is float else int
         if isinstance(value, allowed) and not isinstance(value, bool):
-            return action.type(value)
+            return float(value) if action.type is float else int(value)
         raise ConfigError(f"{path}: {key!r} must be a number")
     if isinstance(value, list) and all(isinstance(item, str) for item in value):
         value = ",".join(value)
@@ -118,8 +118,11 @@ def _home(value: object, path: Path) -> Coordinate | None:
         raise ConfigError(f"{path}: 'home' needs the numbers lat and lon")
     _no_unknown_keys(value, {"lat", "lon"}, "'home'", path)
     lat, lon = value.get("lat"), value.get("lon")
-    if not all(
-        isinstance(n, int | float) and not isinstance(n, bool) for n in (lat, lon)
+    if (
+        not isinstance(lat, int | float)
+        or not isinstance(lon, int | float)
+        or isinstance(lat, bool)
+        or isinstance(lon, bool)
     ):
         raise ConfigError(f"{path}: 'home' needs the numbers lat and lon")
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):  # NaN and inf fail too

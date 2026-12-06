@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from threading import Event, Lock, Thread
 from time import monotonic
+from typing import Any
 from uuid import uuid4
 
 from flask import Flask, jsonify, redirect, request
@@ -89,7 +90,7 @@ class _SearchRun:
         self.result: SearchResult | OnewayResult | None = None
         self._outbound: OutboundProjection | None = None
         self._revision = 0
-        self._state = {
+        self._state: dict[str, Any] = {
             "status": "running",
             "type": self.type,
             "phase": "Preparing",
@@ -579,8 +580,11 @@ def create_app(
                 request_limit=None,
             )
             if estimate:
-                mode = oneway if isinstance(plan, OnewayPlan) else roundtrip
-                requests = mode.uncached_requests(plan, cache)
+                requests = (
+                    oneway.uncached_requests(plan, cache)
+                    if isinstance(plan, OnewayPlan)
+                    else roundtrip.uncached_requests(plan, cache)
+                )
                 return jsonify(
                     requests=requests, over_limit=requests > query.max_requests
                 )
@@ -827,6 +831,8 @@ def create_app(
                     merged = job.merge(run.result, fetched)
                     warnings = None
                     if isinstance(run.plan, OnewayPlan):
+                        # a one-way plan plans a one-way deep search
+                        assert isinstance(merged, OnewayResult)
                         payload = build_oneway_view(
                             merged, plan=run.plan, per_city=run.per_city
                         )
