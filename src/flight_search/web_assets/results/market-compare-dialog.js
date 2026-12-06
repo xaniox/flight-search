@@ -3,6 +3,7 @@ import {
   cancelMarketCompare,
   closeMarketCompare,
   sameComparisonTarget,
+  setMarketCompareAdults,
   setMarketCompareThorough,
   startMarketCompare,
   useStore,
@@ -15,6 +16,7 @@ import {
   money,
 } from '../format.js';
 import {
+  ADULT_COUNTS,
   confirmedLabel,
   deltaLabel,
   estimateDuration,
@@ -48,9 +50,22 @@ export default {
         ? current
         : null;
     });
+    // The itinerary is independent of the adult count; keep the last known
+    // target while a new count's estimate loads so the header does not vanish.
     const target = computed(
-      () => comparison.value?.target ?? dialog.estimate?.target ?? null,
+      () =>
+        comparison.value?.target ??
+        dialog.target ??
+        dialog.estimate?.target ??
+        null,
     );
+    const adults = computed(() => dialog.adults);
+    // The search total is only comparable for the count it was priced for.
+    const shoppingTotal = computed(() => {
+      const value = target.value;
+      if (value?.shopping_total == null) return null;
+      return value.adults === adults.value ? value.shopping_total : null;
+    });
     const currency = computed(
       () =>
         comparison.value?.currency ||
@@ -92,6 +107,9 @@ export default {
       dialog,
       comparison,
       target,
+      adults,
+      shoppingTotal,
+      ADULT_COUNTS,
       currency,
       hasReturn,
       itinerary,
@@ -124,6 +142,7 @@ export default {
       start: () => startMarketCompare(store),
       cancel: () => cancelMarketCompare(store),
       setThorough: (value) => setMarketCompareThorough(store, value),
+      setAdults: (value) => setMarketCompareAdults(store, value),
     };
   },
   template: /* HTML */ `
@@ -141,7 +160,10 @@ export default {
         <template v-if="target.return">
           – {{ target.return.route }} · {{ dateLabel(target.return.date) }}
         </template>
-        · {{ money(target.shopping_total, target.currency) }}
+        <template v-if="shoppingTotal != null">
+          · {{ money(shoppingTotal, target.currency) }}
+        </template>
+        · {{ countLabel(adults, 'adult', 'adults') }}
       </p>
       <div v-if="itinerary.length" class="market-itinerary">
         <section v-for="entry in itinerary" :key="entry.label">
@@ -156,23 +178,37 @@ export default {
           </ul>
         </section>
       </div>
-      <label
-        v-if="comparison?.status !== 'running'"
-        class="check market-thorough"
-      >
-        <input
-          type="checkbox"
-          :checked="Boolean(dialog.thorough)"
-          @change="setThorough($event.target.checked)"
-        />
-        <span class="check-box"></span>
-        Thorough: check every vendor page a second time
-      </label>
+      <div class="market-options">
+        <label class="market-adults">
+          Adults
+          <select
+            class="market-adults-select"
+            :value="adults"
+            :disabled="dialog.starting || comparison?.status === 'running'"
+            @change="setAdults($event.target.value)"
+          >
+            <option v-for="count in ADULT_COUNTS" :key="count" :value="count">
+              {{ count }}
+            </option>
+          </select>
+        </label>
+        <label
+          v-if="comparison?.status !== 'running'"
+          class="check market-thorough"
+        >
+          <input
+            type="checkbox"
+            :checked="Boolean(dialog.thorough)"
+            @change="setThorough($event.target.checked)"
+          />
+          <span class="check-box"></span>
+          Thorough: check every vendor page a second time
+        </label>
+      </div>
       <p v-if="dialog.estimate" class="market-estimate">
         {{ countLabel(dialog.estimate.markets, 'market', 'markets') }} · ≈ {{
-        dialog.estimate.requests }} search requests<template
-          v-if="dialog.estimate.over_limit"
-        >
+        dialog.estimate.requests }} search requests for {{ countLabel(adults,
+        'adult', 'adults') }}<template v-if="dialog.estimate.over_limit">
           (above the request limit)</template
         >
         · ≈ {{ vendorPagesLabel(dialog.estimate) }} vendor pages · about {{
