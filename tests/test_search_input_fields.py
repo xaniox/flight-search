@@ -15,7 +15,7 @@ from search_inputs import FOURTEEN_ORIGINS, NINE_ORIGINS, oneway_error, roundtri
 
 from flight_search.config import SearchSettings
 from flight_search.dates import DateError, count_date_pairs, expand_date_pairs
-from flight_search.destinations import DestinationChoice
+from flight_search.destinations import BrowserDestinationChoice, DestinationChoice
 
 ALL_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 WEEKDAYS = "Use mon,tue,wed,thu,fri,sat,sun."
@@ -216,8 +216,8 @@ def test_roundtrip_error_names_the_query_field_in_a_sentence(changes, field, tex
         ),
         ({"origins": ("LCA", "XXQ")}, "origins", "Unknown origin airport code XXQ."),
         (
-            {"countries": frozenset()},
-            "regions",
+            {"destination": BrowserDestinationChoice()},
+            "destination",
             "No destination airports selected.",
         ),
         (

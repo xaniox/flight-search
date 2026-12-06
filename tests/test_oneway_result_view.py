@@ -8,6 +8,7 @@ from airport_factory import airport
 from flight_search.airports import build_city_groups
 from flight_search.combine import FlightOption, LegInfo
 from flight_search.config import SearchSettings
+from flight_search.destinations import BrowserDestinationChoice
 from flight_search.oneway import (
     OnewayCity,
     OnewayFailure,
@@ -61,7 +62,7 @@ def one_way_search():
         start=DEPARTURES[0].isoformat(),
         end=DEPARTURES[-1].isoformat(),
         depart_days=("fri", "sun", "mon", "tue"),
-        countries=frozenset({"IT", "PT"}),
+        destination=BrowserDestinationChoice(countries=frozenset({"IT", "PT"})),
         settings=SearchSettings(adults=2),
         batch_size=1,
     )

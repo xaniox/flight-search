@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import importlib
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -24,6 +24,7 @@ from gated_pool import Gate
 from flight_search.cache import Cache
 from flight_search.combine import FlightOption
 from flight_search.config import SearchSettings
+from flight_search.destinations import BrowserDestinationChoice
 from flight_search.fli_api import RequestBudget
 
 TODAY = date(2027, 4, 1)
@@ -55,12 +56,17 @@ def _loader(catalogue=CATALOGUE):
     return load
 
 
+def _greece(**changes) -> BrowserDestinationChoice:
+    """The destination of most tests: Greece, with ``changes``."""
+    return replace(BrowserDestinationChoice(countries=frozenset({"GR"})), **changes)
+
+
 def _query(**changes):
     values = {
         "origins": ORIGINS,
         "start": "2027-04-16",
         "end": "2027-04-20",
-        "countries": frozenset({"GR"}),
+        "destination": _greece(),
     }
     values.update(changes)
     return _oneway().OnewayQuery(**values)
@@ -193,7 +199,7 @@ def test_depart_days_narrow_the_range():
 
 
 def test_explicit_airport_inside_a_country_is_searched_alone_not_in_batches():
-    plan = _prepare(airports=("SKG",))
+    plan = _prepare(destination=_greece(codes=("SKG",)))
 
     assert _codes(plan.explicit) == ["SKG"]
     assert _batched(plan) == ["ATH", "HER", "RHO"]
@@ -201,30 +207,34 @@ def test_explicit_airport_inside_a_country_is_searched_alone_not_in_batches():
 
 
 def test_explicit_airport_outside_the_countries_is_added():
-    plan = _prepare(airports=("BEY",))
+    plan = _prepare(destination=_greece(codes=("BEY",)))
 
     assert _codes(plan.explicit) == ["BEY"]
     assert _codes(plan.destinations) == sorted([*GREECE, "BEY"])
 
 
 def test_explicit_airports_alone_are_a_destination():
-    plan = _prepare(countries=frozenset(), airports=("BEY", "SKG"))
+    plan = _prepare(destination=BrowserDestinationChoice(codes=("BEY", "SKG")))
 
     assert _codes(plan.explicit) == ["BEY", "SKG"]
     assert plan.batches == ()
 
 
 def test_regions_and_countries_are_united():
-    plan = _prepare(regions=("europe",), countries=frozenset({"LB"}))
+    plan = _prepare(
+        destination=BrowserDestinationChoice(
+            regions=("europe",), countries=frozenset({"LB"})
+        )
+    )
 
     assert _codes(plan.destinations) == sorted([*GREECE, "BEY", "CIA", "FCO"])
 
 
 def test_configured_region_resolves_to_its_countries():
     plan = _prepare(
-        countries=frozenset(),
-        regions=("levant",),
-        configured_regions={"levant": frozenset({"LB"})},
+        destination=BrowserDestinationChoice(
+            regions=("levant",), configured_regions={"levant": frozenset({"LB"})}
+        )
     )
 
     assert _codes(plan.destinations) == ["BEY"]
@@ -240,8 +250,12 @@ def test_region_weekend_selects_the_roundtrip_radius_and_unites_with_countries()
         center=KARLSRUHE,
     )
 
-    alone = _prepare(regions=("weekend",), countries=frozenset())
-    united = _prepare(regions=("weekend",))
+    alone = _prepare(
+        destination=BrowserDestinationChoice(
+            regions=("weekend",), max_distance_km=1200.0
+        )
+    )
+    united = _prepare(destination=_greece(regions=("weekend",), max_distance_km=1200.0))
 
     assert _codes(alone.destinations) == _codes(roundtrip) == ["CIA", "FCO"]
     assert _codes(united.destinations) == sorted([*GREECE, "CIA", "FCO"])
@@ -251,10 +265,10 @@ def test_region_weekend_follows_the_centre_and_the_radius():
     from flight_search.config import Coordinate
 
     plan = _prepare(
-        regions=("weekend",),
-        countries=frozenset(),
+        destination=BrowserDestinationChoice(
+            regions=("weekend",), max_distance_km=400.0
+        ),
         center=Coordinate(37.94, 23.94),
-        max_distance_km=400.0,
     )
 
     # Athens and its neighbours; the origins LCA and PFO stay out.
@@ -262,7 +276,9 @@ def test_region_weekend_follows_the_centre_and_the_radius():
 
 
 def test_origins_are_never_destinations():
-    plan = _prepare(countries=frozenset({"CY", "GR"}))
+    plan = _prepare(
+        destination=BrowserDestinationChoice(countries=frozenset({"CY", "GR"}))
+    )
 
     assert "LCA" not in _codes(plan.destinations)
     assert "PFO" not in _codes(plan.destinations)
@@ -270,17 +286,16 @@ def test_origins_are_never_destinations():
 
 def test_excluded_countries_leave_broad_choices_but_not_explicit_airports():
     plan = _prepare(
-        regions=("europe",),
-        countries=frozenset(),
-        airports=("SKG",),
-        exclude_countries=frozenset({"GR"}),
+        destination=BrowserDestinationChoice(
+            regions=("europe",), codes=("SKG",), exclude_countries=frozenset({"GR"})
+        )
     )
 
     assert _codes(plan.destinations) == ["CIA", "FCO", "SKG"]
 
 
 def test_unknown_explicit_airport_gives_a_warning():
-    plan = _prepare(airports=("XXQ",))
+    plan = _prepare(destination=_greece(codes=("XXQ",)))
 
     assert any("XXQ" in warning for warning in plan.warnings)
     assert _codes(plan.destinations) == list(GREECE)
@@ -291,9 +306,9 @@ def test_invalid_query_raises_the_shared_search_input_error_with_field_and_warni
     from flight_search.search_setup import SearchInputError
 
     with pytest.raises(SearchInputError) as exc:
-        _prepare(countries=frozenset(), airports=("XXQ",))
+        _prepare(destination=BrowserDestinationChoice(codes=("XXQ",)))
 
-    assert exc.value.field == "regions"
+    assert exc.value.field == "destination"
     assert any("XXQ" in warning for warning in exc.value.warnings)
 
 
@@ -347,7 +362,9 @@ def test_batches_hold_at_most_fourteen_airports_with_the_origins():
 def test_thirteen_origins_keep_every_recorded_request_within_fourteen_airports(
     monkeypatch, tmp_path
 ):
-    plan = _prepare((*CATALOGUE, *_many(30)), origins=THIRTEEN, airports=("BEY",))
+    plan = _prepare(
+        (*CATALOGUE, *_many(30)), origins=THIRTEEN, destination=_greece(codes=("BEY",))
+    )
     transport = Transport()
     _run(monkeypatch, tmp_path, plan, transport)
 
@@ -360,7 +377,9 @@ def test_estimate_is_days_times_batches_plus_single_airports():
     # destinations chosen explicitly, each a request of its own per day:
     # 5 days * (5 batches + 2 single airports) = 35 requests.
     catalogue = _many(50)
-    plan = _prepare(catalogue, airports=(catalogue[0].iata, catalogue[1].iata))
+    plan = _prepare(
+        catalogue, destination=_greece(codes=(catalogue[0].iata, catalogue[1].iata))
+    )
 
     assert len(plan.batches) == 5
     assert len(plan.explicit) == 2
@@ -377,7 +396,7 @@ def test_origins_are_required():
 
 def test_a_destination_is_required():
     with pytest.raises(_oneway().OnewayError):
-        _prepare(countries=frozenset())
+        _prepare(destination=BrowserDestinationChoice())
 
 
 @pytest.mark.parametrize(
@@ -412,7 +431,7 @@ def test_preparation_sends_no_request(monkeypatch):
     transport = Transport()
     use_provider(monkeypatch, transport)
 
-    _prepare(airports=("BEY",))
+    _prepare(destination=_greece(codes=("BEY",)))
 
     assert transport.calls == []
 
@@ -483,7 +502,7 @@ def test_cities_are_ordered_by_their_best_flight(monkeypatch, tmp_path):
 
 def test_airports_of_one_metro_form_one_city(monkeypatch, tmp_path):
     rows = {("CIA", SAT): (Row(40.0),)}
-    plan = _prepare(countries=frozenset({"IT"}))
+    plan = _prepare(destination=BrowserDestinationChoice(countries=frozenset({"IT"})))
     result = _run(monkeypatch, tmp_path, plan, Transport(rows))
 
     rome = _city(result, "Rome")
@@ -539,7 +558,7 @@ def test_departure_window_is_checked_locally(monkeypatch, tmp_path):
 
 
 def test_cold_cache_sends_exactly_the_estimate(monkeypatch, tmp_path):
-    plan = _prepare(airports=("SKG", "BEY"))
+    plan = _prepare(destination=_greece(codes=("SKG", "BEY")))
     transport = Transport()
     budget = RequestBudget(10_000)
     result = _run(monkeypatch, tmp_path, plan, transport, budget=budget)
@@ -551,7 +570,7 @@ def test_cold_cache_sends_exactly_the_estimate(monkeypatch, tmp_path):
 
 
 def test_explicit_airport_is_fetched_alone_once_per_day(monkeypatch, tmp_path):
-    plan = _prepare(airports=("SKG",))
+    plan = _prepare(destination=_greece(codes=("SKG",)))
     transport = Transport()
     _run(monkeypatch, tmp_path, plan, transport)
 
@@ -573,7 +592,7 @@ def test_every_request_holds_at_most_fourteen_airports(monkeypatch, tmp_path):
 
 
 def test_warm_cache_sends_no_request(monkeypatch, tmp_path):
-    plan = _prepare(airports=("BEY",))
+    plan = _prepare(destination=_greece(codes=("BEY",)))
     cache = Cache(directory=tmp_path / "cache", ttl=timedelta(hours=1))
     cold = _run(monkeypatch, tmp_path, plan, Transport(), cache=cache)
     transport = Transport()
@@ -594,9 +613,9 @@ def test_warm_cache_sends_no_request(monkeypatch, tmp_path):
 
 def test_partly_warm_cache_sends_the_estimate_minus_its_hits(monkeypatch, tmp_path):
     cache = Cache(directory=tmp_path / "cache", ttl=timedelta(hours=1))
-    first = _prepare(airports=("SKG",), end="2027-04-17")
+    first = _prepare(destination=_greece(codes=("SKG",)), end="2027-04-17")
     _run(monkeypatch, tmp_path, first, Transport(), cache=cache)
-    full = _prepare(airports=("SKG",))
+    full = _prepare(destination=_greece(codes=("SKG",)))
     transport = Transport()
     _run(monkeypatch, tmp_path, full, transport, cache=cache)
 
@@ -604,7 +623,7 @@ def test_partly_warm_cache_sends_the_estimate_minus_its_hits(monkeypatch, tmp_pa
 
 
 def test_failed_fetch_is_reported_and_the_others_are_kept(monkeypatch, tmp_path):
-    plan = _prepare(airports=("BEY",))
+    plan = _prepare(destination=_greece(codes=("BEY",)))
     transport = Transport(failing=frozenset({("BEY", SAT)}))
     result = _run(monkeypatch, tmp_path, plan, transport)
 
@@ -616,7 +635,7 @@ def test_failed_fetch_is_reported_and_the_others_are_kept(monkeypatch, tmp_path)
 
 
 def test_budget_limit_stops_the_transport(monkeypatch, tmp_path):
-    plan = _prepare(airports=("BEY",), concurrency=1)
+    plan = _prepare(destination=_greece(codes=("BEY",)), concurrency=1)
     transport = Transport()
     result = _run(monkeypatch, tmp_path, plan, transport, budget=RequestBudget(3))
 
@@ -643,7 +662,7 @@ def test_cancel_lets_running_fetches_end_and_starts_no_other(
 ):
     cancel = threading.Event()
     transport = Transport(on_call=lambda _: cancel.set())
-    plan = _prepare(airports=("BEY", "SKG"), concurrency=concurrency)
+    plan = _prepare(destination=_greece(codes=("BEY", "SKG")), concurrency=concurrency)
 
     with pytest.raises(_oneway().OnewayCancelled):
         _run(monkeypatch, tmp_path, plan, transport, cancel=cancel)
@@ -662,7 +681,7 @@ def test_ctrl_c_while_the_jobs_are_submitted_drops_the_queued_ones(
     gate = Gate(interrupt_at=4, running=2)
     monkeypatch.setattr(_oneway(), "ThreadPoolExecutor", gate.pool())
     transport = Transport(on_call=lambda _: gate.hold())
-    plan = _prepare(airports=("BEY", "SKG"), concurrency=2)
+    plan = _prepare(destination=_greece(codes=("BEY", "SKG")), concurrency=2)
 
     with pytest.raises(KeyboardInterrupt):
         _run(monkeypatch, tmp_path, plan, transport)
@@ -672,7 +691,7 @@ def test_ctrl_c_while_the_jobs_are_submitted_drops_the_queued_ones(
 def test_cancel_with_concurrency_one_sends_exactly_one_request(monkeypatch, tmp_path):
     cancel = threading.Event()
     transport = Transport(on_call=lambda _: cancel.set())
-    plan = _prepare(airports=("BEY", "SKG"), concurrency=1)
+    plan = _prepare(destination=_greece(codes=("BEY", "SKG")), concurrency=1)
 
     with pytest.raises(_oneway().OnewayCancelled):
         _run(monkeypatch, tmp_path, plan, transport, cancel=cancel)
@@ -697,7 +716,7 @@ class Progress:
 
 
 def test_progress_counts_every_planned_fetch(monkeypatch, tmp_path):
-    plan = _prepare(airports=("BEY",))
+    plan = _prepare(destination=_greece(codes=("BEY",)))
     progress = Progress()
     _run(monkeypatch, tmp_path, plan, Transport(), progress=progress)
 
@@ -742,7 +761,9 @@ def _outage(_transport):
 
 
 def test_a_series_of_failures_aborts_and_starts_no_further_fetch(monkeypatch, tmp_path):
-    plan = _prepare(airports=("BEY",), end="2027-04-30", concurrency=1)
+    plan = _prepare(
+        destination=_greece(codes=("BEY",)), end="2027-04-30", concurrency=1
+    )
     transport = Transport(on_call=_outage)
 
     with pytest.raises(_oneway().OnewayAborted, match="offline"):
@@ -753,7 +774,9 @@ def test_a_series_of_failures_aborts_and_starts_no_further_fetch(monkeypatch, tm
 def test_a_failure_share_above_a_tenth_aborts_after_twenty_fetches(
     monkeypatch, tmp_path
 ):
-    plan = _prepare(airports=("BEY",), end="2027-04-30", concurrency=1)
+    plan = _prepare(
+        destination=_greece(codes=("BEY",)), end="2027-04-30", concurrency=1
+    )
     failing = frozenset(("BEY", day) for day in {d for d, _ in plan.fetches})
     transport = Transport(failing=failing)
 
@@ -764,9 +787,17 @@ def test_a_failure_share_above_a_tenth_aborts_after_twenty_fetches(
 
 def test_the_order_of_the_origins_shares_the_cache(monkeypatch, tmp_path):
     cache = Cache(directory=tmp_path / "cache", ttl=timedelta(hours=1))
-    _run(monkeypatch, tmp_path, _prepare(airports=("BEY",)), Transport(), cache=cache)
+    _run(
+        monkeypatch,
+        tmp_path,
+        _prepare(destination=_greece(codes=("BEY",))),
+        Transport(),
+        cache=cache,
+    )
     transport = Transport()
-    reversed_plan = _prepare(airports=("BEY",), origins=("PFO", "LCA"))
+    reversed_plan = _prepare(
+        destination=_greece(codes=("BEY",)), origins=("PFO", "LCA")
+    )
 
     _run(monkeypatch, tmp_path, reversed_plan, transport, cache=cache)
 
@@ -792,8 +823,9 @@ def test_configured_destination_fetches_preset_codes_separately(
     plan = _prepare(
         start=FRI.isoformat(),
         end=FRI.isoformat(),
-        countries=frozenset(),
-        configured_destination=DestinationChoice(**preset),
+        destination=BrowserDestinationChoice(
+            configured_default=DestinationChoice(**preset)
+        ),
         concurrency=1,
     )
     calls = []
@@ -821,7 +853,7 @@ def test_a_deep_search_refetches_only_the_days_no_single_fetch_brought(
     from flight_search.airports import build_city_groups
     from flight_search.deep_search import OnewayDeepSearch, plan_deep_search
 
-    plan = _prepare(airports=("SKG",))
+    plan = _prepare(destination=_greece(codes=("SKG",)))
     result = _run(monkeypatch, tmp_path, plan, Transport(failing={("SKG", SAT)}))
     city = {c.display: c.key for c in build_city_groups(plan.destinations)}
 
