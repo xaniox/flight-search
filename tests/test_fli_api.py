@@ -313,6 +313,21 @@ def test_option_records_self_transfer(reported, expected):
     assert option.self_transfer is expected
 
 
+@pytest.mark.parametrize(
+    ("operating", "reported"),
+    [(MISSING, False), (None, False), (("LH", "Lufthansa"), True)],
+    ids=["missing", "none", "reported"],
+)
+def test_option_records_whether_the_provider_reported_an_operator(operating, reported):
+    leg = SegmentLeg(
+        "FRA", "BCN", datetime(2026, 11, 13, 7, 10), ("LH", "Lufthansa"), operating
+    )
+
+    option = options_from_results([SegmentResult([leg])])[0]
+
+    assert option.legs[0].operating_airline_reported is reported
+
+
 def test_options_from_results_skips_unpriced_and_tuple_rows():
     class FakeAirport:
         def __init__(self, name, value=None):
@@ -351,6 +366,42 @@ def test_options_from_results_skips_unpriced_and_tuple_rows():
     assert options[0].destination == "BCN"
     assert options[0].legs[0].airline == "XQ"  # underscore stripped
     assert options[0].currency == "EUR"
+
+
+def test_parse_booking_offers_maps_provider_rows(monkeypatch):
+    from types import SimpleNamespace
+
+    options = [
+        SimpleNamespace(
+            vendor_name="Opodo",
+            price=134.0,
+            currency="EUR",
+            is_airline_direct=False,
+            fare_name="Basic",
+            booking_url="https://example.test/opodo",
+        ),
+        SimpleNamespace(
+            vendor_name="Unpriced",
+            price=None,
+            currency="EUR",
+            is_airline_direct=False,
+            fare_name=None,
+            booking_url=None,
+        ),
+    ]
+    monkeypatch.setattr(
+        "fli.search._wire.iter_wrb_chunks", lambda body: iter([object()])
+    )
+    monkeypatch.setattr(
+        "fli.search._decoders.parse_booking_chunk", lambda chunk: options
+    )
+
+    offers = fli_api.parse_booking_offers(["body"])
+
+    assert len(offers) == 1
+    assert offers[0].vendor == "Opodo"
+    assert offers[0].price == 134.0
+    assert offers[0].booking_url == "https://example.test/opodo"
 
 
 # --- The real request path -------------------------------------------------
