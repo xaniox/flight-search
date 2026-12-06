@@ -1,6 +1,12 @@
-// Pure display rules shared by the market comparison dialog and its toast.
+// Pure rules and constants shared by the market comparison dialog, its toast
+// and the store.
 
 import { countLabel, countryName, localTime, money } from './format.js';
+
+// The whole numbers of adults a comparison can price. Google Flights refuses a
+// booking outside these; the select and store guard use this one list in the
+// browser.
+export const ADULT_COUNTS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9]);
 
 const statusLabels = {
   not_seen: 'not seen',

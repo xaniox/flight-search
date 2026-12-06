@@ -12,6 +12,7 @@ import {
   startSearch,
 } from './api.js';
 import { weekdays } from './format.js';
+import { ADULT_COUNTS } from './market-compare.js';
 import { hasResults } from './view-model.js';
 import { inject, reactive } from './vendor/vue.esm-browser.prod.js';
 
@@ -823,8 +824,22 @@ export async function cancelCityDeepSearch(run, cityKey) {
 }
 
 // The target fields of a comparison dialog: only IDs, never flight data.
-function targetFields({ kind, row, outbound, return: returnId, thorough }) {
-  return { kind, row, outbound, return: returnId, thorough: Boolean(thorough) };
+function targetFields({
+  kind,
+  row,
+  outbound,
+  return: returnId,
+  thorough,
+  adults,
+}) {
+  return {
+    kind,
+    row,
+    outbound,
+    return: returnId,
+    thorough: Boolean(thorough),
+    adults,
+  };
 }
 
 function fieldsForTarget(target) {
@@ -834,11 +849,15 @@ function fieldsForTarget(target) {
       kind: 'combination',
       outbound: target.outbound_id,
       return: target.return_id,
+      adults: target.adults,
     };
-  return { kind: target.kind, row: target.id };
+  return { kind: target.kind, row: target.id, adults: target.adults };
 }
 
-export function sameComparisonTarget(target, dialog) {
+// The same row or combination, without the adult count. A running comparison
+// of the same row supplies the count when the caller passes none; the count
+// alone does not make it a different itinerary.
+function sameTarget(target, dialog) {
   if (!target || target.kind !== dialog.kind) return false;
   if (dialog.kind === 'combination')
     return (
@@ -848,10 +867,70 @@ export function sameComparisonTarget(target, dialog) {
   return target.id === dialog.row;
 }
 
+export function sameComparisonTarget(target, dialog) {
+  return sameTarget(target, dialog) && target.adults === dialog.adults;
+}
+
+// Refreshes the estimate of the open dialog for its current adults and
+// thorough. The answer only lands when the dialog still holds the values the
+// request was sent with, so a slow answer for an earlier count or toggle does
+// not overwrite the current one.
+async function refreshMarketEstimate(store, dialog) {
+  const { adults, thorough } = dialog;
+  try {
+    const estimate = await marketCompareEstimate(
+      dialog.url,
+      targetFields(dialog),
+    );
+    if (
+      store.marketDialog === dialog &&
+      dialog.adults === adults &&
+      dialog.thorough === thorough
+    ) {
+      dialog.estimate = estimate;
+      dialog.target = estimate.target ?? dialog.target;
+      delete dialog.error;
+    }
+  } catch (error) {
+    if (
+      store.marketDialog === dialog &&
+      dialog.adults === adults &&
+      dialog.thorough === thorough
+    )
+      dialog.error = error.message;
+  }
+}
+
+export async function setMarketCompareAdults(store, value) {
+  const dialog = store.marketDialog;
+  const adults = Number(value);
+  if (!dialog || !ADULT_COUNTS.includes(adults)) return;
+  // The same count is already priced, and a start on its way keeps the count
+  // alone, so neither clears the estimate nor fetches for a count that is not
+  // changing.
+  if (dialog.adults === adults || dialog.starting) return;
+  dialog.adults = adults;
+  // The old estimate belongs to the old count; drop it so no total or
+  // start button stands for the wrong party size while the new one loads.
+  dialog.estimate = null;
+  if (!dialog.blocked) await refreshMarketEstimate(store, dialog);
+}
+
 export async function openMarketCompare(store, fields) {
   const mode = fields.mode ?? store.mode;
   const run = store.runs[mode];
   if (!run) return;
+  const comparison = run.comparison;
+  const targetKey = {
+    kind: fields.kind,
+    row: fields.row,
+    outbound: fields.outbound,
+    return: fields.return,
+  };
+  const running =
+    comparison?.status === 'running' && sameTarget(comparison.target, targetKey)
+      ? comparison
+      : null;
   store.marketDialog = {
     mode,
     url: run.url,
@@ -860,9 +939,20 @@ export async function openMarketCompare(store, fields) {
     outbound: fields.outbound,
     return: fields.return,
     thorough: Boolean(fields.thorough),
+    // A passed count wins; otherwise a running comparison of this row owns the
+    // dialog and supplies its count; otherwise the search's count from the
+    // result payload. The count is known before the estimate, so a finished
+    // comparison for it is visible at once.
+    adults: fields.adults ?? running?.target.adults ?? run.data?.adults,
+    target: null,
   };
   const dialog = store.marketDialog;
-  const comparison = run.comparison;
+  // The itinerary does not depend on the adult count. Keep its summary so the
+  // header and route stay while a new count loads; a comparison for this row
+  // can supply it before the first estimate arrives.
+  if (comparison && sameTarget(comparison.target, dialog)) {
+    dialog.target = comparison.target;
+  }
   if (
     comparison?.status === 'running' &&
     !sameComparisonTarget(comparison.target, dialog)
@@ -871,18 +961,7 @@ export async function openMarketCompare(store, fields) {
     dialog.error = `A market comparison is already running for ${comparison.target?.label ?? 'another selection'}.`;
     return;
   }
-  const thorough = dialog.thorough;
-  try {
-    const estimate = await marketCompareEstimate(run.url, targetFields(dialog));
-    // Thorough may have been toggled before this first estimate arrived.
-    if (store.marketDialog === dialog && dialog.thorough === thorough) {
-      dialog.estimate = estimate;
-      delete dialog.error;
-    }
-  } catch (error) {
-    if (store.marketDialog === dialog && dialog.thorough === thorough)
-      dialog.error = error.message;
-  }
+  await refreshMarketEstimate(store, dialog);
 }
 
 export function closeMarketCompare(store) {
@@ -892,23 +971,9 @@ export function closeMarketCompare(store) {
 export async function setMarketCompareThorough(store, value) {
   const dialog = store.marketDialog;
   if (!dialog) return;
-  const thorough = Boolean(value);
-  dialog.thorough = thorough;
+  dialog.thorough = Boolean(value);
   if (dialog.blocked) return;
-  try {
-    const estimate = await marketCompareEstimate(
-      dialog.url,
-      targetFields(dialog),
-    );
-    // A slow answer for an earlier toggle must not overwrite the current one.
-    if (store.marketDialog === dialog && dialog.thorough === thorough) {
-      dialog.estimate = estimate;
-      delete dialog.error;
-    }
-  } catch (error) {
-    if (store.marketDialog === dialog && dialog.thorough === thorough)
-      dialog.error = error.message;
-  }
+  await refreshMarketEstimate(store, dialog);
 }
 
 export async function startMarketCompare(store) {
