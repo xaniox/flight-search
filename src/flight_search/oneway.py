@@ -381,8 +381,8 @@ def fetch_oneway(
     try:
         options = fetch_leg_options(
             _key(plan, day, codes),
-            home=plan.origins,
-            codes=codes,
+            trip_origins=plan.origins,
+            trip_destinations=codes,
             day=day,
             direction="out",
             restrictions=restrictions,

@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from typing import ClassVar
@@ -828,13 +829,15 @@ def _destination_choice(args, **extra) -> DestinationChoice:
     )
 
 
-def _select_airports(args) -> tuple[tuple[AirportInfo, ...], list[str]]:
+def _select_airports(
+    args, origins: tuple[str, ...]
+) -> tuple[tuple[AirportInfo, ...], list[str]]:
     return resolve_roundtrip_destinations(
-        _csv_tuple(args.home_airports),
+        origins,
         _destination_choice(args, exclude_codes=frozenset(_csv_tuple(args.exclude))),
         center=args.center,
         airport_loader=load_airports,
-        warn_missing_home=True,
+        warn_unknown_origins=True,
     )
 
 
@@ -857,7 +860,7 @@ def _roundtrip_query(args) -> RoundtripQuery:
         return_days=(args.return_days,),
         min_nights=args.min_nights,
         max_nights=args.max_nights,
-        home=_csv_tuple(args.home_airports),
+        origins=_csv_tuple(args.home_airports),
         destination=_destination_choice(
             args, exclude_codes=frozenset(_csv_tuple(args.exclude))
         ),
@@ -927,7 +930,7 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
         plan = prepare_roundtrip(
             query,
             today=date.today(),
-            destination_resolver=lambda: _select_airports(args),
+            destination_resolver=partial(_select_airports, args, query.origins),
             airline_source=airline_source,
         )
     except SearchInputError as exc:
@@ -946,7 +949,7 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
         error_console.print(f"[yellow]warning:[/yellow] {warning}")
 
     request = plan.request
-    home = request.home
+    origins = request.origins
     destinations = request.destinations
     pairs = request.pairs
     start, end = plan.start, plan.end
@@ -990,7 +993,7 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
         "%s: %s · %s to %s · %d date pairs, %d destinations · %d per batch · %s "
         "· estimated requests: %d (budget: %d)",
         "Dry run" if args.dry_run else "Plan",
-        ", ".join(home),
+        ", ".join(origins),
         start,
         end,
         len(pairs),
@@ -1003,7 +1006,7 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
 
     if args.format == "text":
         console.print()
-        console.print(f"[bold]Round trips from {', '.join(home)}[/bold]")
+        console.print(f"[bold]Round trips from {', '.join(origins)}[/bold]")
         console.print(
             f"{_date_label(start)} – {_date_label(end)} · depart {_weekday_label(depart_days)}"
             f" · return {_weekday_label(return_days)} · {args.min_nights}–{args.max_nights} nights"
@@ -1085,7 +1088,7 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
         try:
             add_roundtrip_comparison(
                 displayed,
-                home=home,
+                origins=origins,
                 settings=settings,
                 cache=cache,
                 budget=budget,
@@ -1129,7 +1132,7 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
         "discovery_failures": len(failures),
     }
     query = {
-        "home_airports": list(home),
+        "home_airports": list(origins),
         "depart_days": sorted(depart_days),
         "return_days": sorted(return_days),
         "start": start.isoformat(),

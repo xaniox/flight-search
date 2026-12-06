@@ -126,26 +126,26 @@ def _error(capsys, argv: list[str]) -> tuple[int | str | None, str]:
 
 def test_without_a_config_file_the_roundtrip_search_is_unchanged(monkeypatch):
     request = _roundtrip_request(monkeypatch)
-    assert tuple(request.home) == ("FKB", "STR", "SXB", "FRA")
+    assert tuple(request.origins) == ("FKB", "STR", "SXB", "FRA")
     assert request.settings.currency == "EUR"
 
 
 def test_config_home_airports_become_the_default_home(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, 'home_airports = ["MUC"]\n')
-    assert tuple(_roundtrip_request(monkeypatch).home) == ("MUC",)
+    assert tuple(_roundtrip_request(monkeypatch).origins) == ("MUC",)
 
 
 def test_config_home_airports_list_becomes_a_comma_separated_default(
     monkeypatch, xdg_config_home
 ):
     _write_config(xdg_config_home, 'home_airports = ["MUC", "FRA"]\n')
-    assert tuple(_roundtrip_request(monkeypatch).home) == ("MUC", "FRA")
+    assert tuple(_roundtrip_request(monkeypatch).origins) == ("MUC", "FRA")
 
 
 def test_from_on_the_command_line_overrides_the_config(monkeypatch, xdg_config_home):
     _write_config(xdg_config_home, 'home_airports = ["MUC"]\ncurrency = "USD"\n')
     request = _roundtrip_request(monkeypatch, "--from", "FRA")
-    assert tuple(request.home) == ("FRA",)
+    assert tuple(request.origins) == ("FRA",)
     # The other values of the file still apply.
     assert request.settings.currency == "USD"
 
@@ -161,7 +161,7 @@ def test_currency_on_the_command_line_overrides_the_config(
     _write_config(xdg_config_home, 'currency = "USD"\nhome_airports = ["MUC"]\n')
     request = _roundtrip_request(monkeypatch, "--currency", "CHF")
     assert request.settings.currency == "CHF"
-    assert tuple(request.home) == ("MUC",)
+    assert tuple(request.origins) == ("MUC",)
 
 
 def test_config_include_small_becomes_the_default(monkeypatch, xdg_config_home):
@@ -252,7 +252,7 @@ def test_without_xdg_config_home_the_file_is_read_from_dot_config(
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     _write_config(tmp_path / ".config", 'home_airports = ["MUC"]\n')
-    assert tuple(_roundtrip_request(monkeypatch).home) == ("MUC",)
+    assert tuple(_roundtrip_request(monkeypatch).origins) == ("MUC",)
 
 
 # --- The home coordinate -----------------------------------------------------

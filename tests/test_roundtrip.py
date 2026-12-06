@@ -28,7 +28,7 @@ def roundtrip_query(*, max_requests: int = 20):
         return_days=("sun",),
         min_nights=2,
         max_nights=2,
-        home=("FRA",),
+        origins=("FRA",),
         destination=DestinationChoice(codes=("LIS",)),
         center=KARLSRUHE,
         settings=SearchSettings(adults=2, currency="CHF"),
@@ -55,7 +55,7 @@ def test_prepare_roundtrip_resolves_structured_search():
 
     airport_loader.assert_called_once()
     assert isinstance(plan.request, SearchRequest)
-    assert plan.request.home == ("FRA",)
+    assert plan.request.origins == ("FRA",)
     assert plan.request.destinations == (LISBON,)
     assert list(plan.warnings) == ["Unknown or unsupported destination code: ZZZ"]
     assert plan.request.pairs == (

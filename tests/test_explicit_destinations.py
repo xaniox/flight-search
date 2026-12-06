@@ -14,7 +14,7 @@ from datetime import date, timedelta
 
 from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
-from test_search import DESTINATIONS, HOME, PAIRS, _count_leg_fetches, _request
+from test_search import DESTINATIONS, ORIGINS, PAIRS, _count_leg_fetches, _request
 
 from flight_search.airports import AirportInfo
 from flight_search.cache import Cache
@@ -221,13 +221,13 @@ def test_fetch_unconfirmed_reuses_single_fetches_without_a_request(
 
 
 def test_estimate_counts_single_fetches_and_confirmations_of_broad_cities():
-    # 4 home airports: batches of 10; 7 broad airports form one batch.
+    # 4 origin airports: batches of 10; 7 broad airports form one batch.
     assert (
         request_estimate(
             tuple("ABCDEFGHIJ"),
             2,
             2,
-            home_airports=4,
+            origin_count=4,
             max_candidates=5,
             explicit=tuple("HIJ"),
         )
@@ -238,7 +238,7 @@ def test_estimate_counts_single_fetches_and_confirmations_of_broad_cities():
 def test_estimate_of_only_explicit_airports_has_no_confirmation_fetches():
     assert (
         request_estimate(
-            tuple("HIJ"), 2, 2, home_airports=4, max_candidates=5, explicit=tuple("HIJ")
+            tuple("HIJ"), 2, 2, origin_count=4, max_candidates=5, explicit=tuple("HIJ")
         )
         == 4 * 3
     )
@@ -255,7 +255,7 @@ def test_estimate_matches_the_requests_of_an_all_explicit_cold_run(
         explicit,
         2,
         2,
-        home_airports=len(HOME),
+        origin_count=len(ORIGINS),
         batch_size=3,
         max_candidates=60,
         explicit=explicit,
@@ -265,7 +265,7 @@ def test_estimate_matches_the_requests_of_an_all_explicit_cold_run(
 def test_estimate_without_explicit_airports_is_unchanged():
     # Parent formula: (8 + 16) * ceil(639 / 10) + 2 * 60 = 1656.
     codes = [f"D{index:03d}" for index in range(639)]
-    assert request_estimate(codes, 8, 16, home_airports=4, max_candidates=60) == 1656
+    assert request_estimate(codes, 8, 16, origin_count=4, max_candidates=60) == 1656
 
 
 # --- Which airports are explicit ---------------------------------------------
@@ -295,7 +295,7 @@ def test_added_codes_join_the_countries_and_are_explicit():
 
     assert {a.iata for a in plan.request.destinations} == {"LIS", "OPO", "MAD"}
     assert plan.request.explicit == frozenset({"MAD"})
-    # 1 home: batches of 10; 2 depart + 2 return dates; 3 candidates.
+    # 1 origin: batches of 10; 2 depart + 2 return dates; 3 candidates.
     assert plan.estimated_requests == 4 * (1 + 1) + 2 * 3
 
 
@@ -347,5 +347,5 @@ def test_broad_choices_have_no_explicit_airports():
     assert plan.request.explicit == frozenset()
     assert browser.request.explicit == frozenset()
     assert plan.estimated_requests == request_estimate(
-        tuple("ABC"), 2, 2, home_airports=1, max_candidates=3
+        tuple("ABC"), 2, 2, origin_count=1, max_candidates=3
     )

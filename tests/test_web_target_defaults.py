@@ -30,7 +30,7 @@ def browser_with_target(choice, runner):
             return_days=("sun",),
             min_nights=2,
             max_nights=2,
-            home=("FRA",),
+            origins=("FRA",),
             destination=choice,
             center=KARLSRUHE,
             settings=SearchSettings(),

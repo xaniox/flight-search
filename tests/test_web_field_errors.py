@@ -2,8 +2,8 @@
 
 web.py maps the query field of the core error to the name of
 the form field and sends it as ``field`` beside ``error``; without a field the
-answer has none. Estimate and start answer alike. ``home``
-and ``origins`` → ``from``, ``regions`` → ``destination``; the one field
+answer has none. Estimate and start answer alike. ``origins`` → ``from``,
+``regions`` → ``destination``; the one field
 ``destination`` stands for the whole destination picker.
 """
 

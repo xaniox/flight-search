@@ -46,7 +46,8 @@ def _roundtrip_args(*extra):
 
 
 def _search(*extra):
-    return cli._select_airports(_roundtrip_args(*extra))
+    args = _roundtrip_args(*extra)
+    return cli._select_airports(args, cli._roundtrip_query(args).origins)
 
 
 # --- select_destinations ---------------------------------------------------

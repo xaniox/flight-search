@@ -41,7 +41,7 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 | | `candidates.py` | candidates and per-city shortlist |
 | | `detail.py` | confirmation, eligibility, ranking, round-trip fare comparison, their cache keys |
 | | `combine.py` | `FlightOption`/`Itinerary` model, filters, open-jaw combination |
-| | `leg_options.py` | cache-or-fetch of one leg: budget charge, cancel check |
+| | `leg_options.py` | cache-or-fetch of one leg: budget charge, cancel check; `flight_airports` turns the trip's sides (`trip_origins`, `trip_destinations`) and the `Direction` (`out` away from the trip's origins, `ret` back to them) into the flight's `origins` and `destinations`, the names `LegTransport` and `fli_api.fetch_leg` take |
 | | `destinations.py`, `dates.py`, `windows.py` | destination choice, date pairs, time windows |
 | | `search_setup.py` | `SearchInputError`, field-tagged parse helpers, cache and budget factory |
 | Provider | `fli_api.py` | the only module importing `fli`: batch caps, `RequestBudget`, conversion to project types, provider errors, catalogues, booking token, booking-response parsing |
@@ -70,7 +70,7 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 
 ### One-way
 
-`oneway.prepare_oneway` plans fetches with the same `plan_batches` (explicit destinations alone); `oneway.run_oneway` runs them in a thread pool with the same abort thresholds, groups results by city and adds fresh cached single-airport fetches for cities already in the result (`oneway.load_cached`). One-way shares fetch, cache and filters with round trip but is its own core ([ADR 0006](adr/0006-one-search-core-for-cli-and-browser.md)). Its cache key is `discover.batch_key` with the origins sorted, so it shares a round-trip outbound discovery entry only when the round trip's home airports are given in sorted order.
+`oneway.prepare_oneway` plans fetches with the same `plan_batches` (explicit destinations alone); `oneway.run_oneway` runs them in a thread pool with the same abort thresholds, groups results by city and adds fresh cached single-airport fetches for cities already in the result (`oneway.load_cached`). One-way shares fetch, cache and filters with round trip but is its own core ([ADR 0006](adr/0006-one-search-core-for-cli-and-browser.md)). Its cache key is `discover.batch_key` with the origins sorted, so it shares a round-trip outbound discovery entry only when the round trip's origins are given in sorted order.
 
 ### Browser search with polling
 

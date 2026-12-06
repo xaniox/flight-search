@@ -57,7 +57,7 @@ def test_roundtrip_matrix_keeps_estimates_per_outbound_origin_and_prefers_checke
             return_days=("sat", "sun"),
             min_nights=1,
             max_nights=2,
-            home=("FRA", "STR"),
+            origins=("FRA", "STR"),
             destination=DestinationChoice(region="europe"),
             center=KARLSRUHE,
             settings=SearchSettings(currency="EUR"),
@@ -229,7 +229,7 @@ def test_a_long_roundtrip_matrix_stays_small():
     result = result_with([], {})
     request = replace(
         result.request,
-        home=("FRA", "STR"),
+        origins=("FRA", "STR"),
         destinations=tuple(
             airport(code, "XX", municipality=f"City {code}") for code in codes
         ),
@@ -249,7 +249,7 @@ def test_a_long_roundtrip_matrix_stays_small():
         requests=0,
         outbound_prices={
             (origin, code, day): 40.0 + index % 5
-            for origin in request.home
+            for origin in request.origins
             for code in codes
             for index, day in enumerate(days)
         },

@@ -27,7 +27,7 @@ def catalogs(configured_regions):
             return_days=("sun",),
             min_nights=2,
             max_nights=2,
-            home=("FRA",),
+            origins=("FRA",),
             destination=DestinationChoice(codes=("LIS", "SXB")),
             center=KARLSRUHE,
             settings=SearchSettings(),

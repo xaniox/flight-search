@@ -45,9 +45,9 @@ class RoundtripError(SearchInputError):
 # otherwise allocate millions of pairs before any check.
 MAX_DATE_PAIRS = 100_000
 # Origins are never split and Google takes 14 airports per request; with 8
-# home airports a batch still holds 6 destinations, more would multiply
-# the requests (ADR 0002).
-MAX_HOME_AIRPORTS = 8
+# origins a batch still holds 6 destinations, more would multiply the
+# requests (ADR 0002).
+MAX_ROUNDTRIP_ORIGINS = 8
 
 
 class RoundtripDatePairError(RoundtripError):
@@ -70,7 +70,7 @@ class RoundtripQuery:
     return_days: tuple[str, ...]
     min_nights: int
     max_nights: int
-    home: tuple[str, ...]
+    origins: tuple[str, ...]
     destination: DestinationChoice | BrowserDestinationChoice
     center: Coordinate
     settings: SearchSettings
@@ -102,30 +102,30 @@ class RoundtripPlan:
 
     @property
     def origins(self) -> tuple[str, ...]:
-        return self.request.home
+        return self.request.origins
 
 
 def resolve_roundtrip_destinations(
-    home: tuple[str, ...],
+    origins: tuple[str, ...],
     choice: DestinationChoice | BrowserDestinationChoice,
     *,
     center: Coordinate,
     airport_loader: AirportLoader,
-    warn_missing_home: bool = False,
+    warn_unknown_origins: bool = False,
 ) -> tuple[tuple[AirportInfo, ...], list[str]]:
     airports = airport_loader(include_small=True)
     warnings = []
-    if warn_missing_home:
+    if warn_unknown_origins:
         known = {airport.iata for airport in airports}
         warnings.extend(
             f"Unknown or unsupported airport code: {code}"
-            for code in home
+            for code in origins
             if code not in known
         )
-    if not home:
+    if not origins:
         raise ValueError("At least one home airport is required")
 
-    choice = replace(choice, exclude_codes=choice.exclude_codes | frozenset(home))
+    choice = replace(choice, exclude_codes=choice.exclude_codes | frozenset(origins))
     destinations, destination_warnings = select_destinations(
         choice, airports=airports, center=center
     )
@@ -187,26 +187,29 @@ def prepare_roundtrip(
         raise RoundtripError(
             "No departure and return dates in the range match the weekdays and nights."
         )
-    home = query.home
-    if not home:
-        raise RoundtripError("At least one home airport is required.", field="home")
-    if len(home) > MAX_HOME_AIRPORTS:
+    origins = query.origins
+    if not origins:
+        raise RoundtripError("At least one home airport is required.", field="origins")
+    if len(origins) > MAX_ROUNDTRIP_ORIGINS:
         raise RoundtripError(
-            f"At most {MAX_HOME_AIRPORTS} home airports can be searched at once; "
+            f"At most {MAX_ROUNDTRIP_ORIGINS} home airports can be searched at once; "
             "Google accepts 14 airports per request.",
-            field="home",
+            field="origins",
         )
-    for code in home:
+    for code in origins:
         try:
             resolve_airport(code)
         except ValueError as exc:
             raise RoundtripError(
-                f"Unknown home airport code {code}.", field="home"
+                f"Unknown home airport code {code}.", field="origins"
             ) from exc
 
     if destination_resolver is None:
         destinations, warnings = resolve_roundtrip_destinations(
-            home, query.destination, center=query.center, airport_loader=airport_loader
+            origins,
+            query.destination,
+            center=query.center,
+            airport_loader=airport_loader,
         )
     else:
         destinations, warnings = destination_resolver()
@@ -218,12 +221,12 @@ def prepare_roundtrip(
         )
 
     explicit = explicit_codes(query.destination) & {a.iata for a in destinations}
-    batch_size = destination_batch_size(len(home), query.batch_size)
+    batch_size = destination_batch_size(len(origins), query.batch_size)
     estimated_requests = request_estimate(
         [a.iata for a in destinations],
         depart_count,
         return_count,
-        home_airports=len(home),
+        origin_count=len(origins),
         batch_size=batch_size,
         max_candidates=query.max_candidates,
         explicit=explicit,
@@ -238,7 +241,7 @@ def prepare_roundtrip(
     )
     depart_dates, return_dates = unique_dates(pairs)
     request = SearchRequest(
-        home=home,
+        origins=origins,
         destinations=destinations,
         pairs=tuple(pairs),
         depart_window=depart_window,
@@ -273,12 +276,12 @@ def uncached_requests(plan: RoundtripPlan, cache: Cache) -> int:
     depends on the outcome of discovery.
     """
     request = plan.request
-    size = destination_batch_size(len(request.home), request.batch_size)
+    size = destination_batch_size(len(request.origins), request.batch_size)
     batches, singles = plan_batches(
         (a.iata for a in request.destinations), request.explicit, size
     )
     jobs = discovery_jobs(
-        request.home,
+        request.origins,
         batches,
         singles,
         plan.depart_dates,

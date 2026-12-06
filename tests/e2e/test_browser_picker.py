@@ -440,7 +440,7 @@ def test_focus_and_the_active_row_stay_visible_in_forced_colors(
 # Phone width.
 
 
-@pytest.mark.parametrize("app_url", [{"home": ("MUC",)}], indirect=True)
+@pytest.mark.parametrize("app_url", [{"origins": ("MUC",)}], indirect=True)
 def test_a_picker_with_one_chip_stays_on_one_line_at_phone_width(
     page: Page, app_url: str
 ):
@@ -587,7 +587,7 @@ def test_a_long_chip_leaves_no_empty_line_below_it(
     assert search_bottom <= chip_bottom + 2, (chip_box, search)
 
 
-@pytest.mark.parametrize("app_url", [{"home": ("FRA", "BCN")}], indirect=True)
+@pytest.mark.parametrize("app_url", [{"origins": ("FRA", "BCN")}], indirect=True)
 def test_typed_text_beside_chips_gets_room_to_be_read(page: Page, app_url: str):
     page.set_viewport_size({"width": 1280, "height": 800})
     open_form(page, app_url)
@@ -626,7 +626,7 @@ def test_typed_text_beside_chips_gets_room_to_be_read(page: Page, app_url: str):
 # Single selection in the price matrix.
 
 
-@pytest.mark.parametrize("app_url", [{"home": ("FRA", "BCN")}], indirect=True)
+@pytest.mark.parametrize("app_url", [{"origins": ("FRA", "BCN")}], indirect=True)
 def test_matrix_departure_airport_is_a_single_picker_for_keyboard_and_pointer(
     page: Page, app_url: str, monkeypatch
 ):

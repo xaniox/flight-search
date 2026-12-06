@@ -46,7 +46,7 @@ def candidate(city, depart, ret):
 def result_with(shortlist, options, *, request=None):
     if request is None:
         request = SearchRequest(
-            home=("FRA",),
+            origins=("FRA",),
             destinations=LISBON.airports + ROME.airports,
             pairs=tuple(item.pair for item in shortlist),
             depart_window=DepartureWindow(after=time(17)),

@@ -120,8 +120,8 @@ def test_cached_leg_options_answers_from_the_cache_only(monkeypatch, tmp_path):
     assert leg_options.cached_leg_options(key, cache) is None
     fetched = leg_options.fetch_leg_options(
         key,
-        home=("FRA",),
-        codes=("PMI",),
+        trip_origins=("FRA",),
+        trip_destinations=("PMI",),
         day=FIFTH,
         direction="out",
         restrictions=None,
@@ -143,8 +143,8 @@ def test_cached_options_of_a_city_day_and_direction_send_no_request(
     recorder = recording(monkeypatch)
     cache = Cache(directory=tmp_path, ttl=HOUR)
     leg: dict[str, Any] = {
-        "home": ("FRA", "STR"),
-        "city_codes": ("BCN", "GRO", "REU"),
+        "origins": ("FRA", "STR"),
+        "airports": ("BCN", "GRO", "REU"),
         "day": TWELFTH,
         "direction": "ret",
         "restrictions": None,
@@ -383,7 +383,7 @@ def roundtrip_query(start: date, **changes) -> RoundtripQuery:
         "return_days": ("sun",),
         "min_nights": 2,
         "max_nights": 2,
-        "home": ("FRA",),
+        "origins": ("FRA",),
         "destination": DestinationChoice(region="europe"),
         "center": KARLSRUHE,
         "settings": SearchSettings(currency="EUR"),

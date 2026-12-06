@@ -9,7 +9,7 @@ from picker_controls import combobox, field, pick_single
 from playwright.sync_api import Page, expect
 
 
-@pytest.mark.parametrize("app_url", [{"home": ("FRA", "BCN")}], indirect=True)
+@pytest.mark.parametrize("app_url", [{"origins": ("FRA", "BCN")}], indirect=True)
 def test_oneway_matrix_pages_and_changes_origin_without_filtering_the_list(
     page: Page, app_url: str, monkeypatch
 ):

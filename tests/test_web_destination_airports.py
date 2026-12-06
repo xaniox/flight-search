@@ -43,7 +43,7 @@ def client_for(runner, destination=None):
             return_days=("sun",),
             min_nights=2,
             max_nights=2,
-            home=("FRA",),
+            origins=("FRA",),
             destination=destination or DestinationChoice(region="europe"),
             center=KARLSRUHE,
             settings=SearchSettings(),

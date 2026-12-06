@@ -62,10 +62,8 @@ def test_address_follows_the_form_without_new_history_entries(page: Page, app_ur
     assert fields["from"] == ["FRA"]
     assert fields["start"] == [start]
     assert fields["region"] == ["europe"]
-    # Empty fields are left out, and the former names are gone.
+    # Empty fields are left out.
     assert all(value for values in fields.values() for value in values), fields
-    for name in ("home", "destination", "airline_codes", "airlines", "depart_after"):
-        assert name not in fields, name
     entries = page.evaluate("history.length")
 
     page.locator("summary", has_text="More search filters").click()

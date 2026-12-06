@@ -61,7 +61,7 @@ _INT_FIELDS = frozenset({"min_nights", "max_nights"})
 # browser has no exclusive --dest.
 _DESTINATION_FIELDS = frozenset({"region", "countries", "dest"})
 # Body names whose core attribute has another name.
-_CORE_NAME = {"from": "home", "airlines": "airline_codes"}
+_CORE_NAME = {"from": "origins", "airlines": "airline_codes"}
 _ROUNDTRIP_FIELDS = _INT_FIELDS | {
     "return_days",
     "return_depart_after",
@@ -371,7 +371,7 @@ def _city_name(payload: dict, city_key: str) -> str:
 
 # The field of a core error in the form; the destination picker `destination`
 # stands for the three destination fields (ADR 0012).
-_FORM_FIELD = {"home": "from", "origins": "from", "regions": "destination"}
+_FORM_FIELD = {"origins": "from", "regions": "destination"}
 
 
 def _plan_settings(plan: RoundtripPlan | OnewayPlan) -> SearchSettings:
@@ -500,8 +500,10 @@ def _parse_fields(
         else:
             raise ValueError(f"Unknown search field: {name}.")
 
-    if "home" in changes:
-        changes["home"] = tuple(dict.fromkeys(code.upper() for code in changes["home"]))
+    if "origins" in changes:
+        changes["origins"] = tuple(
+            dict.fromkeys(code.upper() for code in changes["origins"])
+        )
     if _DESTINATION_FIELDS & changes.keys():
         source = defaults.destination
         regions = changes.pop("region", default_fields["region"])
@@ -543,7 +545,7 @@ def _oneway_query(
     else:
         regions, countries, airports, preset = (), frozenset(), (), source
     return OnewayQuery(
-        origins=query.home,
+        origins=query.origins,
         start=query.start,
         end=query.end,
         depart_days=query.depart_days,
@@ -782,7 +784,7 @@ def create_app(
             logger.debug(
                 "Plan: %s · %s to %s · %d date pairs, %d destinations · "
                 "%d per batch · estimated requests: %d (warning threshold: %d) · cache: %s",
-                ", ".join(search_request.home),
+                ", ".join(search_request.origins),
                 plan.start,
                 plan.end,
                 len(search_request.pairs),

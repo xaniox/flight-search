@@ -27,7 +27,7 @@ def test_batch_codes_respects_size():
     ]
 
 
-def test_airport_limit_leaves_room_for_home_airports():
+def test_airport_limit_leaves_room_for_the_origins():
     assert max_destinations(1) == 10
     assert max_destinations(4) == 10
     assert max_destinations(6) == 8
@@ -58,7 +58,7 @@ def test_discovery_batches_and_records_prices(monkeypatch, tmp_path):
     cache = Cache(directory=tmp_path, ttl=timedelta(0))
     result = run_discovery(
         destinations=("BCN", "MAD", "GRO"),
-        home=("FRA",),
+        origins=("FRA",),
         depart_dates=[date(2026, 11, 13)],
         return_dates=[date(2026, 11, 15)],
         depart_window=DepartureWindow(),
@@ -103,7 +103,7 @@ def test_discovery_applies_exact_departure_window(monkeypatch, tmp_path):
 
     result = run_discovery(
         destinations=("BCN",),
-        home=("FRA",),
+        origins=("FRA",),
         depart_dates=[date(2026, 11, 13)],
         return_dates=[],
         depart_window=DepartureWindow(after=datetime(2026, 1, 1, 18, 0).time()),
@@ -152,7 +152,7 @@ def _two_flight_detail(calls):
 def _discover(cache, *, depart_window, return_window, depart=True):
     return run_discovery(
         destinations=("BCN",),
-        home=("FRA",),
+        origins=("FRA",),
         depart_dates=[date(2026, 11, 13)] if depart else [],
         return_dates=[] if depart else [date(2026, 11, 15)],
         depart_window=depart_window,
@@ -329,8 +329,8 @@ def test_discovery_counts_old_format_entry_without_version_as_miss(
 
 
 def _failing_transport(monkeypatch, calls, error):
-    def fake_fetch_leg(home, codes, day, direction, restrictions, settings):
-        calls.append((tuple(home), tuple(codes), day, direction))
+    def fake_fetch_leg(origins, destinations, day, restrictions, settings):
+        calls.append((tuple(origins), tuple(destinations), day))
         raise error
 
     monkeypatch.setattr(fli_api, "fetch_leg", fake_fetch_leg)
@@ -339,7 +339,7 @@ def _failing_transport(monkeypatch, calls, error):
 def _discover_with_budget(cache, budget):
     return run_discovery(
         destinations=("BCN",),
-        home=("FRA",),
+        origins=("FRA",),
         depart_dates=[date(2026, 11, 13)],
         return_dates=[],
         depart_window=DepartureWindow(),
@@ -441,7 +441,7 @@ def _interrupted_discovery(monkeypatch, tmp_path, gate, transport, progress=None
     with pytest.raises(KeyboardInterrupt):
         run_discovery(
             destinations=("BCN",),
-            home=("FRA",),
+            origins=("FRA",),
             depart_dates=depart_dates,
             return_dates=[],
             depart_window=DepartureWindow(),
@@ -468,9 +468,9 @@ def test_ctrl_c_during_parallel_discovery_cancels_the_queued_requests(
     lock = Lock()
     calls = []
 
-    def transport(home, codes, day, direction, restrictions, settings):
+    def transport(origins, destinations, day, restrictions, settings):
         with lock:
-            calls.append((direction, day))
+            calls.append((origins, day))
             first = len(calls) == 1
         if not first:
             gate.hold()
@@ -496,9 +496,9 @@ def test_ctrl_c_while_the_discovery_submits_its_jobs_cancels_the_queued_ones(
     lock = Lock()
     calls = []
 
-    def transport(home, codes, day, direction, restrictions, settings):
+    def transport(origins, destinations, day, restrictions, settings):
         with lock:
-            calls.append((direction, day))
+            calls.append((origins, day))
         gate.hold()
         return []
 

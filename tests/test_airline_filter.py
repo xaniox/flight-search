@@ -156,7 +156,7 @@ def _option(route, day: date, hour: int, price: float, airlines) -> FlightOption
 
 
 # FRA-BCN and FRA-LIS are VY, STR-BCN and STR-LIS are FR in both directions.
-HOME = ("FRA", "STR")
+ORIGINS = ("FRA", "STR")
 DESTINATIONS = (
     airport("BCN", "ES", "EU", municipality="Barcelona", lat=41.30, lon=2.08),
     airport("LIS", "PT", "EU", municipality="Lisbon", lat=38.77, lon=-9.13),
@@ -166,7 +166,7 @@ PAIRS = (DatePair(date(2027, 3, 5), date(2027, 3, 7)),)
 
 def _request(**changes) -> SearchRequest:
     values: dict[str, Any] = {
-        "home": HOME,
+        "origins": ORIGINS,
         "destinations": DESTINATIONS,
         "pairs": PAIRS,
         "depart_window": DepartureWindow(),
@@ -452,7 +452,7 @@ def _discover(monkeypatch, cache, calls, **filter_args):
     use_provider(monkeypatch, _discovery_fake(calls))
     return run_discovery(
         destinations=("ATH", "HER"),
-        home=("FRA",),
+        origins=("FRA",),
         depart_dates=[DAY],
         return_dates=[],
         depart_window=DepartureWindow(after=time(15, 0)),

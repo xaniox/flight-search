@@ -170,7 +170,7 @@ def test_deep_search_never_refetches_a_confirmed_city_day_direction(
     original = detail.fetch_options
 
     def counting(**kwargs):
-        fetched.append((kwargs["city_codes"], kwargs["day"], kwargs["direction"]))
+        fetched.append((kwargs["airports"], kwargs["day"], kwargs["direction"]))
         return original(**kwargs)
 
     monkeypatch.setattr(search, "fetch_options", counting)
@@ -219,7 +219,7 @@ def real_app(*, extra_airports=(), **options):
         return_days=("sun",),
         min_nights=2,
         max_nights=2,
-        home=("FRA",),
+        origins=("FRA",),
         destination=DestinationChoice(region="europe"),
         center=KARLSRUHE,
         settings=SearchSettings(currency="EUR"),

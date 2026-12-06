@@ -136,8 +136,8 @@ def test_roundtrip_output_matches_golden(case, offline, capsys, monkeypatch):
 
 
 def test_discovery_abort_reports_the_causes(offline, capsys, monkeypatch):
-    def fail(home, codes, day, direction, *args):
-        if direction == "out" and list(codes) == ["GRO"]:
+    def fail(origins, destinations, day, *args):
+        if list(destinations) == ["GRO"]:
             raise fli_api.ProviderError(
                 "Search page carried no ds:1 payload",
                 status_code=None,
