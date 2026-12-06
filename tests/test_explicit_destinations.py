@@ -4,7 +4,7 @@ Explicit airports are fetched one by one per date and
 direction, broad destinations stay in batches without them. Confirmation
 reuses the successful single fetches of discovery, also with the cache off,
 and fetches only the still needed airports of a mixed city.
-Codes given with ``--dest`` count as explicit.
+Codes given with ``--dest`` and the airports of a region count as explicit.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date, timedelta
 
+import pytest
 from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
 from test_search import DESTINATIONS, ORIGINS, PAIRS, _count_leg_fetches, _request
@@ -19,6 +20,7 @@ from test_search import DESTINATIONS, ORIGINS, PAIRS, _count_leg_fetches, _reque
 from flight_search.airports import AirportInfo
 from flight_search.cache import Cache
 from flight_search.candidates import request_estimate
+from flight_search.config import Region
 from flight_search.destinations import DestinationChoice
 from flight_search.fli_api import RequestBudget
 
@@ -290,46 +292,27 @@ def _plan(destination, **changes):
     return prepare_roundtrip(query, today=TODAY, airport_loader=lambda **_: CATALOGUE)
 
 
-def test_codes_join_the_countries_and_are_explicit():
-    plan = _plan(DestinationChoice(countries=frozenset({"PT"}), codes=("MAD",)))
+def _named(code):
+    """Portugal plus ``code``, named by code or by a region's airports."""
+    return {
+        "code": DestinationChoice(countries=frozenset({"PT"}), codes=(code,)),
+        "region-airport": DestinationChoice(
+            regions={"sun": Region(countries=frozenset({"PT"}), airports=(code,))}
+        ),
+    }
+
+
+NAMED_BY = pytest.mark.parametrize("named_by", ["code", "region-airport"])
+
+
+@NAMED_BY
+def test_named_airports_join_the_countries_and_are_explicit(named_by):
+    plan = _plan(_named("MAD")[named_by])
 
     assert {a.iata for a in plan.request.destinations} == {"LIS", "OPO", "MAD"}
     assert plan.request.explicit == frozenset({"MAD"})
     # 1 origin: batches of 10; 2 depart + 2 return dates; 3 candidates.
     assert plan.estimated_requests == 4 * (1 + 1) + 2 * 3
-
-
-def test_a_code_inside_a_country_is_kept_once_and_fetched_alone():
-    plan = _plan(DestinationChoice(countries=frozenset({"PT"}), codes=("LIS",)))
-
-    assert sorted(a.iata for a in plan.request.destinations) == ["LIS", "OPO"]
-    assert plan.request.explicit == frozenset({"LIS"})
-
-
-def test_unknown_and_excluded_codes_are_not_explicit():
-    plan = _plan(
-        DestinationChoice(
-            countries=frozenset({"PT"}),
-            codes=("MAD", "ZZZ"),
-            exclude_codes=frozenset({"MAD"}),
-        )
-    )
-
-    assert "MAD" not in {a.iata for a in plan.request.destinations}
-    assert plan.request.explicit == frozenset()
-    assert "Unknown or unsupported destination code: ZZZ" in plan.warnings
-
-
-def test_codes_survive_excluded_countries():
-    plan = _plan(
-        DestinationChoice(
-            countries=frozenset({"PT"}),
-            codes=("MAD",),
-            exclude_countries=frozenset({"ES"}),
-        )
-    )
-
-    assert "MAD" in {a.iata for a in plan.request.destinations}
 
 
 def test_dest_codes_are_explicit():

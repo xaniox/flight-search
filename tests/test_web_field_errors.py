@@ -33,12 +33,20 @@ def test_missing_origin_is_reported_at_the_origin_field(mode):
 
 
 @pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
-def test_missing_destination_is_reported_at_the_destination_field(mode):
-    answer = answers({"type": mode, "region": [], "countries": [], "dest": []})
-    assert answer == {
-        "error": "No destination airports selected.",
-        "field": "destination",
-    }
+@pytest.mark.parametrize(
+    ("countries", "error"),
+    [
+        ([], "No destination airports selected."),
+        # The client shows only the text, so it carries the warnings.
+        (["UK"], "No destination airports selected. Unknown country code: UK."),
+    ],
+    ids=["empty", "unknown-code"],
+)
+def test_missing_destination_is_reported_at_the_destination_field(
+    mode, countries, error
+):
+    answer = answers({"type": mode, "region": [], "countries": countries, "dest": []})
+    assert answer == {"error": error, "field": "destination"}
 
 
 def test_nights_error_is_reported_at_the_max_nights_field():

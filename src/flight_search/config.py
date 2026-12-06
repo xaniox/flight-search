@@ -18,13 +18,15 @@ class Coordinate:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Region:
     """A named set of airports: those on its continents, in its countries or
-    within ``within_km`` of home (ADR 0016).
+    within ``within_km`` of home, and the ``airports`` it names (ADR 0016).
 
-    Continents are OurAirports' codes (``EU``, ``AS`` ...), countries ISO codes.
+    Continents are OurAirports' codes (``EU``, ``AS`` ...), countries ISO codes,
+    airports IATA codes; named airports are fetched alone (ADR 0004).
     """
 
     countries: frozenset[str] = frozenset()
     continents: frozenset[str] = frozenset()
+    airports: tuple[str, ...] = ()
     within_km: float | None = None
 
 

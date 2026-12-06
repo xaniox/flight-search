@@ -30,9 +30,11 @@ export default {
     // The field text while nothing is chosen.
     placeholder: String,
     single: Boolean,
-    // The form field it stands for, and its error, shown below the field.
+    // The form field it stands for, and its error, shown below the field;
+    // without an error, its `warning` stands there as a hint.
     name: { type: String, default: null },
     error: { type: String, default: null },
+    warning: { type: String, default: null },
   },
   emits: ['update:modelValue'],
   setup(props, { emit }) {
@@ -149,6 +151,9 @@ export default {
     return {
       labelId: `${id}-label`,
       errorId: computed(() => (props.error ? `error-${props.name}` : null)),
+      warningId: computed(() =>
+        !props.error && props.warning ? `warning-${props.name}` : null,
+      ),
       listId: `${id}-list`,
       state,
       shown,
@@ -199,7 +204,7 @@ export default {
           :aria-activedescendant="activeDescendant"
           :aria-labelledby="labelId"
           :aria-invalid="error ? 'true' : null"
-          :aria-describedby="errorId"
+          :aria-describedby="errorId || warningId"
           autocomplete="off"
           spellcheck="false"
           :placeholder="shown.chips.length ? null : placeholder"
@@ -289,6 +294,9 @@ export default {
         </template>
       </div>
       <p v-if="error" :id="errorId" class="field-error">{{ error }}</p>
+      <p v-else-if="warning" :id="warningId" class="field-warning">
+        {{ warning }}
+      </p>
     </div>
   `,
 };

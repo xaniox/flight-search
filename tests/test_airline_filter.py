@@ -31,7 +31,12 @@ from fake_flights import (
     use_provider,
     with_airline,
 )
-from test_cli_golden import AIRPORTS, BASE_ARGS, REGION_ARGS, FrozenDate
+from test_cli_golden import (
+    BASE_ARGS,
+    REGION_ARGS,
+    FrozenDate,
+    load_golden_airports,
+)
 
 from flight_search import cli
 from flight_search.cache import Cache
@@ -53,7 +58,7 @@ README = Path(__file__).resolve().parent.parent / "README.md"
 def offline(monkeypatch, tmp_path):
     """The offline setup of the golden-master test of ``roundtrip``."""
     use_provider(monkeypatch, fake_detail_results)
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", load_golden_airports)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")
     monkeypatch.setenv("LINES", "40")
@@ -672,7 +677,7 @@ def test_no_allow_codeshare_wins_over_the_config(monkeypatch, offline, xdg_confi
 def test_the_airports_command_ignores_the_roundtrip_only_airline_keys(
     monkeypatch, capsys, xdg_config_home
 ):
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", load_golden_airports)
     _write_config(xdg_config_home, 'airlines = ["A3"]\nallow_codeshare = true\n')
 
     assert _run(["airports", *REGION_ARGS]) == 0

@@ -80,13 +80,22 @@ def test_europe_takes_its_continent_and_its_countries():
             {"regions": {"near": Region(within_km=500.0)}},
             {"AMS", "IST", "LED", "TLV"},
         ),
+        (
+            {"regions": {"own": Region(continents=frozenset({"EU"}))}},
+            {"AMS", "LIS", "MAD"},
+        ),
     ],
-    ids=["countries", "region-countries", "within-km"],
+    ids=["countries", "region-countries", "within-km", "region-continents"],
 )
 def test_broad_choices_draw_from_the_pool(broad, expected):
     """Small airports count only with include_small, excluded countries never;
-    airports named by code come from the whole snapshot."""
-    everywhere = frozenset({"NL", "RU", "TR", "IL"})
+    airports named by code, directly or by a region, come from the whole
+    snapshot."""
+    everywhere = frozenset({"NL", "RU", "TR", "IL", "PT", "ES"})
+    named_by_region = {
+        **broad.get("regions", {}),
+        "named": Region(airports=("SML", "LED")),
+    }
 
     assert _codes(**broad) == expected
     assert _codes(**broad, include_small=True) == expected | {"SML"}
@@ -95,6 +104,9 @@ def test_broad_choices_draw_from_the_pool(broad, expected):
         "SML",
         "LED",
     }
+    assert _codes(
+        **{**broad, "regions": named_by_region}, exclude_countries=everywhere
+    ) == {"SML", "LED"}
 
 
 def test_within_km_is_measured_from_the_centre():

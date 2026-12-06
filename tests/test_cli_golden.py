@@ -33,6 +33,7 @@ from fake_flights import (
 )
 
 from flight_search import cli, fli_api
+from flight_search.config import EUROPE
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
 
@@ -50,6 +51,19 @@ AIRPORTS = (
     airport("STR", "DE", "EU", municipality="Stuttgart", lat=48.69, lon=9.22),
     airport("TLV", "IL", "AS", municipality="Tel Aviv", lat=32.01, lon=34.89),
 )
+# The real snapshot knows every country of europe; else each run would warn
+# about the missing ones (ADR 0016). One small airport per country, outside
+# every selection here, stands in for them.
+KNOWN_COUNTRIES = tuple(
+    airport(f"X{country}", country, type="small_airport")
+    for country in sorted(EUROPE.countries)
+)
+
+
+def load_golden_airports(include_small=False):
+    """The stand-in for ``cli.load_airports``: AIRPORTS and KNOWN_COUNTRIES."""
+    return AIRPORTS + KNOWN_COUNTRIES
+
 
 # Fridays 5, 12 and 19 March 2027 to the Sundays after them; "today" is fixed
 # well before, so the start date is never in the past.
@@ -80,7 +94,7 @@ class FrozenDate(date):
 @pytest.fixture
 def offline(monkeypatch, tmp_path):
     use_provider(monkeypatch, fake_detail_results)
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", load_golden_airports)
     # cli looks today up as ``date.today()`` on its module-level ``date``.
     monkeypatch.setattr(cli, "date", FrozenDate)
     # A fixed, colourless, non-interactive console.

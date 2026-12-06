@@ -18,7 +18,7 @@ from fake_flights import (
     flight_option,
     use_provider,
 )
-from test_cli_golden import AIRPORTS, BASE_ARGS, REGION_ARGS, FrozenDate
+from test_cli_golden import BASE_ARGS, REGION_ARGS, FrozenDate, load_golden_airports
 
 from flight_search import cli
 from flight_search.cache import Cache
@@ -121,7 +121,7 @@ def test_dicts_keep_every_old_key_with_its_value():
 def offline_roundtrip(monkeypatch, tmp_path):
     """The offline setup of the golden-master test of ``roundtrip``."""
     use_provider(monkeypatch, fake_detail_results)
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", load_golden_airports)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")
     monkeypatch.setenv("LINES", "40")
