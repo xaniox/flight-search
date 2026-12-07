@@ -3,6 +3,7 @@ import {
   cancelMarketCompare,
   closeMarketCompare,
   sameComparisonTarget,
+  setMarketCompareAdults,
   setMarketCompareThorough,
   startMarketCompare,
   useStore,
@@ -124,6 +125,7 @@ export default {
       start: () => startMarketCompare(store),
       cancel: () => cancelMarketCompare(store),
       setThorough: (value) => setMarketCompareThorough(store, value),
+      setAdults: (value) => setMarketCompareAdults(store, value),
     };
   },
   template: /* HTML */ `
@@ -141,7 +143,10 @@ export default {
         <template v-if="target.return">
           – {{ target.return.route }} · {{ dateLabel(target.return.date) }}
         </template>
-        · {{ money(target.shopping_total, target.currency) }}
+        <template v-if="target.shopping_total != null">
+          · {{ money(target.shopping_total, target.currency) }}
+        </template>
+        · {{ countLabel(target.adults, 'adult', 'adults') }}
       </p>
       <div v-if="itinerary.length" class="market-itinerary">
         <section v-for="entry in itinerary" :key="entry.label">
@@ -156,21 +161,38 @@ export default {
           </ul>
         </section>
       </div>
-      <label
-        v-if="comparison?.status !== 'running'"
-        class="check market-thorough"
-      >
-        <input
-          type="checkbox"
-          :checked="Boolean(dialog.thorough)"
-          @change="setThorough($event.target.checked)"
-        />
-        <span class="check-box"></span>
-        Thorough: check every vendor page a second time
-      </label>
+      <div class="market-options">
+        <label class="market-adults">
+          Adults
+          <select
+            class="market-adults-select"
+            :value="dialog.adults ?? ''"
+            :disabled="dialog.adults == null || dialog.starting || comparison?.status === 'running'"
+            @change="setAdults($event.target.value)"
+          >
+            <option v-if="dialog.adults == null" value="">…</option>
+            <option v-for="count in 9" :key="count" :value="count">
+              {{ count }}
+            </option>
+          </select>
+        </label>
+        <label
+          v-if="comparison?.status !== 'running'"
+          class="check market-thorough"
+        >
+          <input
+            type="checkbox"
+            :checked="Boolean(dialog.thorough)"
+            @change="setThorough($event.target.checked)"
+          />
+          <span class="check-box"></span>
+          Thorough: check every vendor page a second time
+        </label>
+      </div>
       <p v-if="dialog.estimate" class="market-estimate">
         {{ countLabel(dialog.estimate.markets, 'market', 'markets') }} · ≈ {{
-        dialog.estimate.requests }} search requests<template
+        dialog.estimate.requests }} search requests for {{
+        countLabel(dialog.adults, 'adult', 'adults') }}<template
           v-if="dialog.estimate.over_limit"
         >
           (above the request limit)</template

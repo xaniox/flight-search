@@ -6,6 +6,7 @@ Terms used in code, UI and documents. How things are built: [architecture](archi
 
 | Term | Meaning | Code name |
 |---|---|---|
+| Adults | The number of adults (1–9) a market comparison prices, defaulting to the search's adult count. | `ComparisonTarget.adults` |
 | Batch | One provider request covering all origins (home airports) and several broad destinations for one date and direction; origins are never split. Caps: [AGENTS.md](../AGENTS.md#hard-constraints); reasons: [ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md), [ADR 0004](adr/0004-broad-destinations-in-batches-named-airports-alone.md). | `fli_api.destination_batch_size`, `discover.plan_batches` |
 | Broad destination | A destination selected through a region or country; searched in batches. Opposite of an explicit destination. | |
 | Candidate | One city and date pair with an estimated price from discovery; the input of the shortlist. | `candidates.Candidate` |
@@ -30,7 +31,7 @@ Terms used in code, UI and documents. How things are built: [architecture](archi
 | Round trip | The round-trip CLI command and browser mode **Round trip**. `weekend` is its CLI alias, and also a built-in region (`europe` within `--max-distance-km`). | `roundtrip` |
 | One-way | The one-way CLI command, for onward and any other one-way flights; browser mode **One-way**. | `oneway` |
 | Market | One Google Flights market, identified by the two-letter `gl` code (usually a country) and selected through `SearchSettings.country`. Distinct from the destination countries of a search. | `markets.csv`, `markets.Market` |
-| Market comparison | An explicitly started browser job that prices one exact itinerary in every Google Flights market and ranks the cheapest vendor/OTA total. | `market_compare.py`, `booking_browser.py` |
+| Market comparison | An explicitly started browser job that prices one exact itinerary in every Google Flights market for a chosen number of adults (1–9) and ranks the cheapest vendor/OTA total. | `market_compare.py`, `booking_browser.py` |
 | Vendor price | A bookable OTA or airline-direct price read from Google's booking page; the shopping price is the fallback when the browser lookup fails. | `fli_api.parse_booking_offers` |
 | Thorough | The market-comparison option that always loads every eligible booking page a second time and merges both vendor lists. | `BookingBrowser(thorough=True)` |
 
@@ -40,5 +41,5 @@ The UI is English only, no translation layer ([ADR 0012](adr/0012-english-ui-wit
 
 - **Formats**: en-GB through `web_assets/format.js` (day before month, 24-hour clock, British spelling); native date inputs keep the browser locale.
 - **Error texts**: one English sentence, capital first letter and full stop, written once in the core and shown at the field in the browser and by the CLI.
-- **Terms for new UI texts**: Home airports, Destinations, Departure days, Return days, Outbound after/before, Return after, Arrive home before, Complete pairs, Outbound first, date pair, combination, Your combination, cheapest, Deep search, Confirm next n pairs, All days of this city, Fully searched, Price matrix, Departure airport, Destination city, Return flights, Compare markets, Market prices, Start comparison, Compare again, Cheapest market, current, Vendor, Google price, Thorough; matrix states Checked, Estimated, No flight, Excluded, Request failed; matrix views Destinations × outbound, Outbound × return.
+- **Terms for new UI texts**: Home airports, Destinations, Departure days, Return days, Outbound after/before, Return after, Arrive home before, Complete pairs, Outbound first, date pair, combination, Your combination, cheapest, Deep search, Confirm next n pairs, All days of this city, Fully searched, Price matrix, Departure airport, Destination city, Return flights, Compare markets, Market prices, Start comparison, Compare again, Cheapest market, current, Vendor, Google price, Adults, Thorough; matrix states Checked, Estimated, No flight, Excluded, Request failed; matrix views Destinations × outbound, Outbound × return.
 - Not: "Matching return flights" (now "Return flights"), "weekend" as a browser mode.

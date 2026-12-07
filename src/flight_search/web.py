@@ -395,6 +395,21 @@ def _flag(value: object) -> bool:
     return value in (True, 1, "1", "true", "True", "on", "yes")
 
 
+def _adults_field(value: object, default: int) -> int:
+    """A whole number from 1 to 9; missing means the run's count."""
+    if value is None:
+        return default
+    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+        adults = int(value.strip())
+    elif type(value) is int:
+        adults = value
+    else:
+        adults = None
+    if adults is None or not 1 <= adults <= 9:
+        raise ValueError("adults must be a whole number from 1 to 9.")
+    return adults
+
+
 def _input_error(exc: ValueError) -> dict[str, str]:
     """The answer to invalid input: its text and, if known, the form field."""
     answer = {"error": str(exc)}
@@ -885,11 +900,16 @@ def create_app(
             value = fields.get(name)
             if value is not None and not isinstance(value, str):
                 return None, (jsonify(error=f"{name} must be a string."), 400)
+        settings = _plan_settings(run.plan)
+        try:
+            adults = _adults_field(fields.get("adults"), settings.adults)
+        except ValueError as exc:
+            return None, (jsonify(error=str(exc)), 400)
         try:
             target = market_compare.resolve_target(
                 run.result,
                 kind=kind,
-                settings=_plan_settings(run.plan),
+                settings=settings,
                 row=fields.get("row"),
                 outbound=fields.get("outbound"),
                 return_id=fields.get("return"),
@@ -897,7 +917,7 @@ def create_app(
             )
         except market_compare.UnknownTarget as exc:
             return None, (jsonify(error=str(exc)), 404)
-        return target, None
+        return replace(target, adults=adults), None
 
     @app.get("/api/searches/<search_id>/market-comparison")
     def market_comparison_estimate(search_id: str):
@@ -907,7 +927,7 @@ def create_app(
         target, failure = comparison_target(run, request.args)
         if failure:
             return failure
-        settings = _plan_settings(run.plan)
+        settings = replace(_plan_settings(run.plan), adults=target.adults)
         markets = market_compare.load_markets()
         thorough = _flag(request.args.get("thorough"))
         plan = market_compare.plan_market_comparison(target, markets, thorough=thorough)
@@ -941,7 +961,7 @@ def create_app(
         target, failure = comparison_target(run, fields)
         if failure:
             return failure
-        settings = _plan_settings(run.plan)
+        settings = replace(_plan_settings(run.plan), adults=target.adults)
         markets = market_compare.load_markets()
         thorough = _flag(fields.get("thorough"))
         plan = market_compare.plan_market_comparison(target, markets, thorough=thorough)

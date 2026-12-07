@@ -57,6 +57,11 @@ Rules for every change to flight-search, by humans or agents.
 - No per-project Ruff settings without a reason.
 - Before adding a dependency, compare the realistic options against primary
   sources; record the choice in an ADR when it shapes the architecture.
+- Superpowers artifacts (brainstorming designs, implementation plans, task
+  briefs, reports, ledgers, review packages) are ephemeral working notes. Keep
+  them out of the repository or under the git-ignored `.superpowers/`; never
+  commit them. The only lasting design record is an ADR under `docs/adr/`
+  (see `docs/adr/INDEX.md`).
 
 ## Tests
 

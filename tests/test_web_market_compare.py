@@ -67,6 +67,7 @@ def test_estimate_and_start_rank_vendor_prices(monkeypatch):
         f"{path}/market-comparison?kind=pair&row={pair['id']}"
     ).get_json()
     assert estimate["markets"] == 2
+    assert estimate["target"]["adults"] == 1
     assert estimate["vendor_requests"] == 4
     assert estimate["vendor_requests_max"] == 8
     assert estimate["over_limit"] is True  # this client's max_requests is 1
@@ -81,6 +82,78 @@ def test_estimate_and_start_rank_vendor_prices(monkeypatch):
     assert comparison["winner"] in {"DE", "US"}
     assert comparison["phase"] == "done"
     assert all(market["confirmed_total"] == 160.0 for market in comparison["markets"])
+
+
+def test_a_comparison_prices_the_chosen_adult_count(monkeypatch):
+    seen = []
+
+    class RecordingBookingBrowser(FakeBookingBrowser):
+        def __init__(self, settings, **kwargs):
+            super().__init__(settings, **kwargs)
+            seen.append(settings.adults)
+
+    client = client_for(monkeypatch)
+    monkeypatch.setattr(market_compare, "BookingBrowser", RecordingBookingBrowser)
+    path = start_search(client, type="roundtrip")
+    pair = wait_for_final_state(client, path)["result"]["pairs"][0]
+
+    estimate = client.get(
+        f"{path}/market-comparison?kind=pair&row={pair['id']}&adults=2"
+    ).get_json()
+    assert estimate["target"]["adults"] == 2
+
+    response = client.post(
+        f"{path}/market-comparison",
+        json={"kind": "pair", "row": pair["id"], "adults": 2},
+    )
+    assert response.status_code == 202, response.get_json()
+    assert response.get_json()["target"]["adults"] == 2
+
+    comparison = wait_for_comparison(client, path, "done")
+    assert comparison["target"]["adults"] == 2
+    assert seen == [2]
+
+
+def test_oneway_estimate_accepts_adults(monkeypatch):
+    client = client_for(monkeypatch)
+    path = start_search(client, type="oneway")
+    row = wait_for_final_state(client, path)["result"]["cities"][0]["rows"][0]["id"]
+
+    estimate = client.get(
+        f"{path}/market-comparison?kind=oneway&row={row}&adults=2"
+    ).get_json()
+
+    assert estimate["target"]["adults"] == 2
+
+
+@pytest.mark.parametrize("adults", ["0", "10", "1.5", "two", "", "²"])
+def test_invalid_adults_are_400(monkeypatch, adults):
+    client = client_for(monkeypatch)
+    path = start_search(client, type="roundtrip")
+    wait_for_final_state(client, path)
+
+    response = client.get(
+        f"{path}/market-comparison",
+        query_string={"kind": "pair", "row": "missing", "adults": adults},
+    )
+
+    assert response.status_code == 400
+    assert response.get_json() == {
+        "error": "adults must be a whole number from 1 to 9."
+    }
+
+
+def test_a_boolean_adult_count_is_400(monkeypatch):
+    client = client_for(monkeypatch)
+    path = start_search(client, type="roundtrip")
+    wait_for_final_state(client, path)
+
+    response = client.post(
+        f"{path}/market-comparison",
+        json={"kind": "pair", "row": "missing", "adults": True},
+    )
+
+    assert response.status_code == 400
 
 
 def test_thorough_estimate_doubles_pages_and_passes(monkeypatch):
