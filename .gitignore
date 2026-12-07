@@ -17,3 +17,8 @@ results.json
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# Ephemeral agent working notes (superpowers designs, plans, briefs, reports,
+# ledgers); only ADRs under docs/adr/ persist.
+.superpowers/
+docs/superpowers/
