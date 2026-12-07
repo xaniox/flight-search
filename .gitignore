@@ -17,3 +17,7 @@ results.json
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# Agent working notes; rule in AGENTS.md § Conventions.
+.superpowers/
+docs/superpowers/

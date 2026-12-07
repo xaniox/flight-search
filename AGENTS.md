@@ -57,6 +57,10 @@ Rules for every change to flight-search, by humans or agents.
 - No per-project Ruff settings without a reason.
 - Before adding a dependency, compare the realistic options against primary
   sources; record the choice in an ADR when it shapes the architecture.
+- Agent working notes (brainstorming, plans, task briefs, reports, ledgers,
+  review packages) are ephemeral: keep them out of the repository or under the
+  git-ignored `.superpowers/`; never commit them. Their decisions belong in an
+  ADR or in the documents of the table above, not in the notes.
 
 ## Tests
 
