@@ -9,6 +9,7 @@ from gated_pool import Gate
 
 from flight_search import discover, fli_api
 from flight_search.cache import Cache
+from flight_search.combine import OPTION_ADAPTER
 from flight_search.config import SearchSettings
 from flight_search.discover import batch_codes, batch_key, run_discovery
 from flight_search.fli_api import RequestBudget, max_destinations
@@ -225,7 +226,7 @@ def test_discovery_caches_unfiltered_flights_of_batch(monkeypatch, tmp_path):
     )
 
     expected = [
-        option.to_dict()
+        OPTION_ADAPTER.dump_python(option, mode="json")
         for option in fake(["FRA"], ["BCN"], date(2026, 11, 13), None, SearchSettings())
     ]
     payloads = [

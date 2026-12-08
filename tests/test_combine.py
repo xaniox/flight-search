@@ -2,6 +2,7 @@ from datetime import date, datetime
 from itertools import pairwise
 
 from flight_search.combine import (
+    OPTION_ADAPTER,
     FlightOption,
     LegInfo,
     combine_itineraries,
@@ -113,18 +114,11 @@ def test_exact_window_filters():
     ] == [40]
 
 
-def test_option_roundtrip_serialisation():
-    option = make_option(
-        "SXB", "BCN", "2026-11-13T14:45:00", "2026-11-13T16:35:00", 88.0
-    )
-    restored = FlightOption.from_dict(option.to_dict())
-    assert restored == option
-
-
 def test_an_entry_without_the_operator_flag_reads_as_a_miss():
-    option = make_option(
-        "SXB", "BCN", "2026-11-13T14:45:00", "2026-11-13T16:35:00", 88.0
-    ).to_dict()
+    option = OPTION_ADAPTER.dump_python(
+        make_option("SXB", "BCN", "2026-11-13T14:45:00", "2026-11-13T16:35:00", 88.0),
+        mode="json",
+    )
     del option["legs"][0]["operating_airline_reported"]
 
     assert options_from_cache([option]) is None
