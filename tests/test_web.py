@@ -81,10 +81,10 @@ def confirmed_pair(request):
         depart_date=pair.depart,
         return_date=pair.ret,
         out=FlightOption(
-            100, "CHF", outbound.departure, outbound.arrival, 0, 180, (outbound,)
+            100, "CHF", outbound.departure, outbound.arrival, 0, 180, legs=(outbound,)
         ),
         ret=FlightOption(
-            90, "CHF", inbound.departure, inbound.arrival, 0, 180, (inbound,)
+            90, "CHF", inbound.departure, inbound.arrival, 0, 180, legs=(inbound,)
         ),
     )
 
