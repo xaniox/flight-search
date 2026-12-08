@@ -18,7 +18,6 @@ from threading import Event
 from typing import Protocol
 
 from flight_search.airports import AirportInfo, CityGroup, build_city_groups
-from flight_search.cache import Cache
 from flight_search.candidates import Candidate, build_candidates, select_candidates
 from flight_search.combine import FlightOption, Itinerary
 from flight_search.config import SearchSettings
@@ -35,11 +34,13 @@ from flight_search.detail import (
 from flight_search.discover import DiscoveryResult, plan_batches, run_discovery
 from flight_search.fli_api import RequestBudget, destination_batch_size
 from flight_search.leg_options import LegTransport, SearchCancelled, check_cancelled
+from flight_search.store import FlightStore, StoreError
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "CacheFailed",
     "FetchFailed",
     "OptionKey",
     "SearchProgress",
@@ -140,7 +141,7 @@ class SearchResult:
 def run_search(
     request: SearchRequest,
     *,
-    cache: Cache,
+    cache: FlightStore,
     budget: RequestBudget,
     progress: SearchProgress | None = None,
     cancel: Event | None = None,
@@ -259,7 +260,7 @@ def run_search(
     return load_known(result, cache)
 
 
-def load_known(result: SearchResult, cache: Cache) -> SearchResult:
+def load_known(result: SearchResult, cache: FlightStore) -> SearchResult:
     """Add each (city, day, direction) known without a fetch and confirm each
     pair both of whose directions are known then; sends no request.
 
@@ -360,19 +361,24 @@ def _unconfirmed(
     return [(candidate, key) for key, candidate in unconfirmed.items()]
 
 
-class FetchFailed(Exception):
-    """A fetch of ``fetch_unconfirmed`` failed; ``options`` were fetched before."""
+class FetchFailed[T](Exception):
+    """A fetch of a deep search failed; ``options`` were fetched before it."""
 
-    def __init__(self, options: dict[OptionKey, tuple[FlightOption, ...]]):
-        super().__init__("A fetch failed.")
+    def __init__(self, options: T, message: str = "A fetch failed.") -> None:
+        super().__init__(message)
         self.options = options
+
+
+class CacheFailed[T](FetchFailed[T], StoreError):
+    """The cache failed during a deep search: a ``StoreError`` with its cause
+    that keeps what was fetched before it, as the browser keeps it (ADR 0009)."""
 
 
 def fetch_unconfirmed(
     result: SearchResult,
     candidates: Sequence[Candidate],
     *,
-    cache: Cache,
+    cache: FlightStore,
     budget: RequestBudget,
     cancel: Event | None = None,
     progress: Callable[[int], None] | None = None,
@@ -411,6 +417,10 @@ def fetch_unconfirmed(
                 )
             except SearchCancelled:
                 break
+            except StoreError as exc:
+                # A failing cache ends the job with its cause (ADR 0017) and,
+                # like a failed fetch, keeps what came before it.
+                raise CacheFailed(options, str(exc)) from exc
             except Exception as exc:
                 # Any failed fetch ends the job but keeps what came before it
                 # (ADR 0009); the caller logs the cause, a programming

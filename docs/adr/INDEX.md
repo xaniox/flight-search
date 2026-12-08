@@ -32,3 +32,4 @@
 | [ADR 0014 · Types checked with ty](0014-types-checked-with-ty.md) | Accepted |
 | [ADR 0015 · Browser-based OTA vendor prices for one itinerary](0015-browser-ota-vendor-prices.md) | Proposed |
 | [ADR 0016 · Destinations are the union of regions, countries and airports](0016-destinations-are-the-union-of-regions-countries-and-airports.md) | Accepted |
+| [ADR 0017 · Provider answers are kept in SQLite as an append-only history](0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md) | Proposed |

@@ -6,7 +6,6 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 from flight_search.airports import load_airports
-from flight_search.cache import Cache
 from flight_search.candidates import request_estimate
 from flight_search.config import Coordinate, SearchSettings
 from flight_search.dates import (
@@ -37,6 +36,7 @@ from flight_search.search_setup import (
     checked_clock,
     parse_airline_codes,
 )
+from flight_search.store import FlightStore
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 
@@ -275,7 +275,7 @@ def prepare_roundtrip(
     )
 
 
-def uncached_requests(plan: RoundtripPlan, cache: Cache) -> int:
+def uncached_requests(plan: RoundtripPlan, cache: FlightStore) -> int:
     """The estimate with only the discovery fetches not fresh in the cache.
 
     The confirmations stay an upper bound: which of them the cache answers
@@ -296,5 +296,5 @@ def uncached_requests(plan: RoundtripPlan, cache: Cache) -> int:
         request.depart_window,
         request.return_window,
     )
-    discovery = sum(not cache.fresh(key) for *_, key in jobs)
+    discovery = sum(not cache.fresh(job) for job in jobs)
     return discovery + (request.max_candidates * 2 if batches else 0)

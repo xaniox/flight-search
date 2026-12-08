@@ -8,12 +8,12 @@ each fetch that reaches it, and the cache lives in ``tmp_path``.
 from __future__ import annotations
 
 import json
-import os
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from threading import Event
 from typing import Any
 
 from airport_factory import airport
+from cache_db import age
 from fake_flights import fake_detail_results, use_provider
 from test_cli_golden import BASE_ARGS, REGION_ARGS, offline  # noqa: F401
 from test_confirm_more import (
@@ -31,14 +31,13 @@ from test_web_deep_search import deep_url, launch_all, wait_for_completion
 
 from flight_search import cli, detail, leg_options, roundtrip
 from flight_search.airports import build_city_groups
-from flight_search.cache import Cache
 from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.deep_search import deep_search_choices, plan_deep_search
 from flight_search.destinations import DestinationChoice
-from flight_search.discover import batch_key
 from flight_search.fli_api import RequestBudget
 from flight_search.roundtrip import RoundtripQuery, prepare_roundtrip
 from flight_search.search import run_search
+from flight_search.store import LegQuery, open_store
 from flight_search.web import create_app
 
 HOUR = timedelta(hours=1)
@@ -67,73 +66,45 @@ def confirmed(result) -> set:
     return {(c.city.key, c.pair) for c in result.shortlist}
 
 
-def expire(directory, where=lambda key: True):
-    """Make the cache entries whose key matches older than any TTL used here."""
-    aged = 0
-    for path in directory.glob("*.json"):
-        entry = json.loads(path.read_text(encoding="utf-8"))
-        if not where(entry["key"]):
-            continue
-        created = datetime.fromisoformat(entry["created"]) - timedelta(days=2)
-        entry["created"] = created.isoformat()
-        path.write_text(json.dumps(entry), encoding="utf-8")
-        os.utime(path, (created.timestamp(), created.timestamp()))
-        aged += 1
-    assert aged, "no cache entry matched"
+def expire(directory, where="1", params=()):
+    """Make the cache fetches whose query matches older than any TTL used here.
+
+    ``where`` is a condition on the columns of ``leg_query``.
+    """
+    age(directory, where, params)
 
 
-def detail_entry(codes, day, direction):
-    def matches(key):
-        return (
-            key.get("phase") == "detail"
-            and key["city"] == list(codes)
-            and key["date"] == day.isoformat()
-            and key["direction"] == direction
-        )
-
-    return matches
+def leg_entry(codes, day, direction):
+    """The condition for the fetches of ``codes`` alone on ``day``, as a trip leg."""
+    side = "destinations" if direction == "out" else "origins"
+    return (
+        f"{side} = ? AND day = ? AND direction = ?",
+        (",".join(sorted(codes)), day.isoformat(), direction),
+    )
 
 
 # --- A pure cache lookup ---------------------------------------------------
 
 
-def test_cache_fresh_tells_a_fresh_entry_from_a_missing_or_expired_one(tmp_path):
-    cache = Cache(directory=tmp_path, ttl=HOUR)
-    key = {"phase": "detail", "city": ["PMI"]}
-
-    assert cache.fresh(key) is False
-    cache.put(key, [])
-    assert cache.fresh(key) is True
-    assert Cache(directory=tmp_path, ttl=HOUR, enabled=False).fresh(key) is False
-    assert Cache(directory=tmp_path, ttl=timedelta(0)).fresh(key) is False
-
-    expire(tmp_path)
-    assert cache.fresh(key) is False
-
-
 def test_cached_leg_options_answers_from_the_cache_only(monkeypatch, tmp_path):
     recorder = recording(monkeypatch)
-    cache = Cache(directory=tmp_path, ttl=HOUR)
-    settings = SearchSettings()
-    key = batch_key(("FRA",), ("PMI",), FIFTH, "out", settings, None)
-
-    assert leg_options.cached_leg_options(key, cache) is None
-    fetched = leg_options.fetch_leg_options(
-        key,
+    cache = open_store(tmp_path, ttl=HOUR)
+    query = LegQuery.for_trip(
         trip_origins=("FRA",),
         trip_destinations=("PMI",),
         day=FIFTH,
         direction="out",
         restrictions=None,
-        settings=settings,
-        cache=cache,
-        budget=RequestBudget(1),
+        settings=SearchSettings(),
     )
-    assert leg_options.cached_leg_options(key, cache) == fetched
+
+    assert leg_options.cached_leg_options(query, cache) is None
+    fetched = leg_options.fetch_leg_options(query, store=cache, budget=RequestBudget(1))
+    assert leg_options.cached_leg_options(query, cache) == fetched
     assert len(recorder.calls) == 1
 
     expire(tmp_path)
-    assert leg_options.cached_leg_options(key, cache) is None
+    assert leg_options.cached_leg_options(query, cache) is None
     assert len(recorder.calls) == 1
 
 
@@ -141,7 +112,7 @@ def test_cached_options_of_a_city_day_and_direction_send_no_request(
     monkeypatch, tmp_path
 ):
     recorder = recording(monkeypatch)
-    cache = Cache(directory=tmp_path, ttl=HOUR)
+    cache = open_store(tmp_path, ttl=HOUR)
     leg: dict[str, Any] = {
         "origins": ("FRA", "STR"),
         "airports": ("BCN", "GRO", "REU"),
@@ -163,7 +134,7 @@ def test_cached_oneway_matches_the_fetch_without_a_request(monkeypatch, tmp_path
     plan = _prepare()
     transport = Transport()
     use_provider(monkeypatch, transport)
-    cache = Cache(directory=tmp_path, ttl=HOUR)
+    cache = open_store(tmp_path, ttl=HOUR)
 
     assert oneway.cached_oneway(plan, FRI, ("ATH",), cache) is None
     fetched = oneway.fetch_oneway(
@@ -183,7 +154,7 @@ def test_cached_oneway_matches_the_fetch_without_a_request(monkeypatch, tmp_path
 def searched(monkeypatch, tmp_path, **changes):
     """A per_city=1 search with an active cache in ``tmp_path``."""
     recording(monkeypatch)
-    cache = Cache(directory=tmp_path, ttl=HOUR)
+    cache = open_store(tmp_path, ttl=HOUR)
     request = _request(**{"per_city": 1, "pairs": SHARED_PAIRS, **changes})
     return run_search(request, cache=cache, budget=RequestBudget(1000)), cache
 
@@ -196,7 +167,7 @@ def test_a_new_search_loads_what_a_deep_search_of_a_city_cached(monkeypatch, tmp
 
     again = run_search(
         _request(per_city=1, pairs=SHARED_PAIRS),
-        cache=Cache(directory=tmp_path, ttl=HOUR),
+        cache=open_store(tmp_path, ttl=HOUR),
         budget=budget,
     )
 
@@ -235,7 +206,7 @@ def test_a_cached_leg_of_a_half_cached_pair_costs_no_request(monkeypatch, tmp_pa
 def test_an_expired_leg_counts_as_uncached(monkeypatch, tmp_path):
     first, cache = searched(monkeypatch, tmp_path)
     deep_search(first, PALMA, "all", cache=cache, budget=RequestBudget(1000))
-    expire(tmp_path, detail_entry(("PMI",), FOURTEENTH, "ret"))
+    expire(tmp_path, *leg_entry(("PMI",), FOURTEENTH, "ret"))
 
     again = run_search(
         _request(per_city=1, pairs=SHARED_PAIRS),
@@ -267,11 +238,13 @@ def test_a_city_without_a_phase_one_candidate_gets_nothing_from_the_cache(
 ):
     first, cache = searched(monkeypatch, tmp_path)
     deep_search(first, LISBON, "all", cache=cache, budget=RequestBudget(1000))
-    # Other batches miss the cached discovery, so Lisbon now has no price.
+    # Batches of two put Lisbon with Palma: (BCN, GRO), (LIS, PMI), (REU). They
+    # miss the cached discovery batches of three and the single Lisbon fetches
+    # of the deep search, so Lisbon now has no price.
     recording(monkeypatch, without_lisbon)
 
     again = run_search(
-        _request(per_city=1, pairs=SHARED_PAIRS, batch_size=1),
+        _request(per_city=1, pairs=SHARED_PAIRS, batch_size=2),
         cache=cache,
         budget=RequestBudget(1000),
     )
@@ -315,7 +288,7 @@ def test_a_new_oneway_search_loads_the_single_fetches_a_deep_search_cached(
     monkeypatch, tmp_path
 ):
     plan = _prepare(concurrency=1)
-    cache = Cache(directory=tmp_path / "cache", ttl=HOUR)
+    cache = open_store(tmp_path / "cache", ttl=HOUR)
     first = _run(monkeypatch, tmp_path, plan, Transport(), cache=cache)
     athens = city_key(plan, "Athens")
     deep = deep_oneway(first, plan, athens, cache)
@@ -332,7 +305,7 @@ def test_a_new_oneway_search_loads_the_single_fetches_a_deep_search_cached(
 
 def test_a_oneway_city_missing_from_the_result_is_not_loaded(monkeypatch, tmp_path):
     plan = _prepare(concurrency=1)
-    cache = Cache(directory=tmp_path / "cache", ttl=HOUR)
+    cache = open_store(tmp_path / "cache", ttl=HOUR)
     first = _run(monkeypatch, tmp_path, plan, Transport(), cache=cache)
     deep_oneway(first, plan, city_key(plan, "Rhodes"), cache)
     # Smaller batches miss the cached discovery; Rhodes has no rows now.
@@ -349,7 +322,7 @@ def test_oneway_estimate_counts_only_uncached_fetches(monkeypatch, tmp_path):
     oneway = _oneway()
     plan = _prepare(destination=_greece(codes=("SKG",)), concurrency=1)
     directory = tmp_path / "cache"
-    cache = Cache(directory=directory, ttl=HOUR)
+    cache = open_store(directory, ttl=HOUR)
 
     assert oneway.uncached_requests(plan, cache) == plan.estimated_requests
     _run(monkeypatch, tmp_path, plan, Transport(), cache=cache)
@@ -357,10 +330,10 @@ def test_oneway_estimate_counts_only_uncached_fetches(monkeypatch, tmp_path):
     assert oneway.uncached_requests(plan, cache) == 0
     reordered = _prepare(destination=_greece(codes=("SKG",)), origins=("PFO", "LCA"))
     assert oneway.uncached_requests(reordered, cache) == 0
-    off = Cache(directory=directory, ttl=HOUR, enabled=False)
+    off = open_store(directory, ttl=HOUR, enabled=False)
     assert oneway.uncached_requests(plan, off) == plan.estimated_requests
 
-    expire(directory, lambda key: key["date"] == FRI.isoformat())
+    expire(directory, "day = ?", (FRI.isoformat(),))
     # Friday's batch and Friday's single fetch of SKG.
     assert oneway.uncached_requests(plan, cache) == 2
 
@@ -404,7 +377,7 @@ def test_roundtrip_estimate_counts_only_uncached_discovery_fetches(
         today=date(2027, 1, 15),
         airport_loader=lambda *, include_small: AIRPORTS,
     )
-    cache = Cache(directory=tmp_path, ttl=HOUR)
+    cache = open_store(tmp_path, ttl=HOUR)
     confirmations = plan.request.max_candidates * 2
     days = len(plan.depart_dates) + len(plan.return_dates)
     per_day = (plan.estimated_requests - confirmations) // days
@@ -415,14 +388,8 @@ def test_roundtrip_estimate_counts_only_uncached_discovery_fetches(
 
     assert roundtrip.uncached_requests(plan, cache) == confirmations
     first_day = plan.depart_dates[0].isoformat()
-    expire(
-        tmp_path,
-        lambda key: (
-            key.get("phase") == "discover"
-            and key["date"] == first_day
-            and key["direction"] == "out"
-        ),
-    )
+    # The discovery batch of that day, not the confirmations.
+    expire(tmp_path, "day = ? AND direction = 'out' AND single = 0", (first_day,))
     assert roundtrip.uncached_requests(plan, cache) == confirmations + per_day
 
 

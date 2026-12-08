@@ -41,7 +41,10 @@ Rules for every change to flight-search, by humans or agents.
 - A change of a default, of the output or of the number of requests is named
   in the pull request description.
 - No backward compatibility for stored formats, links, saved forms, browser
-  data or APIs unless a maintainer asks: replace, do not migrate.
+  data or APIs unless a maintainer asks: replace, do not migrate. The
+  exception is data the tool keeps as history, the cache database: its
+  schema migrates in numbered steps, and a step never changes once it is on
+  `main` (ADR 0017).
 - `fli` is imported only in `src/flight_search/fli_api.py` (Ruff TID251). fli
   objects never leave it; it returns and raises project types only (ADR 0002).
 

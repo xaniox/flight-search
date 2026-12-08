@@ -4,14 +4,16 @@ from unittest.mock import Mock
 
 import pytest
 from airport_factory import airport
+from cache_db import age, cache_file
+from fake_flights import fake_detail_results
 
 from flight_search.airports import AirportInfo
-from flight_search.cache import Cache
 from flight_search.config import KARLSRUHE, SearchSettings
 from flight_search.dates import DatePair
 from flight_search.destinations import DestinationChoice
 from flight_search.fli_api import RequestBudget
 from flight_search.search import SearchRequest
+from flight_search.store import FlightStore, LegQuery
 
 TODAY = date(2026, 12, 1)
 LISBON = AirportInfo(
@@ -101,20 +103,48 @@ def test_prepare_roundtrip_rejects_past_start_before_loading_airports():
     airport_loader.assert_not_called()
 
 
-def test_create_search_resources_uses_the_supplied_cache_settings_and_limit(tmp_path):
+@pytest.mark.parametrize(
+    "fetch_age, readable",
+    [(timedelta(minutes=29), True), (timedelta(minutes=31), False)],
+)
+def test_create_search_resources_uses_the_supplied_cache_settings_and_limit(
+    tmp_path, fetch_age, readable
+):
     from flight_search.search_setup import create_search_resources
 
     cache, budget = create_search_resources(
-        cache_dir=tmp_path, cache_ttl="30m", cache_enabled=False, request_limit=4
+        cache_dir=tmp_path, cache_ttl="30m", cache_enabled=True, request_limit=4
     )
+    leg = LegQuery(
+        origins=("FRA",),
+        destinations=("LIS",),
+        day=TODAY,
+        direction="out",
+        restrictions=None,
+        settings=SearchSettings(),
+    )
+    cache.put_leg(leg, fake_detail_results(["FRA"], ["LIS"], TODAY, None, None))
+    age(tmp_path, by=fetch_age)
 
-    assert isinstance(cache, Cache)
-    assert cache.directory == tmp_path
-    assert cache.ttl == timedelta(minutes=30)
-    assert cache.enabled is False
+    assert isinstance(cache, FlightStore)
+    assert cache.active is True
+    assert cache_file(tmp_path).is_file()
+    assert (cache.leg(leg) is not None) is readable
+    cache.close()
     assert isinstance(budget, RequestBudget)
     assert budget.limit == 4
     assert budget.used == 0
+
+
+def test_create_search_resources_without_the_cache_opens_no_file(tmp_path):
+    from flight_search.search_setup import create_search_resources
+
+    cache, _ = create_search_resources(
+        cache_dir=tmp_path, cache_ttl="30m", cache_enabled=False, request_limit=4
+    )
+
+    assert cache.active is False
+    assert not cache_file(tmp_path).exists()
 
 
 def test_prepare_roundtrip_rejects_too_many_date_pairs_even_without_budget(monkeypatch):
