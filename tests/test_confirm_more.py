@@ -17,13 +17,13 @@ from test_search import _request
 from test_web import start_search, wait_for_final_state
 from test_web_deep_search import current_revision, deep_url, wait_for_completion
 
-from flight_search.cache import Cache
 from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.dates import DatePair
 from flight_search.destinations import DestinationChoice
 from flight_search.fli_api import RequestBudget
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.search import missing_fetches, next_candidates
+from flight_search.store import open_store
 
 BARCELONA = "metro:barcelona"
 PALMA = "city:ES:palma"
@@ -47,7 +47,7 @@ def searched(monkeypatch, tmp_path):
     from flight_search.search import run_search
 
     use_provider(monkeypatch, fake_detail_results)
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(1000)
     result = run_search(
         _request(per_city=1, pairs=SHARED_PAIRS), cache=cache, budget=budget
@@ -405,7 +405,7 @@ def searched_uncached(monkeypatch, tmp_path):
     from flight_search.search import run_search
 
     use_provider(monkeypatch, fake_detail_results)
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1), enabled=False)
+    cache = open_store(tmp_path, ttl=timedelta(hours=1), enabled=False)
     budget = RequestBudget(1000)
     result = run_search(
         _request(per_city=1, pairs=SHARED_PAIRS), cache=cache, budget=budget

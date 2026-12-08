@@ -13,7 +13,6 @@ from datetime import date
 from threading import Event
 
 from flight_search.airports import CityGroup, build_city_groups
-from flight_search.cache import Cache
 from flight_search.candidates import Candidate
 from flight_search.dates import DatePair
 from flight_search.fli_api import RequestBudget
@@ -25,6 +24,7 @@ from flight_search.oneway import (
     fetch_oneway,
 )
 from flight_search.search import (
+    CacheFailed,
     SearchResult,
     add_confirmed,
     fetch_unconfirmed,
@@ -32,6 +32,7 @@ from flight_search.search import (
     next_candidates,
     unpriced_candidate,
 )
+from flight_search.store import FlightStore, StoreError
 
 ROUNDTRIP_KINDS = ("next", "all", "pair")
 ONEWAY_KINDS = ("all",)
@@ -65,7 +66,7 @@ class RoundtripDeepSearch:
         self,
         result: SearchResult,
         *,
-        cache: Cache,
+        cache: FlightStore,
         budget: RequestBudget,
         cancel: Event,
         progress: Progress,
@@ -99,16 +100,20 @@ class OnewayDeepSearch:
         self,
         result: OnewayResult,
         *,
-        cache: Cache,
+        cache: FlightStore,
         budget: RequestBudget,
         cancel: Event,
         progress: Progress,
     ) -> list[tuple[date, str, OnewayOutcome]]:
         outcomes = []
         for done, (day, code) in enumerate(self.fetches, start=1):
-            outcome = fetch_oneway(
-                self.plan, day, (code,), cache=cache, budget=budget, cancel=cancel
-            )
+            try:
+                outcome = fetch_oneway(
+                    self.plan, day, (code,), cache=cache, budget=budget, cancel=cancel
+                )
+            except StoreError as exc:
+                # A failing cache ends the job and keeps what it fetched.
+                raise CacheFailed(outcomes, str(exc)) from exc
             if outcome.skipped:
                 break
             # A failed fetch does not end the job, unlike a round trip, whose

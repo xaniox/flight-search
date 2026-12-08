@@ -656,7 +656,7 @@ def test_help_shows_the_cache_dir_from_the_file(capsys, xdg_config_home):
     assert _run(["roundtrip", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
     assert f"(default: {Path('~/fs-cache').expanduser()})" in out
-    assert "~/.cache/flight-search" not in out
+    assert "~/.local/share/flight-search" not in out
 
 
 def _help_option_line(help_text: str, option: str) -> str:
@@ -731,7 +731,7 @@ def test_help_without_a_file_keeps_the_builtin_defaults(capsys, xdg_config_home)
     capsys.readouterr()
     assert _run(["roundtrip", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
-    assert "(default: ~/.cache/flight-search)" in out
+    assert "(default: ~/.local/share/flight-search)" in out
     assert out.count("(default: True)") == 1  # only the cache switch
     assert out.count("(default: False)") >= 3
 

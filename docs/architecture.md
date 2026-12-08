@@ -9,7 +9,7 @@ How the `flight-search` CLI and its local browser app are built: which module ow
                                 ├─ search core (Python) ─┤     via fli, only in fli_api.py
  Browser ── HTTP ── web.py ─────┘          │             ├─ Google booking page (GetBookingResults)
  (Vue 3, web_assets/)  Flask + Waitress    │             │     via an offscreen Chrome in booking_browser.py
-                       on 127.0.0.1        ├─ JSON disk cache
+                       on 127.0.0.1        ├─ SQLite cache with history
                                            ├─ airport snapshot (data/airports.csv, data/metros.toml)
  config.toml ──────────────────────────────┘  read by cli.py as parser defaults
 ```
@@ -17,7 +17,7 @@ How the `flight-search` CLI and its local browser app are built: which module ow
 - **CLI** subcommands: [command line](../README.md#on-the-command-line).
 - **Browser app** `flight-search web`: a local single-user server; searches run as server-side jobs the page polls ([Browser](behaviour.md#browser), [ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
 - **Google Flights** is the only provider. Searching goes through the pinned `fli` library behind `fli_api.py`; the vendor phase of a market comparison loads Google's booking page in the offscreen Chrome of `booking_browser.py` and parses its response in `fli_api.py`. The import rule is in [AGENTS.md](../AGENTS.md#hard-constraints), the reasons in [ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md) and [ADR 0015](adr/0015-browser-ota-vendor-prices.md).
-- **Disk cache** of provider answers, shared by CLI, browser, deep search and estimates.
+- **Cache** of provider answers in one SQLite database that keeps every fetch, shared by CLI, browser, deep search and estimates ([ADR 0017](adr/0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md)).
 - **Config file** `config.toml`, whose keys are the CLI option names ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md), [Configuration](behaviour.md#configuration)).
 
 ## Modules by responsibility
@@ -37,17 +37,17 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 | | `oneway.py` | one-way core: plan, run, group by city, estimate |
 | | `deep_search.py` | plan, run and merge city-scoped follow-up jobs on a finished browser result |
 | | `market_compare.py` | exact-itinerary market comparison: target lookup, physical matching, market fan-out and ranking |
-| Search phases and domain rules | `discover.py` | discovery, the shared batch planner `plan_batches` and the discovery cache key `batch_key` |
+| Search phases and domain rules | `discover.py` | discovery, the shared batch planner `plan_batches`; each discovery job is a `store.LegQuery` |
 | | `candidates.py` | candidates and per-city shortlist |
-| | `detail.py` | confirmation, eligibility, ranking, round-trip fare comparison, their cache keys |
+| | `detail.py` | confirmation, eligibility, ranking, round-trip fare comparison |
 | | `combine.py` | `FlightOption`/`Itinerary` model, filters, open-jaw combination |
-| | `leg_options.py` | cache-or-fetch of one leg: budget charge, cancel check; `flight_airports` turns the trip's sides (`trip_origins`, `trip_destinations`) and the `Direction` (`out` away from the trip's origins, `ret` back to them) into the flight's `origins` and `destinations`, the names `LegTransport` and `fli_api.fetch_leg` take |
+| | `leg_options.py` | cache-or-fetch of one leg (`fetch_leg_options`) and the pure lookup `cached_leg_options`: budget charge, cancel check; `flight_airports` turns the trip's sides (`trip_origins`, `trip_destinations`) and the `Direction` (`out` away from the trip's origins, `ret` back to them) into the flight's `origins` and `destinations`, the names `LegTransport`, `fli_api.fetch_leg` and `store.LegQuery` take; `LegQuery.for_trip` builds a query through it |
 | | `destinations.py`, `dates.py`, `windows.py` | destination choice and region membership, date pairs, time windows |
-| | `search_setup.py` | `SearchInputError`, field-tagged parse helpers, cache and budget factory |
+| | `search_setup.py` | `SearchInputError`, field-tagged parse helpers, store and budget factory |
 | Provider | `fli_api.py` | the only module importing `fli`: batch caps, `RequestBudget`, conversion to project types, provider errors, catalogues, booking token, booking-response parsing |
 | | `booking_browser.py` | offscreen headful-Chrome vendor-page fetch and response capture; the second path to Google |
 | | `links.py` | offline Google Flights links through `fli_api` |
-| Data | `cache.py` | JSON disk cache |
+| Data | `store.py`, `sql/` | the flight store: `LegQuery`, `FareQuery`, `FlightStore`, `open_store`; statements in `sql/queries/*.sql`, schema steps in `sql/migrations/*.sql` |
 | | `airports.py`, `airport_timezones.py`, `refresh.py` | airport snapshot, metros and city groups; time zones; snapshot refresh |
 | | `markets.py` | vendored Google Flights market (`gl`) snapshot |
 | | `config.py` | constants, `Region` and the region `europe`, `SearchSettings` |
@@ -60,7 +60,7 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 
 1. `cli.main` picks the subcommand, loads `config.toml` for the commands it configures, and builds the parser with the file's keys as defaults. Conflicting destination options are a usage error ([ADR 0004](adr/0004-broad-destinations-in-batches-named-airports-alone.md)).
 2. `roundtrip.prepare_roundtrip` validates (limits per [AGENTS.md](../AGENTS.md#hard-constraints)), resolves destinations, plans batches and expands date pairs.
-3. The CLI creates `Cache` and `RequestBudget` once (`search_setup.create_search_resources`) and estimates the requests the cache cannot answer (`uncached_requests`). `--dry-run` prints the plan and returns here; otherwise an estimate above `--max-requests` stops the run ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)).
+3. The CLI opens the run's `FlightStore` and creates its `RequestBudget` (`search_setup.create_search_resources`); an enabled cache it cannot open stops the run with exit code 2 before any request. It estimates the requests the cache cannot answer (`uncached_requests`). `--dry-run` prints the plan and returns here; otherwise an estimate above `--max-requests` stops the run ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)).
 4. `search.run_search` ([ADR 0003](adr/0003-two-phase-search-for-separate-one-way-tickets.md)):
    - **Discovery** `discover.run_discovery`: every date × (batches + single fetches) in a thread pool. Each job goes through `leg_options.fetch_leg_options`, then the local window and airline filters. Aborts when failures pile up (thresholds in [Requests, failures and diagnostics](behaviour.md#requests-failures-and-diagnostics), shared with one-way).
    - **Shortlist** `candidates.build_candidates` + `select_candidates`.
@@ -70,7 +70,7 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 
 ### One-way
 
-`oneway.prepare_oneway` plans fetches with the same `plan_batches` (explicit destinations alone); `oneway.run_oneway` runs them in a thread pool with the same abort thresholds, groups results by city and adds fresh cached single-airport fetches for cities already in the result (`oneway.load_cached`). One-way shares fetch, cache and filters with round trip but is its own core ([ADR 0006](adr/0006-one-search-core-for-cli-and-browser.md)). Its cache key is `discover.batch_key` with the origins sorted, so it shares a round-trip outbound discovery entry only when the round trip's origins are given in sorted order.
+`oneway.prepare_oneway` plans fetches with the same `plan_batches` (explicit destinations alone); `oneway.run_oneway` runs them in a thread pool with the same abort thresholds, groups results by city and adds fresh cached single-airport fetches for cities already in the result (`oneway.load_cached`). One-way shares fetch, cache and filters with round trip but is its own core ([ADR 0006](adr/0006-one-search-core-for-cli-and-browser.md)). Its fetches are `store.LegQuery`s like those of round trip, so a one-way fetch and a round-trip fetch of the same airports, day, window and settings share one cache entry, in whatever order the airports were given.
 
 ### Browser search with polling
 
@@ -78,7 +78,7 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 |---|---|---|
 | Page load | `search-form.js` loads `/api/catalogs`; a link opened from outside fills its mode's form and replaces that mode's saved form, otherwise the form is restored from localStorage (`store.restoreForm`), with defaults from the catalogs | `web.catalogs`: airports, regions, countries, airlines, defaults in link field names, rolling dates from today |
 | Estimate | `store.updateEstimate` → `POST /api/estimate` | same parse and `prepare_*` as a start; `uncached_requests` → `{requests, over_limit, warnings}` |
-| Start | `store.submitSearch` → `POST /api/searches` | registers the run, starts a daemon thread, answers 202 `{id}` |
+| Start | `store.submitSearch` → `POST /api/searches` | opens the run's own store (an unusable cache answers 500 and starts nothing), registers the run, starts a daemon thread, answers 202 `{id}`; the store closes when the run ends |
 | Run | | `run_search` or `run_oneway` with the run as progress sink; on finish the run stores the core result and its payload, stamped with a new `revision` |
 | Poll | `api.pollSearch` reports progress while the run is running; then `store.showRun` takes the result. Later deep-search updates of that run go through `applyAnswer` (only a newer `revision`) and `takeState` (city actions) | `GET /api/searches/<id>`: status, phase and progress; once finished, `result` with its `revision` and the deep-search `actions`, which can change without a new revision |
 | Book | `store.bookingLink` forms `…/booking?outbound&return` from two content IDs | checks the combination and redirects to the link from `links.itinerary_url` |
@@ -90,7 +90,7 @@ The result payload holds rows with content IDs, sort keys, core rank and matrice
 City-scoped follow-up on a finished browser search, planned from that run's query and result, not from the form (kinds in the [glossary](glossary.md#terms); [ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
 
 - **Choices** `GET …/cities/<key>/deep-search` → `deep_search.deep_search_choices`: per kind the estimated requests, for round trip also the pairs; only for a finished search.
-- **Start** `POST …/deep-search` → `plan_deep_search` on the current result → one action per city (a second start for the same city is refused) → a daemon thread with an unlimited `RequestBudget`. The job fetches sequentially **without** a lock, then merges into the *current* result under the run's merge lock (parallel city jobs serialise there), rebuilds the payload and bumps the revision. Failures differ by mode: a round-trip job stops at a failed fetch (`FetchFailed`) and keeps what it fetched; a one-way job records the failure and goes on.
+- **Start** `POST …/deep-search` → `plan_deep_search` on the current result → one action per city (a second start for the same city is refused) → a daemon thread with its own store, opened from the server's cache settings before the 202 (an unusable cache answers 500), and an unlimited `RequestBudget`. The job fetches sequentially **without** a lock, then merges into the *current* result under the run's merge lock (parallel city jobs serialise there), rebuilds the payload and bumps the revision. Failures differ by mode: a round-trip job stops at a failed fetch (`FetchFailed`) and keeps what it fetched; a one-way job records the failure and goes on. A failing cache ends a job of either mode with the error and keeps what it fetched (`search.CacheFailed`, a `FetchFailed` and a `StoreError`).
 - **Poll** `store.watchActions` polls while any action runs; a per-city start counter ignores answers to polls sent before the latest start.
 - **Cancel** `POST …/deep-search/cancel` sets the city's event; what was fetched is merged.
 
@@ -123,7 +123,7 @@ and one comparison per process is enforced in `web.py`.
 
 ### Request estimate and cached pairs
 
-`discover.plan_batches` is the one planner for estimate, progress totals and run ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)). CLI and browser estimate the same way (`roundtrip.uncached_requests`, `oneway.uncached_requests`): count the planned fetches whose key is not fresh in the cache. Freshness is read from the file time without reading the entry, so an unreadable entry can still cost a request; a round trip with at least one batch adds an upper bound for confirmation, and the fare comparison is not counted. `RequestBudget` enforces `--max-requests` live; the browser only warns above it; deep searches have no budget. Pairs known from the cache are added without requests through pure lookups (`detail.cached_options`, `oneway.cached_oneway`, `leg_options.cached_leg_options`).
+`discover.plan_batches` is the one planner for estimate, progress totals and run ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)). CLI and browser estimate the same way (`roundtrip.uncached_requests`, `oneway.uncached_requests`): count the planned fetches without a fresh entry in the cache. `FlightStore.fresh` judges freshness in SQL without reading the stored flights, so an entry whose flights cannot be read still counts as cached but costs a request in the run; a round trip with at least one batch adds an upper bound for confirmation, and the fare comparison is not counted. `RequestBudget` enforces `--max-requests` live; the browser only warns above it; deep searches have no budget. Pairs known from the cache are added without requests through pure lookups (`detail.cached_options`, `oneway.cached_oneway`, `leg_options.cached_leg_options`).
 
 ### Cancellation and threads
 
@@ -135,11 +135,11 @@ and one comparison per process is enforced in `web.py`.
 | Starting a search while the other mode's search runs | after confirmation the client waits for the other start's ID, asks the server to cancel it, then stops polling; without confirmation or if that cancel fails, no new search starts | `store.submitSearch` |
 | Deep-search cancel | one event per city; fetched data is merged | `web.py` |
 
-Threads: Waitress HTTP workers; one daemon thread per search and per deep search; a thread pool for discovery and one-way; confirmation, fare comparison and deep search run sequentially ([ADR 0003](adr/0003-two-phase-search-for-separate-one-way-tickets.md)). Shared state is guarded by locks in `web.py` (registry, run state, deep-search merges), `fli_api.RequestBudget` and `cache.Cache`. The run registry lives in memory until the server restarts and is never pruned ([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
+Threads: Waitress HTTP workers; one daemon thread per search and per deep search; a thread pool for discovery and one-way; confirmation, fare comparison and deep search run sequentially ([ADR 0003](adr/0003-two-phase-search-for-separate-one-way-tickets.md)). Shared state is guarded by locks in `web.py` (registry, run state, deep-search merges), `fli_api.RequestBudget` and `store.FlightStore` (one connection per store, one lock per call; parallel jobs have their own store and connection on the same database file in WAL mode). The run registry lives in memory until the server restarts and is never pruned ([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
 
 ## Data
 
-- **Cache** (`cache.py`): one JSON file per key holding `{created, key, payload}`, written atomically; no eviction. Leg keys (`phase` `discover` or `detail`) carry airports, date, direction, coarse hour window and settings; their payloads are unfiltered options; the exact window and airline filters run after the cache, so changing them within the coarse window costs no request. Comparison keys (`phase` `roundtrip`) hold a price or `"none"`. Discovery keys carry `discover.CACHE_FORMAT`; both phases decode strictly, so an entry of an old shape reads as a miss. Two queries share an entry only if their keys are equal, including the order of the airports. Location, lifetime and switches: [Requests, failures and diagnostics](behaviour.md#requests-failures-and-diagnostics).
+- **Cache** (`store.py`, [ADR 0017](adr/0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md)): one SQLite file `cache.sqlite3`; its schema with a comment on every table and column is `sql/migrations/0001_schema.sql`. A `leg_query` row is one identity: provider, the flight's airports (upper case, unique, sorted), day, direction, coarse hour window and settings, with no search phase, so discovery, confirmation, one-way and deep search share it. Every successful fetch, also an empty one, appends a `leg_fetch` row with its time and payload format, and each option a `flight_option` row with query columns and the option as JSON (`combine.OPTION_ADAPTER`); round-trip fares go to `roundtrip_fetch`, with `NULL` for no fare. Nothing is deleted. A read takes the newest fetch within the TTL whose format is at least `store.MIN_READABLE_FORMAT`; an option the adapter rejects makes the fetch a miss. The payloads are unfiltered options; the exact window and airline filters run after the cache, so changing them within the coarse window costs no request. Writes run in one `BEGIN IMMEDIATE` transaction; `open_store` sets WAL, foreign keys and the busy timeout, runs the missing schema steps under `PRAGMA user_version` and raises `StoreUnavailable` for a file it cannot use; any later SQLite error is a `StoreError`, which the run paths pass on instead of counting it as a failed request. With the cache off, the store opens no file. Location, lifetime and switches: [Requests, failures and diagnostics](behaviour.md#requests-failures-and-diagnostics).
 - **Airport data** ([ADR 0008](adr/0008-airport-data-snapshot.md), time zones [ADR 0013](adr/0013-time-zones-from-airportsdata.md); user view: [Airport data](behaviour.md#airport-data)): `refresh.refresh_airports` writes `data/airports.csv` into the package. `destinations.in_region` applies the region `europe` (`config.EUROPE`) at runtime, `airports.build_city_groups` reads `data/metros.toml` into `CityGroup`s, and `airport_timezones.py` takes time zones from `airportsdata`.
 - **Config file** ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md); location, keys, precedence and errors: [Configuration](behaviour.md#configuration)): `settings_file.apply_defaults` sets its keys, the argparse `dest` names, as parser defaults; `oneway` applies only `ONEWAY_CONFIG_KEYS` (`cli.py`). The browser's defaults come from parsing a synthetic `roundtrip` command, so the file feeds the form.
 
@@ -153,10 +153,10 @@ Search-domain validation errors derive from `search_setup.SearchInputError` and 
 |---|---|
 | 0 | success or `--dry-run` |
 | 1 | no candidates, itineraries or flights |
-| 2 | usage, input, config, airport data, abort and output errors, and errors of the search run itself |
+| 2 | usage, input, config, airport data, unusable cache, abort and output errors, and errors of the search run itself, a failing cache included |
 | 130 | Ctrl-C, scope in [Cancellation and threads](#cancellation-and-threads) |
 
-Web statuses: 400 input, unknown deep-search or market-comparison kind or untrusted host; 403 cross-origin POST; 404 unknown search, city, flight combination or comparison target; 409 search without a result, deep search already running for the city, no deep search to cancel, or a market comparison already running or none to cancel; 413 oversized body; 500 airport data or booking link. Hosts are limited to `localhost`/`127.0.0.1` ([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
+Web statuses: 400 input, unknown deep-search or market-comparison kind or untrusted host; 403 cross-origin POST; 404 unknown search, city, flight combination or comparison target; 409 search without a result, deep search already running for the city, no deep search to cancel, or a market comparison already running or none to cancel; 413 oversized body; 500 airport data, an unusable cache or booking link. Hosts are limited to `localhost`/`127.0.0.1` ([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
 
 ### Logging and diagnostics
 
@@ -175,7 +175,7 @@ Modules log at DEBUG to `logging.getLogger(__name__)`. `--debug` (default on for
 | Result view | rules and core ranking in Python (`web_results.py`, `result_view.py`, `coverage.py`), IDs stay content-based ([ADR 0010](adr/0010-the-backend-sends-a-view-model-with-content-ids.md)); display, sorting and grouping in the pure browser modules and `results/` | `tests/test_web_results.py`, `tests/test_coverage.py`, `tests/js/view-model.test.js`, `tests/js/matrix.test.js` |
 | Market comparison | `market_compare.py` (target, matching, job), `booking_browser.py` (Chrome), `fli_api.py` (booking response parsing), `web.py` (job state/routes), `results/market-compare-*` (dialog/toast) ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)) | `tests/test_market_compare.py`, `tests/test_booking_browser.py`, `tests/test_web_market_compare.py`, `tests/e2e/test_browser_market_compare.py` |
 | Provider call | only `fli_api.py` ([ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md)); fetching through `leg_options.py`; planning in `discover.plan_batches` so estimate, progress and run agree ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)); the fake provider in `tests/fake_flights.py` follows | `tests/test_fli_api.py`, `tests/test_discover.py` |
-| Cache key or payload | `discover.batch_key`, the `detail.py` keys, the payload decoding. A change to the discovery key's meaning or the payload shape bumps `discover.CACHE_FORMAT`; a changed field order or window form silently splits entries and costs requests; estimate and run must use the same keys | `tests/test_cache.py`, `tests/test_discover.py`, `tests/test_cached_pairs.py` |
+| Cache identity, payload or schema | `store.LegQuery` (identity), `store.py` and `sql/queries/*.sql` (statements, each called at one place), a new numbered step in `sql/migrations/` (never edit a released one). A new option field whose default is wrong for older fetches, or an incompatible payload change, raises `store.OPTION_FORMAT` and `store.MIN_READABLE_FORMAT`; a changed identity form silently splits entries and costs requests; estimate and run must use the same queries | `tests/test_store.py`, `tests/test_store_runs.py`, `tests/test_cached_pairs.py` |
 | Region or metro | the built-in regions in `config.BUILT_IN_REGIONS`, the region `europe` as `config.EUROPE`, membership in `destinations.in_region`, the load checks of own regions in `settings_file._regions`; metros (city groups) in `data/metros.toml`; config regions are user data ([Configuration](behaviour.md#configuration)) | `tests/test_region_selection.py`, `tests/test_region_airports.py`, `tests/test_destinations.py`, `tests/test_settings_file.py`, `tests/test_airports.py` |
 | Market snapshot | `data/markets.csv`, regenerated by `scripts/refresh_markets.py` and read/validated by `markets.read_markets` | `tests/test_markets.py` |
 | Run or deep-search lifecycle | `web.py` (registry, run state, actions, merge lock), `deep_search.py` (plan, run, merge per mode), `store.js` (start, poll, `showRun`/`applyAnswer`/`takeState`, cancel); keep revisions and per-city start counters | `tests/test_web.py`, `tests/test_web_deep_search.py`, `tests/js/store.test.js`, `tests/e2e/test_browser_deep_search.py`, `tests/e2e/test_browser_lifecycle.py` |

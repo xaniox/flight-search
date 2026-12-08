@@ -49,8 +49,9 @@ before the run and the progress matches it during the run. The options
 
 Any change to the fetch strategy must go through the shared planner, or
 estimate and run disagree. The estimate stays an approximation: it judges
-freshness by the cache file's time, so an entry counted as cached can
-still miss when read; it leaves out the round-trip fare comparison, and
+freshness in the cache database without reading the stored flights, so an
+entry counted as cached can still miss when its flights cannot be read
+(ADR 0017); it leaves out the round-trip fare comparison, and
 when every destination is named the refetch of failed single fetches
 (ADR 0004). The budget counts requests, not transport retries. In the
 browser a user can start an arbitrarily large search after the warning.

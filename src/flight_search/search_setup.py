@@ -6,9 +6,14 @@ from pathlib import Path
 from typing import Protocol
 
 from flight_search.airports import AirportInfo
-from flight_search.cache import Cache, default_cache_dir, parse_duration
 from flight_search.dates import DateError
 from flight_search.fli_api import RequestBudget
+from flight_search.store import (
+    FlightStore,
+    default_data_dir,
+    open_store,
+    parse_cache_ttl,
+)
 from flight_search.windows import TimeWindowError, parse_clock
 
 
@@ -86,10 +91,15 @@ def create_search_resources(
     cache_ttl: str,
     cache_enabled: bool,
     request_limit: int | None,
-) -> tuple[Cache, RequestBudget]:
-    cache = Cache(
-        directory=cache_dir or default_cache_dir(),
-        ttl=parse_duration(cache_ttl),
+) -> tuple[FlightStore, RequestBudget]:
+    """The store and the request budget of one job.
+
+    Raises ValueError for an invalid TTL and StoreUnavailable when the enabled
+    cache cannot be opened.
+    """
+    store = open_store(
+        cache_dir or default_data_dir(),
+        ttl=parse_cache_ttl(cache_ttl),
         enabled=cache_enabled,
     )
-    return cache, RequestBudget(request_limit)
+    return store, RequestBudget(request_limit)

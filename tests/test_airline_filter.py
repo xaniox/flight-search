@@ -39,13 +39,13 @@ from test_cli_golden import (
 )
 
 from flight_search import cli
-from flight_search.cache import Cache
 from flight_search.combine import FlightOption, LegInfo
 from flight_search.config import SearchSettings
 from flight_search.dates import DatePair
 from flight_search.discover import run_discovery
 from flight_search.fli_api import RequestBudget
 from flight_search.search import SearchRequest, run_search
+from flight_search.store import open_store
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 README = Path(__file__).resolve().parent.parent / "README.md"
@@ -196,7 +196,7 @@ def _search(monkeypatch, tmp_path, request=None, cache=None, budget=None):
     use_provider(monkeypatch, fake_detail_results)
     return run_search(
         request or _request(),
-        cache=cache or Cache(directory=tmp_path, ttl=timedelta(0)),
+        cache=cache or open_store(tmp_path, ttl=timedelta(0)),
         budget=budget or RequestBudget(1000),
     )
 
@@ -478,7 +478,7 @@ def _discover(monkeypatch, cache, calls, **filter_args):
 
 
 def test_discovery_prices_an_airport_only_from_matching_flights(monkeypatch, tmp_path):
-    cache = Cache(directory=tmp_path, ttl=timedelta(0))
+    cache = open_store(tmp_path, ttl=timedelta(0))
 
     result = _discover(monkeypatch, cache, [], airlines=frozenset({"A3"}))
 
@@ -492,7 +492,7 @@ def test_discovery_prices_an_airport_only_from_matching_flights(monkeypatch, tmp
 def test_discovery_with_allow_codeshare_prices_from_the_selling_airline(
     monkeypatch, tmp_path
 ):
-    cache = Cache(directory=tmp_path, ttl=timedelta(0))
+    cache = open_store(tmp_path, ttl=timedelta(0))
 
     result = _discover(
         monkeypatch,
@@ -508,7 +508,7 @@ def test_discovery_with_allow_codeshare_prices_from_the_selling_airline(
 
 def test_discovery_without_airlines_prices_every_flight(monkeypatch, tmp_path):
     # Guard: holds before the change too.
-    cache = Cache(directory=tmp_path, ttl=timedelta(0))
+    cache = open_store(tmp_path, ttl=timedelta(0))
 
     result = _discover(monkeypatch, cache, [])
 
@@ -519,7 +519,7 @@ def test_discovery_without_airlines_prices_every_flight(monkeypatch, tmp_path):
 def test_discovery_with_airlines_reuses_the_cache_of_a_run_without(
     monkeypatch, tmp_path
 ):
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
     calls = []
     _discover(monkeypatch, cache, calls)
     assert len(calls) == 1
@@ -540,7 +540,7 @@ def test_discovery_with_airlines_reuses_the_cache_of_a_run_without(
 def test_a_search_with_airlines_sends_no_request_after_one_without(
     monkeypatch, tmp_path
 ):
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
     _search(monkeypatch, tmp_path, cache=cache)
     budget = RequestBudget(1000)
 

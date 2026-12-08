@@ -4,15 +4,16 @@ from datetime import date, datetime, time, timedelta
 from threading import Lock
 
 import pytest
+from cache_db import fetch_count, query
 from fake_flights import flight_leg, flight_option, use_provider
 from gated_pool import Gate
 
 from flight_search import discover, fli_api
-from flight_search.cache import Cache
 from flight_search.combine import OPTION_ADAPTER
 from flight_search.config import SearchSettings
-from flight_search.discover import batch_codes, batch_key, run_discovery
+from flight_search.discover import batch_codes, run_discovery
 from flight_search.fli_api import RequestBudget, max_destinations
+from flight_search.store import LegQuery, open_store
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 
@@ -56,7 +57,7 @@ def test_discovery_batches_and_records_prices(monkeypatch, tmp_path):
 
     use_provider(monkeypatch, fake_detail)
 
-    cache = Cache(directory=tmp_path, ttl=timedelta(0))
+    cache = open_store(tmp_path, ttl=timedelta(0))
     result = run_discovery(
         destinations=("BCN", "MAD", "GRO"),
         origins=("FRA",),
@@ -110,7 +111,7 @@ def test_discovery_applies_exact_departure_window(monkeypatch, tmp_path):
         depart_window=DepartureWindow(after=datetime(2026, 1, 1, 18, 0).time()),
         return_window=ReturnWindow(),
         settings=SearchSettings(),
-        cache=Cache(directory=tmp_path, ttl=timedelta(0)),
+        cache=open_store(tmp_path, ttl=timedelta(0)),
         budget=RequestBudget(10),
         batch_size=10,
         concurrency=1,
@@ -169,7 +170,7 @@ def _discover(cache, *, depart_window, return_window, depart=True):
 def test_cached_discovery_honours_minute_window_outbound(monkeypatch, tmp_path):
     calls = []
     use_provider(monkeypatch, _two_flight_detail(calls))
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
 
     first = _discover(
         cache,
@@ -191,7 +192,7 @@ def test_cached_discovery_honours_minute_window_outbound(monkeypatch, tmp_path):
 def test_cached_discovery_honours_minute_window_return(monkeypatch, tmp_path):
     calls = []
     use_provider(monkeypatch, _two_flight_detail(calls))
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
 
     first = _discover(
         cache,
@@ -216,7 +217,7 @@ def test_discovery_caches_unfiltered_flights_of_batch(monkeypatch, tmp_path):
     calls = []
     fake = _two_flight_detail(calls)
     use_provider(monkeypatch, fake)
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
 
     # 18:00+ admits neither flight, yet both belong in the cached payload.
     _discover(
@@ -230,100 +231,25 @@ def test_discovery_caches_unfiltered_flights_of_batch(monkeypatch, tmp_path):
         for option in fake(["FRA"], ["BCN"], date(2026, 11, 13), None, SearchSettings())
     ]
     payloads = [
-        json.loads(path.read_text(encoding="utf-8"))["payload"]
-        for path in tmp_path.glob("*.json")
+        json.loads(payload)
+        for (payload,) in query(
+            tmp_path, "SELECT payload FROM flight_option ORDER BY fetch_id, position"
+        )
     ]
-    assert payloads == [expected]
+    assert payloads == expected
+    assert fetch_count(tmp_path) == 1
     assert len(expected) == 2
 
 
-def test_discovery_ignores_old_format_cache_entry(monkeypatch, tmp_path):
-    calls = []
-    use_provider(monkeypatch, _two_flight_detail(calls))
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
-    window = DepartureWindow(after=time(17, 0))
-    key = batch_key(
-        ("FRA",),
-        ("BCN",),
-        date(2026, 11, 13),
-        "out",
-        SearchSettings(),
-        window.restrictions(),
+def _out_query(window):
+    return LegQuery(
+        origins=("FRA",),
+        destinations=("BCN",),
+        day=date(2026, 11, 13),
+        direction="out",
+        restrictions=window.restrictions(),
+        settings=SearchSettings(),
     )
-    cache.put(key, {"BCN": 999.0})
-
-    result = _discover(cache, depart_window=window, return_window=ReturnWindow())
-
-    assert result.failures == []
-    assert result.requests == 1
-    assert len(calls) == 1
-    assert result.screens["BCN"].out == {"2026-11-13": 50.0}
-
-
-def _seed_out_key_payload(cache, payload, window):
-    key = batch_key(
-        ("FRA",),
-        ("BCN",),
-        date(2026, 11, 13),
-        "out",
-        SearchSettings(),
-        window.restrictions(),
-    )
-    cache.put(key, payload)
-    return key
-
-
-def test_discovery_treats_undecodable_cached_list_as_miss(monkeypatch, tmp_path):
-    calls = []
-    use_provider(monkeypatch, _two_flight_detail(calls))
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
-    window = DepartureWindow(after=time(17, 0))
-    key = _seed_out_key_payload(cache, [{"price": 1}], window)
-
-    result = _discover(cache, depart_window=window, return_window=ReturnWindow())
-
-    assert result.failures == []
-    assert result.requests == 1
-    assert len(calls) == 1
-    assert result.screens["BCN"].out == {"2026-11-13": 50.0}
-    stored = cache.get(key)
-    assert isinstance(stored, list)
-    assert len(stored) == 2
-    assert stored != [{"price": 1}]
-
-
-def test_discovery_counts_old_format_entry_without_version_as_miss(
-    monkeypatch, tmp_path
-):
-    calls = []
-    use_provider(monkeypatch, _two_flight_detail(calls))
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
-    window = DepartureWindow(after=time(17, 0))
-    old_key = {
-        "phase": "discover",
-        "home": ["FRA"],
-        "batch": ["BCN"],
-        "date": "2026-11-13",
-        "direction": "out",
-        "restrictions": {"earliest_departure": 17},
-        "settings": {
-            "cabin": "ECONOMY",
-            "max_stops": "ANY",
-            "adults": 1,
-            "currency": "EUR",
-            "country": "DE",
-            "language": "de-DE",
-        },
-    }
-    cache.put(old_key, {"BCN": 999.0})
-    cache.stats.hits = 0
-    cache.stats.misses = 0
-
-    result = _discover(cache, depart_window=window, return_window=ReturnWindow())
-
-    assert result.failures == []
-    assert cache.stats.hits == 0
-    assert cache.stats.misses == 1
 
 
 # Characterization of the cached fetch flow inside the discovery worker.
@@ -356,7 +282,7 @@ def _discover_with_budget(cache, budget):
 def test_discovery_warm_cache_charges_no_budget(monkeypatch, tmp_path):
     calls = []
     use_provider(monkeypatch, _two_flight_detail(calls))
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(10)
 
     first = _discover_with_budget(cache, budget)
@@ -371,9 +297,9 @@ def test_discovery_warm_cache_charges_no_budget(monkeypatch, tmp_path):
 def test_discovery_cached_empty_list_is_a_hit(monkeypatch, tmp_path):
     calls = []
     use_provider(monkeypatch, _two_flight_detail(calls))
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(10)
-    _seed_out_key_payload(cache, [], DepartureWindow())
+    cache.put_leg(_out_query(DepartureWindow()), [])
 
     result = _discover_with_budget(cache, budget)
 
@@ -387,7 +313,7 @@ def test_discovery_cached_empty_list_is_a_hit(monkeypatch, tmp_path):
 def test_discovery_budget_error_skips_transport(monkeypatch, tmp_path, caplog):
     calls = []
     _failing_transport(monkeypatch, calls, RuntimeError("unreachable"))
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
     caplog.set_level(logging.DEBUG, logger="flight_search.discover")
 
     result = _discover_with_budget(cache, RequestBudget(0))
@@ -400,7 +326,7 @@ def test_discovery_budget_error_skips_transport(monkeypatch, tmp_path, caplog):
     )
     assert result.failures == [f"out 2026-11-13 BCN: {budget_message}"]
     assert result.screens["BCN"].errors == [budget_message]
-    assert list(tmp_path.glob("*.json")) == []
+    assert fetch_count(tmp_path) == 0
     assert any(
         record.getMessage().startswith(
             "Outbound 2026-11-13 · BCN · request budget failed after "
@@ -414,7 +340,7 @@ def test_discovery_transport_error_is_counted_and_reported(
 ):
     calls = []
     _failing_transport(monkeypatch, calls, RuntimeError("boom"))
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(10)
     caplog.set_level(logging.DEBUG, logger="flight_search.discover")
 
@@ -426,7 +352,7 @@ def test_discovery_transport_error_is_counted_and_reported(
     assert result.failures == ["out 2026-11-13 BCN: RuntimeError: boom"]
     assert result.screens["BCN"].errors == ["RuntimeError: boom"]
     assert result.failed == {("BCN", date(2026, 11, 13), "out")}
-    assert list(tmp_path.glob("*.json")) == []
+    assert fetch_count(tmp_path) == 0
     assert any(
         record.getMessage().startswith(
             "Outbound 2026-11-13 · BCN · Google failed after "
@@ -448,7 +374,7 @@ def _interrupted_discovery(monkeypatch, tmp_path, gate, transport, progress=None
             depart_window=DepartureWindow(),
             return_window=ReturnWindow(),
             settings=SearchSettings(),
-            cache=Cache(directory=tmp_path, ttl=timedelta(0)),
+            cache=open_store(tmp_path, ttl=timedelta(0)),
             budget=RequestBudget(None),
             concurrency=2,
             progress=progress,

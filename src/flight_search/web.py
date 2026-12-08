@@ -17,7 +17,6 @@ from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 
 from flight_search import fli_api, market_compare, oneway, roundtrip, search_setup
 from flight_search.airports import AirportDataError, load_airports
-from flight_search.cache import Cache
 from flight_search.config import Region, SearchSettings
 from flight_search.deep_search import (
     DeepSearchError,
@@ -38,6 +37,7 @@ from flight_search.oneway import (
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import FetchFailed, SearchResult, run_search
+from flight_search.store import FlightStore, StoreError
 from flight_search.web_results import (
     OutboundProjection,
     confirmed_pairs,
@@ -73,7 +73,6 @@ class _SearchRun:
 
     def __init__(
         self,
-        cache: Cache,
         plan: RoundtripPlan | OnewayPlan,
         search_type: str,
         per_city: int,
@@ -82,7 +81,6 @@ class _SearchRun:
         self._lock = Lock()
         self.loading = Lock()
         self.cancel = Event()
-        self.cache = cache
         self.plan = plan
         self.type = search_type
         self.per_city = per_city
@@ -593,6 +591,15 @@ def create_app(
             },
         )
 
+    def open_resources() -> tuple[FlightStore, RequestBudget]:
+        """The store and an unlimited budget of one job; each job opens its own."""
+        return search_setup.create_search_resources(
+            cache_dir=cache_dir,
+            cache_ttl=cache_ttl,
+            cache_enabled=cache_enabled,
+            request_limit=None,
+        )
+
     @app.post("/api/estimate")
     def estimate_search():
         return search_submission(estimate=True)
@@ -639,18 +646,16 @@ def create_app(
                     airline_source="airlines",
                 )
             )
-            cache, budget = search_setup.create_search_resources(
-                cache_dir=cache_dir,
-                cache_ttl=cache_ttl,
-                cache_enabled=cache_enabled,
-                request_limit=None,
-            )
+            cache, budget = open_resources()
             if estimate:
-                requests = (
-                    oneway.uncached_requests(plan, cache)
-                    if isinstance(plan, OnewayPlan)
-                    else roundtrip.uncached_requests(plan, cache)
-                )
+                try:
+                    requests = (
+                        oneway.uncached_requests(plan, cache)
+                        if isinstance(plan, OnewayPlan)
+                        else roundtrip.uncached_requests(plan, cache)
+                    )
+                finally:
+                    cache.close()
                 # The browser shows the warnings at the destination field
                 # before the search (ADR 0016, decision 5).
                 return jsonify(
@@ -660,12 +665,11 @@ def create_app(
                 )
         except ValueError as exc:
             return jsonify(_input_error(exc)), 400
-        except AirportDataError as exc:
+        except (AirportDataError, StoreError) as exc:
             return jsonify(error=str(exc)), 500
 
         search_id = uuid4().hex
         run = _SearchRun(
-            cache,
             plan,
             search_type,
             max(1, query.per_city),
@@ -676,17 +680,24 @@ def create_app(
 
         def execute() -> None:
             try:
-                if isinstance(plan, OnewayPlan):
-                    execute_oneway(plan)
-                else:
-                    execute_roundtrip(plan)
+                try:
+                    ending = (
+                        execute_oneway(plan)
+                        if isinstance(plan, OnewayPlan)
+                        else execute_roundtrip(plan)
+                    )
+                finally:
+                    # A kept run holds no connection (ADR 0009), so the store
+                    # closes before the run shows its end.
+                    cache.close()
+                run.finish(**ending)
             except SearchCancelled:
                 run.finish(status="cancelled")
             except Exception as exc:
                 logger.exception("Browser search failed")
                 run.finish(status="error", error=str(exc) or type(exc).__name__)
 
-        def execute_oneway(plan: OnewayPlan) -> None:
+        def execute_oneway(plan: OnewayPlan) -> dict[str, Any]:
             started = monotonic()
             logger.debug(
                 "One-way plan: %s · %s to %s · %d departure days, %d destinations · "
@@ -718,14 +729,14 @@ def create_app(
                 cache.stats.writes,
                 len(result.failures),
             )
-            run.finish(
-                status="done",
-                result=build_oneway_view(result, plan=plan, per_city=run.per_city),
-                result_source=result,
-                warnings=warnings,
-            )
+            return {
+                "status": "done",
+                "result": build_oneway_view(result, plan=plan, per_city=run.per_city),
+                "result_source": result,
+                "warnings": warnings,
+            }
 
-        def execute_roundtrip(plan: RoundtripPlan) -> None:
+        def execute_roundtrip(plan: RoundtripPlan) -> dict[str, Any]:
             started = monotonic()
             search_request = plan.request
             logger.debug(
@@ -768,13 +779,13 @@ def create_app(
                 cache.stats.writes,
                 failures,
             )
-            run.finish(
-                status="done",
-                result=results,
-                outbound=outbound,
-                result_source=result if isinstance(result, SearchResult) else None,
-                warnings=warnings,
-            )
+            return {
+                "status": "done",
+                "result": results,
+                "outbound": outbound,
+                "result_source": result if isinstance(result, SearchResult) else None,
+                "warnings": warnings,
+            }
 
         Thread(target=execute, name=f"search-{search_id[:8]}", daemon=True).start()
         return jsonify(id=search_id), 202
@@ -1077,12 +1088,17 @@ def create_app(
             return jsonify(error="City not found."), 404
         except DeepSearchError as exc:
             return jsonify(error=str(exc)), 400
+        try:
+            # Its own store: the run's store closed when the run ended.
+            cache, budget = open_resources()
+        except StoreError as exc:
+            return jsonify(error=str(exc)), 500
         cancel = run.begin_action(city_key, job.requests)
         if cancel is None:
+            cache.close()
             return jsonify(error="A deep search of this city is running."), 409
 
         def execute() -> None:
-            budget = RequestBudget(None)
             done = 0
             error = None
 
@@ -1095,7 +1111,7 @@ def create_app(
                 try:
                     fetched = job.run(
                         run.result,
-                        cache=run.cache,
+                        cache=cache,
                         budget=budget,
                         cancel=cancel,
                         progress=progress,
@@ -1106,6 +1122,17 @@ def create_app(
                     fetched = exc.options
                     cause = exc.__cause__
                     error = str(cause) or type(cause).__name__
+                finally:
+                    # A finished job holds no connection (ADR 0009), so the
+                    # store closes before the deep search shows its end.
+                    try:
+                        cache.close()
+                    except Exception as exc:
+                        # What it fetched is kept (ADR 0009) and an earlier
+                        # error stays the answer.
+                        logger.exception("Closing the cache failed")
+                        if error is None:
+                            error = str(exc) or type(exc).__name__
                 with run.loading:
                     merged = job.merge(run.result, fetched)
                     warnings = None

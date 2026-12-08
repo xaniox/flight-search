@@ -14,11 +14,11 @@ import pytest
 from test_oneway_cli import _run, cache_dir, transport  # noqa: F401  (pytest fixtures)
 
 from flight_search import fli_api
-from flight_search.cache import Cache
 from flight_search.combine import FlightOption
 from flight_search.config import SearchSettings
 from flight_search.detail import fetch_options
 from flight_search.fli_api import RequestBudget, options_from_results
+from flight_search.store import open_store
 from flight_search.windows import HourBounds
 
 # The real provider functions, which other tests' fakes replace.
@@ -137,7 +137,7 @@ def test_a_return_leg_is_fetched_from_the_trip_destinations_to_its_origins(
         direction="ret",
         restrictions=None,
         settings=settings,
-        cache=Cache(directory=tmp_path, ttl=timedelta(0)),
+        cache=open_store(tmp_path, ttl=timedelta(0)),
         budget=RequestBudget(),
     )
 
@@ -167,7 +167,7 @@ def test_discovery_flies_out_from_the_trip_origins_and_back_to_them(
         depart_window=DepartureWindow(),
         return_window=ReturnWindow(),
         settings=SearchSettings(),
-        cache=Cache(directory=tmp_path, ttl=timedelta(0)),
+        cache=open_store(tmp_path, ttl=timedelta(0)),
         budget=RequestBudget(100),
         batch_size=2,
         concurrency=1,

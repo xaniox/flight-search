@@ -9,7 +9,6 @@ from threading import Event
 from time import monotonic
 
 from flight_search import fli_api
-from flight_search.cache import Cache
 from flight_search.candidates import Candidate
 from flight_search.combine import (
     FlightOption,
@@ -29,30 +28,11 @@ from flight_search.leg_options import (
     check_cancelled,
     fetch_leg_options,
 )
-from flight_search.windows import DepartureWindow, ReturnWindow, restrictions_key
+from flight_search.store import FareQuery, FlightStore, LegQuery
+from flight_search.windows import DepartureWindow, ReturnWindow
 
 logger = logging.getLogger(__name__)
 roundtrip_logger = logger.getChild("roundtrip")
-
-
-def _detail_key(
-    origins: tuple[str, ...],
-    airports: tuple[str, ...],
-    day: date,
-    direction: Direction,
-    settings: SearchSettings,
-    restrictions,
-) -> dict:
-    return {
-        "phase": "detail",
-        # Keeps its name "home" like the discovery key (discover.batch_key).
-        "home": list(origins),
-        "city": list(airports),
-        "date": day.isoformat(),
-        "direction": direction,
-        "restrictions": restrictions_key(restrictions),
-        "settings": settings.cache_key(),
-    }
 
 
 def fetch_options(
@@ -63,7 +43,7 @@ def fetch_options(
     direction: Direction,
     restrictions,
     settings: SearchSettings,
-    cache: Cache,
+    cache: FlightStore,
     budget: RequestBudget,
     cancel: Event | None = None,
     transport: LegTransport | None = None,
@@ -71,7 +51,6 @@ def fetch_options(
     started = monotonic()
     listed = ", ".join(airports)
     route = "Outbound" if direction == "out" else "Return"
-    key = _detail_key(origins, airports, day, direction, settings, restrictions)
     source = "cache"
 
     def announce() -> None:
@@ -87,14 +66,8 @@ def fetch_options(
         source = "Google"
 
     options = fetch_leg_options(
-        key,
-        trip_origins=origins,
-        trip_destinations=airports,
-        day=day,
-        direction=direction,
-        restrictions=restrictions,
-        settings=settings,
-        cache=cache,
+        LegQuery.for_trip(origins, airports, day, direction, restrictions, settings),
+        store=cache,
         budget=budget,
         transport=transport,
         cancel=cancel,
@@ -121,15 +94,17 @@ def cached_options(
     direction: Direction,
     restrictions,
     settings: SearchSettings,
-    cache: Cache,
+    cache: FlightStore,
 ) -> list[FlightOption] | None:
     """The options ``fetch_options`` would return from the cache, or None.
 
     Sends no request; an entry that is missing or expired gives None. A missing
     entry is not counted as a cache miss, as nothing was fetched instead.
     """
-    key = _detail_key(origins, airports, day, direction, settings, restrictions)
-    return cached_leg_options(key, cache) if cache.fresh(key) else None
+    return cached_leg_options(
+        LegQuery.for_trip(origins, airports, day, direction, restrictions, settings),
+        cache,
+    )
 
 
 def _roundtrip(
@@ -139,27 +114,15 @@ def _roundtrip(
     depart_date: date,
     return_date: date,
     settings: SearchSettings,
-    cache: Cache,
+    cache: FlightStore,
     budget: RequestBudget,
 ) -> float | None:
     started = monotonic()
     listed = ", ".join(airports)
-    key = {
-        "phase": "roundtrip",
-        # Keeps its name "home" like the discovery key (discover.batch_key).
-        "home": list(origins),
-        "city": list(airports),
-        "depart": depart_date.isoformat(),
-        "return": return_date.isoformat(),
-        "settings": settings.cache_key(),
-    }
-    cached = cache.get(key)
+    query = FareQuery(origins, airports, depart_date, return_date, settings)
+    asked, price = cache.roundtrip(query)
     source = "cache"
-    if isinstance(cached, (int, float)):
-        price = float(cached)
-    elif cached == "none":
-        price = None
-    else:
+    if not asked:
         roundtrip_logger.debug(
             "Fetching %s to %s from Google · %s",
             depart_date,
@@ -172,7 +135,7 @@ def _roundtrip(
         price = fli_api.roundtrip_price(
             list(origins), list(airports), depart_date, return_date, settings
         )
-        cache.put(key, price if price is not None else "none")
+        cache.put_roundtrip(query, price)
     roundtrip_logger.debug(
         "%s to %s · %s · %s in %.0f ms · %s",
         depart_date,
@@ -222,7 +185,7 @@ def confirm_options(
     *,
     origins: tuple[str, ...],
     settings: SearchSettings,
-    cache: Cache,
+    cache: FlightStore,
     budget: RequestBudget,
     depart_window: DepartureWindow,
     return_window: ReturnWindow,
@@ -359,7 +322,7 @@ def add_roundtrip_comparison(
     *,
     origins: tuple[str, ...],
     settings: SearchSettings,
-    cache: Cache,
+    cache: FlightStore,
     budget: RequestBudget,
 ) -> None:
     """Fill ``roundtrip_price`` for each itinerary, reusing per city/date results."""

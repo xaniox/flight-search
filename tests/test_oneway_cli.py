@@ -22,6 +22,7 @@ from datetime import date, datetime
 
 import pytest
 from airport_factory import airport
+from cache_db import fetch_count
 from fake_flights import (
     empty_detail_results,
     fake_detail_results,
@@ -385,11 +386,11 @@ ROUNDTRIP = ("roundtrip", *BASE[1:])
 
 @pytest.mark.parametrize("base", [BASE, ROUNDTRIP], ids=["oneway", "roundtrip"])
 @pytest.mark.parametrize("dry_run", [(), ("--dry-run",)], ids=["run", "dry-run"])
-@pytest.mark.parametrize("ttl", ["1e100h", "bogus"])
+@pytest.mark.parametrize("ttl", ["1e100h", "bogus", "-1h", "800000d"])
 def test_invalid_cache_ttl_reports_an_error(
     cache_dir, capsys, transport, base, dry_run, ttl
 ):
-    code = _run(cache_dir, "--dest", "PMI", "--cache-ttl", ttl, *dry_run, base=base)
+    code = _run(cache_dir, "--dest", "PMI", f"--cache-ttl={ttl}", *dry_run, base=base)
 
     assert code == 2
     err = capsys.readouterr().err
@@ -729,7 +730,7 @@ def test_config_cache_dir_is_where_oneway_caches(
 
     payload = json.loads(capsys.readouterr().out)
     assert payload["query"]["settings"]["currency"] == "USD"
-    assert any(cache.rglob("*.json"))
+    assert fetch_count(cache) > 0
 
 
 def test_top_limits_the_cities(cache_dir, capsys):

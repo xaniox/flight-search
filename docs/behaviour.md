@@ -159,9 +159,27 @@ These apply to `roundtrip` and `oneway` on the command line.
   retries or rejects a search page. Durations include retries. Use
   `--quiet --debug 2>flight-search.log` to capture the diagnostics without
   progress updates. JSON results are written to stdout.
-- The disk cache lives in `~/.cache/flight-search`
-  (`%USERPROFILE%\.cache\flight-search` on Windows) for 12 hours by default
-  (`--cache-ttl`); `--no-cache` neither reads nor writes it.
+- The cache is the file `cache.sqlite3` in `~/.local/share/flight-search`,
+  or in `$XDG_DATA_HOME/flight-search` when that is set
+  (`%USERPROFILE%\.local\share\flight-search` on Windows); `--cache-dir`
+  picks another folder. It keeps every answer as history and reuses one for
+  12 hours by default (`--cache-ttl`); `--no-cache` or a TTL of `0` neither
+  reads nor writes it and creates no file. A request is cached once for every
+  search mode: a one-way search, a round trip and a deep search that ask the
+  same airports, day, time window and settings share the answer. The JSON
+  files of older versions in `~/.cache/flight-search` are ignored, so the
+  first run after the update starts cold. Nothing is ever deleted; to clean
+  up, run SQL on the file yourself, with `PRAGMA foreign_keys = ON` before a
+  `DELETE` and `VACUUM` after it. A negative or unusably long `--cache-ttl`,
+  such as `800000d`, stops the run with exit code 2 before the first request,
+  like any other invalid duration.
+- An enabled cache that cannot be used, because the file is corrupt, locked
+  by another program for longer than 10 seconds, not readable or writable, or
+  written by a newer flight-search, stops the run with exit code 2 before the
+  first request; the message names the file and the cause. Rename a corrupt
+  file together with its `-wal` and `-shm` files, otherwise fix the cause, or
+  use `--no-cache`. A cache that fails during a run ends the run the same
+  way. flight-search never renames, replaces or deletes the file.
 - Every on/off option has a negative form that switches it off again, for
   example when the config file switches it on (`--no-include-small`,
   `--no-debug`, …).
@@ -169,8 +187,10 @@ These apply to `roundtrip` and `oneway` on the command line.
 ## Browser
 
 `flight-search web` serves the app at `http://127.0.0.1:8765` (`--port` picks
-another port). It uses the search defaults, configuration and disk cache of
-the command line.
+another port). It uses the search defaults, configuration and cache of
+the command line. Each search, estimate and deep search opens the cache on
+its own; if the cache cannot be used, the browser shows the message with
+the file and its cause and nothing starts.
 
 ### Form and link
 
@@ -226,7 +246,7 @@ the command line.
 - Next to **Search flights** the form predicts the requests of the search
   ("≈ n requests") and turns that note into a warning colour once it exceeds
   `max_requests` from the configuration file. The prediction counts only
-  requests the disk cache cannot answer, so a repeat search can predict almost
+  requests the cache cannot answer, so a repeat search can predict almost
   nothing; for a round trip with region or country destinations it includes an
   upper bound for confirming the shortlist. Deep searches are not part of the
   prediction. The browser has no request budget; `--max-requests` limits only
