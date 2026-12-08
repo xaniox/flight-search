@@ -22,7 +22,7 @@ from test_cli_golden import BASE_ARGS, REGION_ARGS, FrozenDate, load_golden_airp
 
 from flight_search import cli
 from flight_search.cache import Cache
-from flight_search.combine import FlightOption, LegInfo
+from flight_search.combine import LEG_ADAPTER, OPTION_ADAPTER, FlightOption
 from flight_search.config import SearchSettings
 from flight_search.detail import _detail_key, fetch_options
 from flight_search.discover import batch_key, run_discovery
@@ -75,46 +75,57 @@ def _operated_option(self_transfer=True) -> FlightOption:
 def test_leg_dict_carries_operating_airline_and_round_trips():
     leg = _operated_option().legs[0]
 
-    data = leg.to_dict()
+    data = LEG_ADAPTER.dump_python(leg, mode="json")
 
     assert data["operating_airline"] == "OA"
     assert data["operating_airline_reported"] is True
-    assert LegInfo.from_dict(data) == leg
+    assert LEG_ADAPTER.validate_python(data) == leg
 
 
 def test_leg_without_operator_round_trips_as_unreported():
     leg = flight_leg("MUC", "ATH", _when(), airline=("A3", "Aegean"))
 
-    data = leg.to_dict()
+    data = LEG_ADAPTER.dump_python(leg, mode="json")
 
     assert data["operating_airline"] == "A3"
     assert data["operating_airline_reported"] is False
-    assert LegInfo.from_dict(data) == leg
+    assert LEG_ADAPTER.validate_python(data) == leg
+
+
+def test_leg_with_an_empty_operator_takes_the_seller_through_the_adapter():
+    data = LEG_ADAPTER.dump_python(
+        flight_leg("MUC", "ATH", _when(), airline=("A3", "Aegean")), mode="json"
+    )
+    data["operating_airline"] = ""
+
+    assert LEG_ADAPTER.validate_python(data).operating_airline == "A3"
 
 
 @pytest.mark.parametrize("self_transfer", [True, False])
 def test_option_dict_carries_self_transfer_and_round_trips(self_transfer):
     option = _operated_option(self_transfer)
 
-    data = option.to_dict()
+    data = OPTION_ADAPTER.dump_python(option, mode="json")
 
     assert data["self_transfer"] is self_transfer
-    assert FlightOption.from_dict(data) == option
+    assert OPTION_ADAPTER.validate_python(data) == option
 
 
-def test_dicts_keep_every_old_key_with_its_value():
+def test_dicts_keep_every_old_key_with_its_value_in_output_order():
     option = _operated_option()
 
-    data = option.to_dict()
+    data = OPTION_ADAPTER.dump_python(option, mode="json")
 
     assert {key: data[key] for key in OLD_OPTION_KEYS} == OLD_OPTION_KEYS
     leg_data = data["legs"][0]
     assert {key: leg_data[key] for key in OLD_LEG_DICT} == OLD_LEG_DICT
-    assert set(data) == set(OLD_OPTION_KEYS) | {"legs", "self_transfer"}
-    assert set(leg_data) == set(OLD_LEG_DICT) | {
+    assert list(data) == [*OLD_OPTION_KEYS, "self_transfer", "legs"]
+    assert list(leg_data) == [
+        *list(OLD_LEG_DICT)[:-1],
         "operating_airline",
         "operating_airline_reported",
-    }
+        "overnight",
+    ]
 
 
 @pytest.fixture

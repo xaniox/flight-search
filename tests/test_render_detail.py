@@ -23,7 +23,7 @@ from test_render_connections import itinerary, option
 from test_segment_data import offline_roundtrip  # noqa: F401  (pytest fixture)
 
 from flight_search import cli
-from flight_search.combine import LegInfo
+from flight_search.combine import OPTION_ADAPTER, LegInfo
 from flight_search.render import render_results
 
 SELF_TRANSFER = "self-transfer: separate tickets, connections at your own risk"
@@ -349,13 +349,13 @@ def test_segments_and_layovers_keep_every_existing_key():
             for name, value in direction.items()
             if name not in ("segments", "layovers")
         }
-        assert rest == option_.to_dict()
+        assert rest == OPTION_ADAPTER.dump_python(option_, mode="json")
 
 
 def test_option_dict_carries_no_segments_or_layovers():
     """Both are derived from the legs, so the cache payload does not carry them."""
     for option_ in (outbound(), inbound(self_transfer=True), direct_back()):
-        data = option_.to_dict()
+        data = OPTION_ADAPTER.dump_python(option_, mode="json")
         assert "segments" not in data
         assert "layovers" not in data
 

@@ -8,6 +8,7 @@ dependencies = [
     "flask>=3.1",
     "flights==0.11.1",
     "playwright>=1.65",
+    "pydantic>=2.14",
     "rich>=13.7",
     "tzdata>=2026.6",
     "waitress>=3.0",

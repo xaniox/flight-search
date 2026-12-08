@@ -419,6 +419,40 @@ def test_pair_target_summary_names_route_dates_legs_and_total():
     assert summary["return"]["price"] == 80.0
 
 
+def test_target_summary_lists_each_flight_with_the_leg_fields_in_output_order():
+    result = roundtrip_result(out_price=100.0, ret_price=80.0)
+    pair = confirmed_pairs(result, SETTINGS)[0]
+    summary = resolve_target(
+        result, kind="pair", row=pair.id, settings=SETTINGS
+    ).summary()
+
+    assert list(summary["outbound"]) == [
+        "route",
+        "date",
+        "flights",
+        "departure",
+        "arrival",
+        "duration",
+        "stops",
+        "price",
+        "currency",
+    ]
+    assert list(summary["outbound"]["flights"][0]) == [
+        "airline",
+        "airline_name",
+        "flight_number",
+        "origin",
+        "destination",
+        "departure",
+        "arrival",
+        "duration",
+        "aircraft",
+        "operating_airline",
+        "operating_airline_reported",
+        "overnight",
+    ]
+
+
 def test_oneway_target_summary_has_no_return_leg():
     result = oneway_result()
     option_id = _option_id(result.cities[0].flights[0].option, outbound=True)

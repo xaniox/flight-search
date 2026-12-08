@@ -7,6 +7,7 @@ from fake_flights import fake_detail_results
 
 from flight_search import fli_api
 from flight_search.cache import Cache
+from flight_search.combine import OPTION_ADAPTER
 from flight_search.config import SearchSettings
 from flight_search.detail import _detail_key, confirm_options, fetch_options
 from flight_search.discover import batch_key, run_discovery
@@ -64,7 +65,9 @@ def test_fetch_options_cold_charges_once_and_warm_hit_skips_budget(
     assert len(cold) == 2
     assert warm == cold
     key = _detail_key(("FRA",), ("BCN",), DAY, "out", SearchSettings(), None)
-    assert cache.get(key) == [option.to_dict() for option in cold]
+    assert cache.get(key) == [
+        OPTION_ADAPTER.dump_python(option, mode="json") for option in cold
+    ]
 
 
 def test_fetch_options_without_cache_fetches_every_time(monkeypatch, tmp_path):
@@ -106,7 +109,9 @@ def test_fetch_options_undecodable_entry_is_refetched_and_replaced(
 
     assert len(calls) == 1
     assert budget.used == 1
-    assert cache.get(key) == [option.to_dict() for option in options]
+    assert cache.get(key) == [
+        OPTION_ADAPTER.dump_python(option, mode="json") for option in options
+    ]
 
 
 def test_fetch_options_budget_error_skips_transport_and_cache(

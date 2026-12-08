@@ -9,7 +9,7 @@ from typing import Literal
 
 from flight_search import fli_api
 from flight_search.cache import Cache
-from flight_search.combine import FlightOption, options_from_cache
+from flight_search.combine import OPTION_ADAPTER, FlightOption, options_from_cache
 from flight_search.config import SearchSettings
 from flight_search.fli_api import RequestBudget
 from flight_search.windows import HourBounds
@@ -105,5 +105,7 @@ def fetch_leg_options(
         restrictions,
         settings,
     )
-    cache.put(key, [option.to_dict() for option in options])
+    cache.put(
+        key, [OPTION_ADAPTER.dump_python(option, mode="json") for option in options]
+    )
     return options

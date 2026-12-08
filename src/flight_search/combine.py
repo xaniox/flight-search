@@ -8,6 +8,8 @@ from datetime import date, datetime
 from itertools import product
 from typing import Any
 
+from pydantic import TypeAdapter, ValidationError
+
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 
@@ -22,38 +24,15 @@ class LegInfo:
     arrival: str
     duration: int
     aircraft: str | None = None
-    overnight: bool = False
     operating_airline: str = ""
     """IATA code of the operating airline; the selling ``airline`` when empty."""
     operating_airline_reported: bool = False
     """Whether the provider reported an operator instead of falling back to the seller."""
+    overnight: bool = False
 
     def __post_init__(self) -> None:
         if not self.operating_airline:
             object.__setattr__(self, "operating_airline", self.airline)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "airline": self.airline,
-            "airline_name": self.airline_name,
-            "flight_number": self.flight_number,
-            "origin": self.origin,
-            "destination": self.destination,
-            "departure": self.departure,
-            "arrival": self.arrival,
-            "duration": self.duration,
-            "aircraft": self.aircraft,
-            "operating_airline": self.operating_airline,
-            "operating_airline_reported": self.operating_airline_reported,
-            "overnight": self.overnight,
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> LegInfo:
-        """Raises KeyError for a leg written before it carried its operator."""
-        if "operating_airline" not in data or "operating_airline_reported" not in data:
-            raise KeyError("operating_airline_reported")
-        return cls(**data)
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,8 +45,8 @@ class FlightOption:
     arrival: str
     stops: int
     duration: int
-    legs: tuple[LegInfo, ...] = field(default_factory=tuple)
     self_transfer: bool = False
+    legs: tuple[LegInfo, ...] = field(default_factory=tuple)
 
     @property
     def origin(self) -> str:
@@ -100,31 +79,28 @@ class FlightOption:
             for earlier, later in zip(self.legs, self.legs[1:])
         )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "price": self.price,
-            "currency": self.currency,
-            "departure": self.departure,
-            "arrival": self.arrival,
-            "stops": self.stops,
-            "duration": self.duration,
-            "self_transfer": self.self_transfer,
-            "legs": [leg.to_dict() for leg in self.legs],
-        }
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> FlightOption:
-        """Raise KeyError for missing self-transfer or operating airline data."""
-        return cls(
-            price=float(data["price"]),
-            currency=data["currency"],
-            departure=data["departure"],
-            arrival=data["arrival"],
-            stops=int(data["stops"]),
-            duration=int(data["duration"]),
-            legs=tuple(LegInfo.from_dict(leg) for leg in data.get("legs", [])),
-            self_transfer=bool(data["self_transfer"]),
+# Field order is the output order of every dict dumped through these adapters.
+LEG_ADAPTER = TypeAdapter(LegInfo)
+OPTION_ADAPTER = TypeAdapter(FlightOption)
+
+_REQUIRED_LEG_KEYS = ("operating_airline", "operating_airline_reported")
+
+
+def _has_current_shape(item: Any) -> bool:
+    """Whether the entry carries the fields that have defaults but must be stored.
+
+    Without this check an entry from before these fields would read with
+    their defaults instead of as a miss.
+    """
+    return (
+        isinstance(item, dict)
+        and "self_transfer" in item
+        and all(
+            isinstance(leg, dict) and all(key in leg for key in _REQUIRED_LEG_KEYS)
+            for leg in item.get("legs", [])
         )
+    )
 
 
 def options_from_cache(cached: Any) -> list[FlightOption] | None:
@@ -135,9 +111,11 @@ def options_from_cache(cached: Any) -> list[FlightOption] | None:
     """
     if not isinstance(cached, list):
         return None
+    if not all(_has_current_shape(item) for item in cached):
+        return None
     try:
-        return [FlightOption.from_dict(item) for item in cached]
-    except (KeyError, TypeError, ValueError, AttributeError):
+        return [OPTION_ADAPTER.validate_python(item) for item in cached]
+    except (ValidationError, KeyError, TypeError, ValueError, AttributeError):
         return None
 
 
@@ -300,9 +278,9 @@ def direction_dict(option: FlightOption) -> dict[str, Any]:
     """The option's dict plus its segment count and connections, before its legs.
 
     Both are derived here at output time, so the stored option format
-    (``FlightOption.to_dict``, also the cache payload) does not change for them.
+    (``OPTION_ADAPTER``, also the cache payload) does not change for them.
     """
-    data = option.to_dict()
+    data = OPTION_ADAPTER.dump_python(option, mode="json")
     legs = data.pop("legs")
     data["segments"] = len(option.legs)
     data["layovers"] = [

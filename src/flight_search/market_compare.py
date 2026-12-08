@@ -15,7 +15,7 @@ from flight_search.booking_browser import (
     BookingBrowserUnavailable,
     BookingItem,
 )
-from flight_search.combine import FlightOption
+from flight_search.combine import LEG_ADAPTER, FlightOption
 from flight_search.config import SearchSettings
 from flight_search.markets import Market, load_markets
 from flight_search.oneway import OnewayResult
@@ -218,7 +218,7 @@ def _leg_summary(option: FlightOption, day: date) -> dict:
     return {
         "route": f"{option.origin} → {option.destination}",
         "date": day.isoformat(),
-        "flights": [leg.to_dict() for leg in option.legs],
+        "flights": [LEG_ADAPTER.dump_python(leg, mode="json") for leg in option.legs],
         "departure": option.departure,
         "arrival": option.arrival,
         "duration": option.duration,

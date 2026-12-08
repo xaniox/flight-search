@@ -36,7 +36,7 @@ def option(
         120,
         operating_airline=operator,
     )
-    return FlightOption(price, "EUR", departure, arrival, 0, 120, (leg,))
+    return FlightOption(price, "EUR", departure, arrival, 0, 120, legs=(leg,))
 
 
 def candidate(city, depart, ret):
@@ -383,7 +383,9 @@ def flight(number, depart_at, arrive_at, route, *, price, duration, stops):
     leg = LegInfo(
         "LH", "Lufthansa", number, origin, destination, depart_at, arrive_at, 60
     )
-    return FlightOption(price, "EUR", depart_at, arrive_at, stops, duration, (leg,))
+    return FlightOption(
+        price, "EUR", depart_at, arrive_at, stops, duration, legs=(leg,)
+    )
 
 
 def test_pairs_carry_keys_summed_over_both_directions_and_the_core_rank():
