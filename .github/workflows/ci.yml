@@ -47,3 +47,20 @@ jobs:
       # (ADR 0001) and needs its system libraries from --with-deps.
       - run: uv run playwright install --with-deps --only-shell chromium webkit
       - run: uv run pytest -m e2e
+
+  migrations:
+    # A schema step on main never changes (AGENTS.md); a pull request may
+    # only add steps under sql/migrations/.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: |
+          changed=$(git diff --name-only --diff-filter=MDRT origin/main...HEAD -- src/flight_search/sql/migrations/)
+          if [ -n "$changed" ]; then
+            echo "::error::A schema step on main changed; add a new step instead:"
+            echo "$changed"
+            exit 1
+          fi

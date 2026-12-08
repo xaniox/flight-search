@@ -32,6 +32,9 @@ uv run pytest -m e2e -n 4 tests/e2e/test_browser_oneway_matrix.py
 
 Locally pytest and Playwright run with `-n 4`; CI runs the same commands
 serially, in separate jobs.
+One job runs in CI only: on a pull request, `migrations` fails when a
+schema step under `src/flight_search/sql/migrations/` that is on `main`
+changed (AGENTS.md); add a new step instead.
 
 ## New releases
 

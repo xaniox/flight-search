@@ -5,14 +5,17 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date
 from threading import Event
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from flight_search import fli_api
-from flight_search.cache import Cache
-from flight_search.combine import OPTION_ADAPTER, FlightOption, options_from_cache
+from flight_search.combine import FlightOption
 from flight_search.config import SearchSettings
 from flight_search.fli_api import RequestBudget
 from flight_search.windows import HourBounds
+
+if TYPE_CHECKING:
+    # store imports this module for Direction and flight_airports.
+    from flight_search.store import FlightStore, LegQuery
 
 Direction = Literal["out", "ret"]
 """Whether a leg goes away from the trip's origins (``out``) or back to them
@@ -60,38 +63,39 @@ def flight_airports(
     return trip_destinations, trip_origins
 
 
-def cached_leg_options(key: dict, cache: Cache) -> list[FlightOption] | None:
-    """The cached options under ``key``, or None; never sends a request."""
-    return options_from_cache(cache.get(key))
+def cached_leg_options(
+    query: LegQuery, store: FlightStore
+) -> list[FlightOption] | None:
+    """The cached options of ``query``, or None; never sends a request.
+
+    A missing or expired entry is not counted as a cache miss, as nothing was
+    fetched instead.
+    """
+    if not store.fresh(query):
+        return None
+    cached = store.leg(query)
+    return list(cached.options) if cached is not None else None
 
 
 def fetch_leg_options(
-    key: dict,
+    query: LegQuery,
     *,
-    trip_origins: tuple[str, ...],
-    trip_destinations: tuple[str, ...],
-    day: date,
-    direction: Direction,
-    restrictions,
-    settings: SearchSettings,
-    cache: Cache,
+    store: FlightStore,
     budget: RequestBudget,
     transport: LegTransport | None = None,
     cancel: Event | None = None,
     before_acquire: Callable[[], None] | None = None,
     before_request: Callable[[], None] | None = None,
 ) -> list[FlightOption]:
-    """Return the cached options under ``key``, or fetch and cache them.
+    """Return the cached options of ``query``, or fetch and cache them.
 
-    ``direction`` says which way the flight goes between the trip's origins
-    and destinations. On a cache miss, ``before_acquire`` runs before the
-    budget is charged and ``before_request`` after it, right before the
-    transport call.
+    On a cache miss, ``before_acquire`` runs before the budget is charged and
+    ``before_request`` after it, right before the transport call.
     """
     check_cancelled(cancel)
-    options = cached_leg_options(key, cache)
-    if options is not None:
-        return options
+    cached = store.leg(query)
+    if cached is not None:
+        return list(cached.options)
     if before_acquire:
         before_acquire()
     check_cancelled(cancel)
@@ -100,12 +104,7 @@ def fetch_leg_options(
         before_request()
     fetch = transport if transport is not None else fli_api.fetch_leg
     options = fetch(
-        *flight_airports(trip_origins, trip_destinations, direction),
-        day,
-        restrictions,
-        settings,
+        query.origins, query.destinations, query.day, query.restrictions, query.settings
     )
-    cache.put(
-        key, [OPTION_ADAPTER.dump_python(option, mode="json") for option in options]
-    )
+    store.put_leg(query, options)
     return options

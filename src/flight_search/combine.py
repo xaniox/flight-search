@@ -8,7 +8,7 @@ from datetime import date, datetime
 from itertools import product
 from typing import Any
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import TypeAdapter
 
 from flight_search.windows import DepartureWindow, ReturnWindow
 
@@ -83,40 +83,6 @@ class FlightOption:
 # Field order is the output order of every dict dumped through these adapters.
 LEG_ADAPTER = TypeAdapter(LegInfo)
 OPTION_ADAPTER = TypeAdapter(FlightOption)
-
-_REQUIRED_LEG_KEYS = ("operating_airline", "operating_airline_reported")
-
-
-def _has_current_shape(item: Any) -> bool:
-    """Whether the entry carries the fields that have defaults but must be stored.
-
-    Without this check an entry from before these fields would read with
-    their defaults instead of as a miss.
-    """
-    return (
-        isinstance(item, dict)
-        and "self_transfer" in item
-        and all(
-            isinstance(leg, dict) and all(key in leg for key in _REQUIRED_LEG_KEYS)
-            for leg in item.get("legs", [])
-        )
-    )
-
-
-def options_from_cache(cached: Any) -> list[FlightOption] | None:
-    """The cached options, or None when the entry is absent or unreadable.
-
-    An entry written in an older shape is unreadable, so the caller fetches
-    afresh instead of using it.
-    """
-    if not isinstance(cached, list):
-        return None
-    if not all(_has_current_shape(item) for item in cached):
-        return None
-    try:
-        return [OPTION_ADAPTER.validate_python(item) for item in cached]
-    except (ValidationError, KeyError, TypeError, ValueError, AttributeError):
-        return None
 
 
 def filter_departures(

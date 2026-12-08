@@ -18,11 +18,11 @@ from fake_flights import fake_detail_results, use_provider
 from test_search import DESTINATIONS, ORIGINS, PAIRS, _count_leg_fetches, _request
 
 from flight_search.airports import AirportInfo
-from flight_search.cache import Cache
 from flight_search.candidates import request_estimate
 from flight_search.config import Region
 from flight_search.destinations import DestinationChoice
 from flight_search.fli_api import RequestBudget
+from flight_search.store import open_store
 
 # DESTINATIONS: Barcelona metro (BCN, GRO, REU), Lisbon (LIS), Palma (PMI);
 # PAIRS: two depart and two return dates; batches of three.
@@ -34,8 +34,8 @@ def _search(monkeypatch, tmp_path, *, progress=None, **changes):
 
     use_provider(monkeypatch, fake_detail_results)
     budget = RequestBudget(1000)
-    # ttl 0: the disk cache is off, every fetch costs one request.
-    cache = Cache(directory=tmp_path, ttl=timedelta(0))
+    # ttl 0: the cache is off, every fetch costs one request.
+    cache = open_store(tmp_path, ttl=timedelta(0))
     result = run_search(
         _request(**changes), cache=cache, budget=budget, progress=progress
     )
@@ -163,7 +163,7 @@ def test_confirmation_fetches_an_explicit_airport_whose_single_fetch_failed(
     use_provider(monkeypatch, detail_results)
     result = run_search(
         _request(explicit=frozenset({"GRO"})),
-        cache=Cache(directory=tmp_path, ttl=timedelta(0)),
+        cache=open_store(tmp_path, ttl=timedelta(0)),
         budget=RequestBudget(1000),
     )
 
