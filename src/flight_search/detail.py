@@ -65,14 +65,18 @@ def fetch_options(
         nonlocal source
         source = "Google"
 
-    options = fetch_leg_options(
-        LegQuery.for_trip(origins, airports, day, direction, restrictions, settings),
-        store=cache,
-        budget=budget,
-        transport=transport,
-        cancel=cancel,
-        before_acquire=announce,
-        before_request=send,
+    options = list(
+        fetch_leg_options(
+            LegQuery.for_trip(
+                origins, airports, day, direction, restrictions, settings
+            ),
+            store=cache,
+            budget=budget,
+            transport=transport,
+            cancel=cancel,
+            before_acquire=announce,
+            before_request=send,
+        ).options
     )
     logger.debug(
         "%s %s · %s · %s in %.0f ms · options: %d",
