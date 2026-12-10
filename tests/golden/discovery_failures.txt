@@ -27,7 +27,7 @@ depart 15:00–23:59 (local times)
          out  Fri 19.03.  STR → FCO  18:40 – 21:00  LH
          in   Sun 21.03.  CIA → FRA  20:05 – 21:42  VY
 
-6  €110  Rome (IT)  · 2 nights · 2 segments · Open jaw: home
+6  €110  Rome (IT)  · 2 nights · 2 segments · Open jaw: origin
          out  Fri 05.03.  FRA → CIA  18:40 – 20:17  VY
          in   Sun 07.03.  CIA → STR  20:05 – 22:14  FR
 

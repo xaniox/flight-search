@@ -15,7 +15,7 @@ from typing import Any
 
 from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
-from test_cli_golden import BASE_ARGS, offline  # noqa: F401
+from test_cli_golden import BASE_ARGS, REGION_ARGS, offline  # noqa: F401
 from test_confirm_more import (
     BARCELONA,
     LISBON,
@@ -24,7 +24,7 @@ from test_confirm_more import (
     city_pairs,
     deep_search,
 )
-from test_oneway import FRI, Transport, _city, _oneway, _prepare, _run
+from test_oneway import FRI, Transport, _city, _greece, _oneway, _prepare, _run
 from test_search import _request
 from test_web import start_search, wait_for_final_state
 from test_web_deep_search import deep_url, launch_all, wait_for_completion
@@ -32,7 +32,7 @@ from test_web_deep_search import deep_url, launch_all, wait_for_completion
 from flight_search import cli, detail, leg_options, roundtrip
 from flight_search.airports import build_city_groups
 from flight_search.cache import Cache
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.deep_search import deep_search_choices, plan_deep_search
 from flight_search.destinations import DestinationChoice
 from flight_search.discover import batch_key
@@ -120,8 +120,8 @@ def test_cached_leg_options_answers_from_the_cache_only(monkeypatch, tmp_path):
     assert leg_options.cached_leg_options(key, cache) is None
     fetched = leg_options.fetch_leg_options(
         key,
-        home=("FRA",),
-        codes=("PMI",),
+        trip_origins=("FRA",),
+        trip_destinations=("PMI",),
         day=FIFTH,
         direction="out",
         restrictions=None,
@@ -143,8 +143,8 @@ def test_cached_options_of_a_city_day_and_direction_send_no_request(
     recorder = recording(monkeypatch)
     cache = Cache(directory=tmp_path, ttl=HOUR)
     leg: dict[str, Any] = {
-        "home": ("FRA", "STR"),
-        "city_codes": ("BCN", "GRO", "REU"),
+        "origins": ("FRA", "STR"),
+        "airports": ("BCN", "GRO", "REU"),
         "day": TWELFTH,
         "direction": "ret",
         "restrictions": None,
@@ -347,7 +347,7 @@ def test_a_oneway_city_missing_from_the_result_is_not_loaded(monkeypatch, tmp_pa
 
 def test_oneway_estimate_counts_only_uncached_fetches(monkeypatch, tmp_path):
     oneway = _oneway()
-    plan = _prepare(airports=("SKG",), concurrency=1)
+    plan = _prepare(destination=_greece(codes=("SKG",)), concurrency=1)
     directory = tmp_path / "cache"
     cache = Cache(directory=directory, ttl=HOUR)
 
@@ -355,7 +355,7 @@ def test_oneway_estimate_counts_only_uncached_fetches(monkeypatch, tmp_path):
     _run(monkeypatch, tmp_path, plan, Transport(), cache=cache)
 
     assert oneway.uncached_requests(plan, cache) == 0
-    reordered = _prepare(airports=("SKG",), origins=("PFO", "LCA"))
+    reordered = _prepare(destination=_greece(codes=("SKG",)), origins=("PFO", "LCA"))
     assert oneway.uncached_requests(reordered, cache) == 0
     off = Cache(directory=directory, ttl=HOUR, enabled=False)
     assert oneway.uncached_requests(plan, off) == plan.estimated_requests
@@ -383,8 +383,8 @@ def roundtrip_query(start: date, **changes) -> RoundtripQuery:
         "return_days": ("sun",),
         "min_nights": 2,
         "max_nights": 2,
-        "home": ("FRA",),
-        "destination": DestinationChoice(region="europe"),
+        "origins": ("FRA",),
+        "destination": DestinationChoice(regions={"europe": EUROPE}),
         "center": KARLSRUHE,
         "settings": SearchSettings(currency="EUR"),
         "max_requests": 1,
@@ -434,7 +434,7 @@ def cached_client(tmp_path):
     start += timedelta(days=(4 - start.weekday()) % 7)
     app = create_app(
         roundtrip_query(start),
-        configured_regions={},
+        known_regions=BUILT_IN_REGIONS,
         airport_loader=lambda *, include_small: AIRPORTS,
         cache_dir=tmp_path,
         cache_enabled=True,
@@ -488,7 +488,9 @@ def test_web_estimate_drops_the_fetches_a_search_cached(monkeypatch, tmp_path):
 
 
 def cli_results(capsys, *args):
-    code = cli.main([*BASE_ARGS, "--format", "json", "--top", "100", *args])
+    code = cli.main(
+        [*BASE_ARGS, *REGION_ARGS, "--format", "json", "--top", "100", *args]
+    )
     captured = capsys.readouterr()
     assert code == 0, captured.err
     return json.loads(captured.out)

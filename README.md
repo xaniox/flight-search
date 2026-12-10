@@ -97,14 +97,16 @@ Cheapest round trip across Europe, North Africa, Turkey and the Caucasus
 (about 2–4 minutes on a cold cache):
 
 ```sh
-flight-search roundtrip \
+flight-search roundtrip --region europe \
   --start 2027-03-05 --end 2027-03-22 \
   --depart-days fri --return-days sun,mon \
   --min-nights 2 --max-nights 3 \
   --top 20 --best-per-city
 ```
 
-Faster: only airports within 1200 km of home (about 1–2 minutes):
+Faster: only airports within 1200 km of the home coordinate, Karlsruhe or
+`home` in the config file, wherever the search starts, with the region
+`weekend` of the config file below (about 1–2 minutes):
 
 ```sh
 flight-search roundtrip --region weekend \
@@ -127,7 +129,7 @@ One-way flights from any airports, for example onward from a trip
 destination:
 
 ```sh
-flight-search oneway --from LCA,PFO --countries GR \
+flight-search oneway --origin LCA,PFO --countries GR \
   --start 2027-04-16 --end 2027-04-20 --airlines A3
 ```
 
@@ -138,17 +140,26 @@ many requests a search would need, and Ctrl-C cancels a running search.
 ## Configuration
 
 Your own defaults go into `~/.config/flight-search/config.toml`. The keys are
-the option names with `_` instead of `-`; the command line wins over the file.
+the option names with `_` instead of `-`, except `home_airports` for
+`--origin` of `roundtrip`; the command line wins over the file. Details:
+[Configuration](docs/behaviour.md#configuration).
 
 ```toml
-home_airports = ["MUC"]          # like --from MUC
+home_airports = ["MUC"]          # like --origin MUC
 exclude_countries = ["RU", "BY"]
 airlines = ["A3", "OA"]          # like --airlines A3,OA
 allow_codeshare = true           # like --allow-codeshare
-home = { lat = 48.354, lon = 11.786 }  # centre of --region weekend
+home = { lat = 48.354, lon = 11.786 }  # centre of within_km
+
+[regions.weekend]                # use as --region weekend
+within_km = 1200
 
 [regions.levant]                 # use as --region levant
 countries = ["IL", "LB", "JO"]
+
+[regions.sun]                    # use as --region sun
+countries = ["MT", "CY"]
+airports = ["FAO", "TFS"]        # each fetched alone, like --add-dest
 ```
 
 ## Good to know

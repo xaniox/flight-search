@@ -54,19 +54,17 @@ def test_unsent_edits_and_empty_selections_survive_reload(page: Page, app_url: s
     page.get_by_label("Min. nights").fill("1")
     page.get_by_label("Max. nights").fill("4")
 
-    unchoose(page, "Home airports", "FRA")
+    unchoose(page, "Origins", "FRA")
     unchoose(page, "Destinations", "Europe and neighbouring countries")
 
     page.reload()
     expect(submit_button(page)).to_be_enabled()
 
-    expect(combobox(page, "Home airports")).to_have_attribute(
-        "placeholder", "Choose home airports"
-    )
+    expect(combobox(page, "Origins")).to_have_attribute("placeholder", "Choose origins")
     expect(combobox(page, "Destinations")).to_have_attribute(
         "placeholder", "Choose region or country"
     )
-    expect(chips(page, "Home airports")).to_have_count(0)
+    expect(chips(page, "Origins")).to_have_count(0)
     expect(chips(page, "Destinations")).to_have_count(0)
     assert form_values(page, "depart_days") == []
     assert form_values(page, "return_days") == ["sat"]
@@ -83,8 +81,8 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
 ):
     searches = watch_search_requests(page)
     open_form(page, app_url)
-    unchoose(page, "Home airports", "FRA")
-    choose(page, "Home airports", "BCN")
+    unchoose(page, "Origins", "FRA")
+    choose(page, "Origins", "BCN")
     unchoose(page, "Destinations", "Europe and neighbouring countries")
     choose(page, "Destinations", re.compile(r"^Italy"), "Italy")
     choose(page, "Airlines", "LH", "LH")
@@ -104,7 +102,7 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
     page.reload()
     expect(submit_button(page)).to_be_enabled()
 
-    expect(chips(page, "Home airports")).to_have_text(["BCN"])
+    expect(chips(page, "Origins")).to_have_text(["BCN"])
     expect(chips(page, "Destinations")).to_have_text(["Italy"])
     expect(chips(page, "Airlines")).to_have_text(["LH"])
     expect(page.locator("#status")).to_be_hidden()
@@ -115,7 +113,7 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
     submit_button(page).click()
     expect(page.locator(".form-error")).to_have_text("Test answer")
     assert len(searches) == 2
-    assert searches[-1].post_data_json["from"] == ["BCN"]
+    assert searches[-1].post_data_json["origin"] == ["BCN"]
     assert searches[-1].post_data_json["airlines"] == ["LH"]
     assert searches[-1].post_data_json["region"] == []
     assert searches[-1].post_data_json["countries"] == ["IT"]

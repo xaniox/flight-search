@@ -5,11 +5,11 @@ from threading import Event
 from unittest.mock import Mock
 
 import pytest
-from fake_flights import fake_detail_results, fake_leg_transport, use_provider
+from fake_flights import fake_detail_results, use_provider
 from test_web import AIRPORTS, app_for, start_search, wait_for_final_state
 
 from flight_search import web
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.leg_options import SearchCancelled
 from flight_search.oneway import run_oneway
@@ -43,7 +43,11 @@ def test_oneway_estimate_and_job_use_the_same_days_and_warn_without_a_budget(
     estimate = client.post("/api/estimate", json=fields)
 
     assert estimate.status_code == 200, estimate.get_json()
-    assert estimate.get_json() == {"requests": days, "over_limit": True}
+    assert estimate.get_json() == {
+        "requests": days,
+        "over_limit": True,
+        "warnings": [],
+    }
     fetch.assert_not_called()
     runner.assert_not_called()
 
@@ -111,7 +115,7 @@ def test_cancel_stops_queued_fetches_and_discards_the_main_search_result(
                 calls.append(args)
                 entered.set()
                 assert release.wait(5)
-            return fake_leg_transport(*args)
+            return fake_detail_results(*args)
 
         return fetch
 
@@ -146,14 +150,14 @@ def test_cancel_stops_queued_fetches_and_discards_the_main_search_result(
             return_days=("sun",),
             min_nights=2,
             max_nights=2,
-            home=("FRA",),
-            destination=DestinationChoice(region="europe"),
+            origins=("FRA",),
+            destination=DestinationChoice(regions={"europe": EUROPE}),
             center=KARLSRUHE,
             settings=SearchSettings(currency="EUR"),
             max_requests=10,
             concurrency=1,
         ),
-        configured_regions={},
+        known_regions=BUILT_IN_REGIONS,
         search_runner=roundtrip_runner,
         airport_loader=lambda *, include_small: AIRPORTS,
         cache_enabled=False,

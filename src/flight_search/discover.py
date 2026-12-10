@@ -1,7 +1,7 @@
 """Phase 1: discover cheap prices for every destination airport and date.
 
 The upstream calendar endpoint (``GetCalendarGraph``) is gated, so the current
-transport fetches a page per date and batch. A batch includes all home airports
+transport fetches a page per date and batch. A batch includes all origins
 and up to 10 destinations, with a limit of 14 airports in total. The cheapest
 rows returned from each batch are used to rank cities by price.
 """
@@ -27,8 +27,18 @@ from flight_search.combine import (
 )
 from flight_search.config import SearchSettings
 from flight_search.fli_api import RequestBudget
-from flight_search.leg_options import LegTransport, SearchCancelled, fetch_leg_options
-from flight_search.windows import DepartureWindow, ReturnWindow, restrictions_key
+from flight_search.leg_options import (
+    Direction,
+    LegTransport,
+    SearchCancelled,
+    fetch_leg_options,
+)
+from flight_search.windows import (
+    DepartureWindow,
+    HourBounds,
+    ReturnWindow,
+    restrictions_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,12 +61,12 @@ class AirportScreen:
         return bool(self.out or self.ret)
 
 
-SingleKey = tuple[str, date, str]
+SingleKey = tuple[str, date, Direction]
 """(airport code, day, direction) of one single fetch of an explicit airport."""
-FetchKey = tuple[str, date, str]
+FetchKey = tuple[str, date, Direction]
 """(airport code, day, direction) of an airport in one fetch, batch or single."""
 OutboundPriceKey = tuple[str, str, date]
-"""(home, destination airport, day) of an observed outbound price."""
+"""(origin, destination airport, day) of an observed outbound price."""
 
 
 @dataclass(slots=True)
@@ -101,17 +111,19 @@ CACHE_FORMAT = 3
 
 
 def batch_key(
-    home: tuple[str, ...],
+    origins: tuple[str, ...],
     batch: tuple[str, ...],
     day: date,
-    direction: str,
+    direction: Direction,
     settings: SearchSettings,
     restrictions,
 ) -> dict:
     return {
         "phase": "discover",
         "format": CACHE_FORMAT,
-        "home": list(home),
+        # Keeps its name "home", so the entries already cached stay valid and
+        # save their requests (ADR 0005).
+        "home": list(origins),
         "batch": list(batch),
         "date": day.isoformat(),
         "direction": direction,
@@ -120,12 +132,12 @@ def batch_key(
     }
 
 
-DiscoveryJob = tuple[str, date, tuple[str, ...], dict]
+DiscoveryJob = tuple[Direction, date, tuple[str, ...], dict]
 """(direction, day, destination codes, cache key) of one discovery fetch."""
 
 
 def discovery_jobs(
-    home: tuple[str, ...],
+    origins: tuple[str, ...],
     batches: list[tuple[str, ...]],
     singles: list[str],
     depart_dates: Iterable[date],
@@ -140,7 +152,7 @@ def discovery_jobs(
     every return date.
     """
     groups = [*batches, *((code,) for code in singles)]
-    legs = [
+    legs: list[tuple[Direction, date, HourBounds | None]] = [
         *(("out", day, depart_window.restrictions()) for day in depart_dates),
         *(("ret", day, return_window.restrictions()) for day in return_dates),
     ]
@@ -149,7 +161,7 @@ def discovery_jobs(
             direction,
             day,
             group,
-            batch_key(home, group, day, direction, settings, restrictions),
+            batch_key(origins, group, day, direction, settings, restrictions),
         )
         for direction, day, restrictions in legs
         for group in groups
@@ -158,7 +170,7 @@ def discovery_jobs(
 
 def run_discovery(
     destinations: tuple[str, ...],
-    home: tuple[str, ...],
+    origins: tuple[str, ...],
     depart_dates: list[date],
     return_dates: list[date],
     depart_window: DepartureWindow,
@@ -186,11 +198,11 @@ def run_discovery(
     in batches (ADR 0004); the result keeps the unfiltered options of
     the successful single fetches for the confirmation.
     """
-    per_request = fli_api.destination_batch_size(len(home), batch_size)
+    per_request = fli_api.destination_batch_size(len(origins), batch_size)
     batches, singles = plan_batches(destinations, explicit, per_request)
     explicit = frozenset(singles)
     jobs = discovery_jobs(
-        home,
+        origins,
         batches,
         singles,
         depart_dates,
@@ -215,14 +227,14 @@ def run_discovery(
     logger.debug(
         "Starting %d batches from %s · up to %d destinations per batch · workers: %d",
         len(jobs),
-        ", ".join(home),
+        ", ".join(origins),
         per_request,
         concurrency,
     )
     done = 0
     request_count = 0
 
-    def worker(direction: str, day: date, batch: tuple[str, ...], key: dict):
+    def worker(direction: Direction, day: date, batch: tuple[str, ...], key: dict):
         nonlocal request_count
         started = monotonic()
         restrictions = out_restrictions if direction == "out" else ret_restrictions
@@ -245,8 +257,8 @@ def run_discovery(
         try:
             options = fetch_leg_options(
                 key,
-                home=home,
-                codes=batch,
+                trip_origins=origins,
+                trip_destinations=batch,
                 day=day,
                 direction=direction,
                 restrictions=restrictions,

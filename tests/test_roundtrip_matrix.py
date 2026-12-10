@@ -7,7 +7,7 @@ from airport_factory import airport
 from fake_flights import fake_option, use_provider
 from test_web import start_search, wait_for_final_state
 
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app
@@ -57,14 +57,14 @@ def test_roundtrip_matrix_keeps_estimates_per_outbound_origin_and_prefers_checke
             return_days=("sat", "sun"),
             min_nights=1,
             max_nights=2,
-            home=("FRA", "STR"),
-            destination=DestinationChoice(region="europe"),
+            origins=("FRA", "STR"),
+            destination=DestinationChoice(regions={"europe": EUROPE}),
             center=KARLSRUHE,
             settings=SearchSettings(currency="EUR"),
             max_requests=10,
             max_candidates=1,
         ),
-        configured_regions={},
+        known_regions=BUILT_IN_REGIONS,
         airport_loader=lambda *, include_small: (
             airport("FRA", municipality="Frankfurt"),
             airport("STR", municipality="Stuttgart"),
@@ -229,7 +229,7 @@ def test_a_long_roundtrip_matrix_stays_small():
     result = result_with([], {})
     request = replace(
         result.request,
-        home=("FRA", "STR"),
+        origins=("FRA", "STR"),
         destinations=tuple(
             airport(code, "XX", municipality=f"City {code}") for code in codes
         ),
@@ -249,7 +249,7 @@ def test_a_long_roundtrip_matrix_stays_small():
         requests=0,
         outbound_prices={
             (origin, code, day): 40.0 + index % 5
-            for origin in request.home
+            for origin in request.origins
             for code in codes
             for index, day in enumerate(days)
         },

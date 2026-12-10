@@ -18,7 +18,7 @@ from dataclasses import replace
 
 import pytest
 from rich.console import Console
-from test_cli_golden import BASE_ARGS
+from test_cli_golden import BASE_ARGS, REGION_ARGS
 from test_render_connections import itinerary, option
 from test_segment_data import offline_roundtrip  # noqa: F401  (pytest fixture)
 
@@ -362,7 +362,14 @@ def test_option_dict_carries_no_segments_or_layovers():
 
 def test_roundtrip_json_carries_segments_and_layovers(offline_roundtrip, capsys):  # noqa: F811
     code = cli.main(
-        [*BASE_ARGS, "--cache-dir", str(offline_roundtrip), "--format", "json"]
+        [
+            *BASE_ARGS,
+            *REGION_ARGS,
+            "--cache-dir",
+            str(offline_roundtrip),
+            "--format",
+            "json",
+        ]
     )
     payload = json.loads(capsys.readouterr().out)
 

@@ -23,7 +23,29 @@ export function validityText(type, validity) {
   }
   if (type === 'time' && validity.badInput)
     return 'Complete the time or clear it.';
+  if (type === 'choice' && validity.unknown?.length)
+    return `${validity.unknown.join('. ')}. Remove ${
+      validity.unknown.length === 1 ? 'it' : 'them'
+    } to search.`;
   return '';
+}
+
+// The finding of the destination picker: its chosen `values` that are in
+// `unknown`, the values no catalog knows. Each stands as its own chip the
+// user can remove in place, so it is an error at the field that holds the
+// search back, not a warning (ADR 0016, decision 5). Its words are the
+// core's: `messages` holds a template per form field with a `{code}`
+// placeholder, from /api/catalogs (ADR 0012).
+export function unknownDestinations(values, unknown, messages) {
+  const texts = values
+    .filter((value) => unknown.has(value))
+    .map((value) => {
+      const [field, code] = value.split(':');
+      return messages[field].replace('{code}', code);
+    });
+  return texts.length
+    ? [{ name: 'destination', type: 'choice', validity: { unknown: texts } }]
+    : [];
 }
 
 // The errors per form field and the error of the whole form, from the
@@ -41,4 +63,18 @@ export function fieldErrors(invalid, answer) {
   if (answer.field)
     return { byField: { [answer.field]: answer.error }, form: null };
   return { byField, form: answer.error };
+}
+
+// The hint of the destination field: the warnings of the live estimate
+// `estimate` about codes the form cannot fix, such as an unknown country of
+// an own region, before the search (ADR 0016, decision 5). A form with
+// `errors` has no estimate, and a `failure` stands in place of one, so the
+// warnings of the last one go with it, as while it is `stale`, answering
+// another mode or destination than the pending one; an unknown chip is an
+// error and does not show twice, and the error of an empty destination set
+// carries its warnings itself.
+export function destinationHint(errors, estimate, failure = '', stale = false) {
+  if (stale || failure || errors.form || Object.keys(errors.byField).length)
+    return '';
+  return (estimate?.warnings ?? []).map((warning) => `${warning}.`).join(' ');
 }

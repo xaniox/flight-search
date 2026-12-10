@@ -18,7 +18,7 @@ from fake_flights import (
     flight_option,
     use_provider,
 )
-from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
+from test_cli_golden import BASE_ARGS, REGION_ARGS, FrozenDate, load_golden_airports
 
 from flight_search import cli
 from flight_search.cache import Cache
@@ -121,7 +121,7 @@ def test_dicts_keep_every_old_key_with_its_value():
 def offline_roundtrip(monkeypatch, tmp_path):
     """The offline setup of the golden-master test of ``roundtrip``."""
     use_provider(monkeypatch, fake_detail_results)
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", load_golden_airports)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")
     monkeypatch.setenv("LINES", "40")
@@ -136,7 +136,14 @@ def test_roundtrip_json_carries_operating_airline_and_self_transfer(
     offline_roundtrip, capsys
 ):
     code = cli.main(
-        [*BASE_ARGS, "--cache-dir", str(offline_roundtrip), "--format", "json"]
+        [
+            *BASE_ARGS,
+            *REGION_ARGS,
+            "--cache-dir",
+            str(offline_roundtrip),
+            "--format",
+            "json",
+        ]
     )
     payload = json.loads(capsys.readouterr().out)
 
@@ -246,7 +253,7 @@ def test_discovery_treats_entry_without_segment_data_as_miss(
 
     result = run_discovery(
         destinations=("BCN",),
-        home=("FRA",),
+        origins=("FRA",),
         depart_dates=[DAY],
         return_dates=[],
         depart_window=window,
@@ -277,8 +284,8 @@ def test_detail_fetch_treats_entry_without_segment_data_as_miss(
     cache.put(key, [STALE_PAYLOADS[stale]()])
 
     options = fetch_options(
-        home=("FRA",),
-        city_codes=("BCN",),
+        origins=("FRA",),
+        airports=("BCN",),
         day=DAY,
         direction="out",
         restrictions=None,

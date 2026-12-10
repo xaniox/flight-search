@@ -25,13 +25,13 @@ single home airport worked with 10 destinations and failed with 11–13
    `fli.search._decoders`/`_wire` path used by the vendor phase of a market
    comparison (ADR 0015).
 2. **At most 10 destinations and 14 airports per request.** A batch holds
-   `min(10, 14 - home airports)` destinations, at least 1. Origins are never
-   split across requests: every request carries all home airports, so one
+   `min(10, 14 - origins)` destinations, at least 1. Origins are never
+   split across requests: every request carries all origins, so one
    answer covers every origin of a date.
-3. **Round trip keeps at most 8 home airports, one-way at most 13.** With
+3. **Round trip keeps at most 8 origins, one-way at most 13.** With
    8, a batch still holds 6 destinations; with 13 it would hold 1, so a
-   round-trip discovery would need about six times the requests of 8 home
-   airports and ten times those of a full 10-destination batch. One-way
+   round-trip discovery would need about six times the requests of 8
+   origins and ten times those of a full 10-destination batch. One-way
    allows 13 origins because it usually searches few, explicitly named
    destinations, which are fetched alone anyway (ADR 0004).
 4. **Deep links are built offline** from `fli`'s token encoder; when
@@ -60,7 +60,7 @@ Each discovery request is one page fetch per date and batch, so request
 counts grow with destinations and dates (ADR 0005). Scraping can break
 without notice when Google changes its page, also for an installed, pinned
 version; the pin only prevents an unreviewed library upgrade at install
-time. More home airports shrink the batches. Deep links depend on a
+time. More origins shrink the batches. Deep links depend on a
 private encoder of `fli` and degrade to a search URL when it breaks. Every
 new use of a provider feature must be added to `fli_api.py`; Ruff rule
 `TID251` in `pyproject.toml` bans importing `fli` anywhere else. That no

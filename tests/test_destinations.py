@@ -1,8 +1,5 @@
-"""Destination selection without argparse.
-
-The new names are imported inside each test, so each test fails on its own
-until ``flight_search.destinations`` exists.
-"""
+"""Destination selection without argparse: the union of regions, countries and
+airports (ADR 0016)."""
 
 from __future__ import annotations
 
@@ -10,11 +7,20 @@ import ast
 import importlib
 import inspect
 
+import pytest
 from airport_factory import airport
 
-# AMS (EU) and IST (TR/AS) lie inside the default region, TLV (IL/AS) and
-# LED (RU/AS) outside; all four are near Karlsruhe. LIS and MAD are inside
-# the region but beyond a 1200 km weekend radius.
+from flight_search.config import EUROPE, KARLSRUHE, Coordinate, Region
+from flight_search.destinations import (
+    DestinationChoice,
+    UnknownRegionError,
+    resolve_regions,
+    select_destinations,
+)
+
+# AMS (EU) and IST (TR/AS) lie inside europe, TLV (IL/AS) and LED (RU/AS)
+# outside; all four are near Karlsruhe. LIS and MAD are inside europe but
+# beyond 1200 km. SML is a small airport near Karlsruhe.
 AIRPORTS = (
     airport("AMS", "NL", "EU"),
     airport("IST", "TR", "AS"),
@@ -22,61 +28,117 @@ AIRPORTS = (
     airport("LIS", "PT", "EU", lat=38.77, lon=-9.13),
     airport("MAD", "ES", "EU", lat=40.47, lon=-3.56),
     airport("TLV", "IL", "AS"),
+    airport("SML", "NL", "EU", type="small_airport"),
 )
 
 
-def _select(**choice):
-    from flight_search.config import KARLSRUHE
-    from flight_search.destinations import DestinationChoice, select_destinations
-
-    selected, warnings = select_destinations(
+def _selection(**choice):
+    return select_destinations(
         DestinationChoice(**choice), airports=AIRPORTS, center=KARLSRUHE
     )
-    return {a.iata for a in selected}, list(warnings)
 
 
-def test_codes_override_and_warn_about_unknown_codes():
-    codes, warnings = _select(codes=("TLV", "XXX", "LED"), countries=frozenset({"NL"}))
-
-    assert codes == {"TLV", "LED"}
-    assert warnings == ["Unknown or unsupported destination code: XXX"]
+def _codes(**choice):
+    return {a.iata for a in _selection(**choice).destinations}
 
 
-def test_countries_choose_from_the_whole_list():
-    codes, warnings = _select(countries=frozenset({"IL", "TR"}))
+def test_regions_countries_and_codes_unite():
+    selection = _selection(
+        regions={"near": Region(within_km=1200.0)},
+        countries=frozenset({"PT"}),
+        codes=("TLV", "XXX"),
+    )
 
-    assert codes == {"TLV", "IST"}
-    assert warnings == []
-
-
-def test_default_region_applies_without_codes_or_countries():
-    codes, warnings = _select()
-
-    assert codes == {"AMS", "IST", "LIS", "MAD"}
-    assert warnings == []
-
-
-def test_weekend_region_applies_the_radius():
-    assert _select(region="weekend", max_distance_km=1200.0)[0] == {"AMS", "IST"}
-    # Today's rule: the radius only counts for region "weekend" ...
-    assert _select(region="europe", max_distance_km=1200.0)[0] == {
+    assert [a.iata for a in selection.destinations] == [
         "AMS",
         "IST",
+        "LED",
         "LIS",
-        "MAD",
+        "TLV",
+    ]
+    assert selection.explicit == frozenset({"TLV"})
+    assert selection.warnings == ("Unknown or unsupported destination code: XXX",)
+
+
+def test_an_empty_choice_selects_nothing():
+    assert _codes() == set()
+
+
+def test_europe_takes_its_continent_and_its_countries():
+    assert _codes(regions={"europe": EUROPE}) == {"AMS", "IST", "LIS", "MAD"}
+
+
+@pytest.mark.parametrize(
+    ("broad", "expected"),
+    [
+        ({"countries": frozenset({"NL", "RU"})}, {"AMS", "LED"}),
+        (
+            {"regions": {"own": Region(countries=frozenset({"NL", "RU"}))}},
+            {"AMS", "LED"},
+        ),
+        (
+            {"regions": {"near": Region(within_km=500.0)}},
+            {"AMS", "IST", "LED", "TLV"},
+        ),
+        (
+            {"regions": {"own": Region(continents=frozenset({"EU"}))}},
+            {"AMS", "LIS", "MAD"},
+        ),
+    ],
+    ids=["countries", "region-countries", "within-km", "region-continents"],
+)
+def test_broad_choices_draw_from_the_pool(broad, expected):
+    """Small airports count only with include_small, excluded countries never;
+    airports named by code, directly or by a region, come from the whole
+    snapshot."""
+    everywhere = frozenset({"NL", "RU", "TR", "IL", "PT", "ES"})
+    named_by_region = {
+        **broad.get("regions", {}),
+        "named": Region(airports=("SML", "LED")),
     }
-    # ... and it also narrows a country choice.
-    assert _select(
-        countries=frozenset({"NL", "PT"}), region="weekend", max_distance_km=1200.0
-    )[0] == {"AMS"}
+
+    assert _codes(**broad) == expected
+    assert _codes(**broad, include_small=True) == expected | {"SML"}
+    assert _codes(**broad, exclude_countries=everywhere) == set()
+    assert _codes(**broad, codes=("SML", "LED"), exclude_countries=everywhere) == {
+        "SML",
+        "LED",
+    }
+    assert _codes(
+        **{**broad, "regions": named_by_region}, exclude_countries=everywhere
+    ) == {"SML", "LED"}
 
 
-def test_exclude_codes_are_removed():
-    assert _select(exclude_codes=frozenset({"AMS", "LIS"}))[0] == {"IST", "MAD"}
-    assert _select(codes=("AMS", "TLV"), exclude_codes=frozenset({"AMS"}))[0] == {"TLV"}
-    assert _select(countries=frozenset({"IL", "TR"}), exclude_codes=frozenset({"TLV"}))[
-        0
-    ] == {"IST"}
+def test_within_km_is_measured_from_the_centre():
+    lisbon = Coordinate(38.77, -9.13)
+    selection = select_destinations(
+        DestinationChoice(regions={"near": Region(within_km=100.0)}),
+        airports=AIRPORTS,
+        center=lisbon,
+    )
+
+    assert [a.iata for a in selection.destinations] == ["LIS"]
+
+
+def test_exclude_codes_are_removed_from_every_part():
+    selection = _selection(
+        regions={"europe": EUROPE},
+        countries=frozenset({"IL"}),
+        codes=("LED", "AMS"),
+        exclude_codes=frozenset({"AMS", "LIS", "TLV"}),
+    )
+
+    assert [a.iata for a in selection.destinations] == ["IST", "LED", "MAD"]
+    assert selection.explicit == frozenset({"LED"})
+
+
+def test_resolve_regions_keeps_the_order_and_names_the_known_regions():
+    known = {"europe": EUROPE, "near": Region(within_km=1200.0)}
+
+    assert list(resolve_regions(["near", "europe"], known)) == ["near", "europe"]
+    with pytest.raises(UnknownRegionError) as error:
+        resolve_regions(["europe", "nowhere"], known)
+    assert str(error.value) == "Unknown region nowhere. Known regions: europe, near."
 
 
 def test_destinations_module_imports_no_argparse():

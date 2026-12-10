@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  destinationHint,
   fieldErrors,
+  unknownDestinations,
   validityText,
 } from '../../src/flight_search/web_assets/form/field-errors.js';
 
@@ -51,11 +53,11 @@ test('a valid field has no text', () => {
 test('the answer of the server marks the field it names', () => {
   assert.deepEqual(
     fieldErrors([], {
-      error: 'At least one home airport is required.',
-      field: 'from',
+      error: 'At least one origin airport is required.',
+      field: 'origin',
     }),
     {
-      byField: { from: 'At least one home airport is required.' },
+      byField: { origin: 'At least one origin airport is required.' },
       form: null,
     },
   );
@@ -82,7 +84,7 @@ test('browser findings go before the answer of the server', () => {
       [{ name: 'start', type: 'date', validity: { valueMissing: true } }],
       {
         error: 'x',
-        field: 'from',
+        field: 'origin',
       },
     ),
     { byField: { start: 'Choose a date.' }, form: null },
@@ -113,4 +115,86 @@ test('each field shows its first finding', () => {
     start: 'Choose a date.',
     min_nights: 'Enter a whole number, 0 or more.',
   });
+});
+
+// A chip of a code no catalog knows can be removed in place, so it is an
+// error at the destination field that holds the search back (ADR 0016,
+// decision 5); the other chips are no finding. The words are the core's
+// templates per form field (ADR 0012); the browser fills in the code and
+// adds only how to fix it.
+test('a chosen unknown destination code is a finding of the destination field', () => {
+  const messages = { countries: 'Country {code}', dest: 'Airport {code}' };
+  const unknown = new Set(['countries:UK', 'dest:ZZD', 'countries:XX']);
+  const findings = unknownDestinations(
+    ['region:europe', 'countries:UK', 'countries:PT', 'dest:ZZD'],
+    unknown,
+    messages,
+  );
+  const { byField, form } = fieldErrors(findings, null);
+  assert.deepEqual(byField, {
+    destination: 'Country UK. Airport ZZD. Remove them to search.',
+  });
+  assert.equal(form, null);
+  assert.deepEqual(
+    fieldErrors(unknownDestinations(['dest:ZZD'], unknown, messages), null)
+      .byField,
+    { destination: 'Airport ZZD. Remove it to search.' },
+  );
+  assert.deepEqual(
+    unknownDestinations(['countries:PT'], unknown, messages),
+    [],
+  );
+});
+
+// The warnings of the live estimate, such as an unknown country code of an
+// own region, stand at the destination field before the search, as a hint
+// beside the count they belong to (ADR 0016, decision 5).
+test('the warnings of the estimate are the hint of the destination field', () => {
+  const clean = { byField: {}, form: null };
+  const estimate = {
+    requests: 4,
+    over_limit: false,
+    warnings: ['Unknown country code: UK', 'Unknown continent code: EUR'],
+  };
+  assert.equal(
+    destinationHint(clean, estimate),
+    'Unknown country code: UK. Unknown continent code: EUR.',
+  );
+  assert.equal(destinationHint(clean, { ...estimate, warnings: [] }), '');
+  assert.equal(destinationHint(clean, null), '');
+  // A failed estimate stands in place of the count, and the warnings of the
+  // last one may concern codes no longer chosen.
+  assert.equal(
+    destinationHint(
+      clean,
+      estimate,
+      'The number of requests could not be estimated.',
+    ),
+    '',
+  );
+  // A form with errors has no estimate, so its last warnings go with it, and
+  // an unknown chip does not show twice; the error of an empty destination
+  // set carries its warnings itself.
+  for (const errors of [
+    {
+      byField: { destination: 'No destination airports selected.' },
+      form: null,
+    },
+    { byField: { start: 'Choose a date.' }, form: null },
+    { byField: {}, form: 'No departure and return dates match.' },
+  ])
+    assert.equal(destinationHint(errors, estimate), '', JSON.stringify(errors));
+});
+
+// The warnings of the last estimate may concern codes no longer chosen after
+// a change of the mode or the destination, until the new one answers; any
+// other edit keeps them (see store.estimateStale).
+test('the destination field has no hint while the shown estimate is stale', () => {
+  const clean = { byField: {}, form: null };
+  const estimate = { requests: 4, warnings: ['Unknown country code: UK'] };
+  assert.equal(
+    destinationHint(clean, estimate, '', false),
+    'Unknown country code: UK.',
+  );
+  assert.equal(destinationHint(clean, estimate, '', true), '');
 });

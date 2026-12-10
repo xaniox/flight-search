@@ -7,7 +7,7 @@ from unittest.mock import Mock
 from airport_factory import airport
 
 from flight_search.combine import FlightOption, Itinerary, LegInfo
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import EUROPE, KARLSRUHE, Region, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 
@@ -32,8 +32,8 @@ def app_for(runner, *, per_city=None, **options):
             return_days=("sun",),
             min_nights=2,
             max_nights=2,
-            home=("FRA",),
-            destination=DestinationChoice(region="europe"),
+            origins=("FRA",),
+            destination=DestinationChoice(regions={"europe": EUROPE}),
             center=KARLSRUHE,
             settings=SearchSettings(currency="CHF"),
             max_requests=10,
@@ -41,7 +41,10 @@ def app_for(runner, *, per_city=None, **options):
             airline_codes=("LH",),
             **({} if per_city is None else {"per_city": per_city}),
         ),
-        configured_regions={"transatlantic": frozenset({"US"})},
+        known_regions={
+            "europe": EUROPE,
+            "transatlantic": Region(countries=frozenset({"US"})),
+        },
         search_runner=runner,
         airport_loader=lambda *, include_small: AIRPORTS,
         **options,
@@ -127,12 +130,12 @@ def test_web_serves_form_and_local_catalogs():
         "city": "Frankfurt",
         "country": "DE",
     }
-    assert set(catalogs["regions"]) == {"europe", "weekend", "transatlantic"}
+    assert catalogs["regions"] == ["europe", "transatlantic"]
     assert set(catalogs["countries"]) == {"DE", "PT", "US"}
     airlines = {item["code"]: item["name"] for item in catalogs["airlines"]}
     assert airlines["LH"]
     assert len(airlines) > 1
-    assert catalogs["defaults"]["from"] == ["FRA"]
+    assert catalogs["defaults"]["origin"] == ["FRA"]
     assert catalogs["defaults"]["airlines"] == ["LH"]
 
 
@@ -155,7 +158,7 @@ def test_search_reports_both_phases_then_returns_confirmed_pairs(tmp_path):
     cache_dir = tmp_path / "cache"
 
     def runner(request, *, cache, budget, progress, cancel=None):
-        assert request.home == ("FRA",)
+        assert request.origins == ("FRA",)
         assert [item.iata for item in request.destinations] == ["LIS"]
         assert request.airlines == frozenset({"TP"})
         assert request.settings.currency == "CHF"

@@ -23,13 +23,14 @@ def test_estimate_plans_without_starting_a_search(monkeypatch, extra_weeks, requ
     response = client.post("/api/estimate", json={"end": end.isoformat()})
 
     assert response.status_code == 200
-    assert response.get_json() == {"requests": requests, "over_limit": extra_weeks > 0}
+    answer = response.get_json()
+    assert (answer["requests"], answer["over_limit"]) == (requests, extra_weeks > 0)
     runner.assert_not_called()
     fetch.assert_not_called()
     thread.assert_not_called()
 
 
-@pytest.mark.parametrize("fields", [[], {"from": "FRA"}, {"from": []}])
+@pytest.mark.parametrize("fields", [[], {"origin": "FRA"}, {"origin": []}])
 def test_invalid_estimate_returns_the_search_validation_message(fields):
     runner = Mock()
     client = app_for(runner).test_client()
@@ -51,7 +52,10 @@ def test_browser_starts_a_search_above_the_configured_request_limit():
     fields = {"end": end.isoformat()}
     estimate = client.post("/api/estimate", json=fields)
     assert estimate.status_code == 200
-    assert estimate.get_json() == {"requests": 14, "over_limit": True}
+    assert (estimate.get_json()["requests"], estimate.get_json()["over_limit"]) == (
+        14,
+        True,
+    )
 
     path = start_search(client, **fields)
     state = wait_for_final_state(client, path)

@@ -4,11 +4,12 @@ from airport_factory import airport
 from flight_search.airports import (
     AirportInfo,
     build_city_groups,
-    filter_airports,
     load_airports,
 )
+from flight_search.config import KARLSRUHE
+from flight_search.destinations import DestinationChoice, select_destinations
 from flight_search.fli_api import MAX_AIRPORTS_PER_REQUEST
-from flight_search.roundtrip import MAX_HOME_AIRPORTS
+from flight_search.roundtrip import MAX_ROUNDTRIP_ORIGINS
 
 
 @pytest.fixture(scope="module")
@@ -46,7 +47,12 @@ def test_turkey_and_caucasus_countries_are_included(airports):
     assert by_code["TBS"].country == "GE"
     assert by_code["GYD"].country == "AZ"
     assert by_code["EVN"].country == "AM"
-    assert {a.iata for a in filter_airports(airports, countries=frozenset({"TR"}))} >= {
+    turkey = select_destinations(
+        DestinationChoice(countries=frozenset({"TR"})),
+        airports=airports,
+        center=KARLSRUHE,
+    ).destinations
+    assert {a.iata for a in turkey} >= {
         "IST",
         "SAW",
         "ESB",
@@ -60,11 +66,11 @@ def test_small_airports_are_opt_in():
     assert len(load_airports(include_small=True)) >= len(load_airports())
 
 
-def test_every_city_group_fits_one_request_with_all_home_airports():
-    # Confirmation sends a whole city group with all home airports at once.
+def test_every_city_group_fits_one_request_with_all_origins():
+    # Confirmation sends a whole city group with all origin airports at once.
     groups = build_city_groups(load_airports(include_small=True))
     largest = max(len(group.codes) for group in groups)
-    assert largest + MAX_HOME_AIRPORTS <= MAX_AIRPORTS_PER_REQUEST
+    assert largest + MAX_ROUNDTRIP_ORIGINS <= MAX_AIRPORTS_PER_REQUEST
 
 
 def test_metro_grouping_merges_barcelona_airports(airports):
@@ -86,28 +92,6 @@ def test_name_overrides_fix_municipality_names(airports):
     assert groups["city:HR:zagreb"].display == "Zagreb"
     assert groups["city:FR:marseille"].display == "Marseille"
     assert groups["city:FR:nice"].display == "Nice"
-
-
-def test_distance_and_region_filter(airports):
-    from flight_search.airports import distance_km
-
-    lookup = {a.iata: a for a in airports}
-    assert distance_km(lookup["FRA"]) < 200
-    assert 900 < distance_km(lookup["BCN"]) < 1200
-    near = filter_airports(airports, max_distance_km=400)
-    assert "FRA" in {a.iata for a in near}
-    assert "BCN" not in {a.iata for a in near}
-
-
-def test_explicit_and_country_filters(airports):
-    selected = filter_airports(airports, codes=("BCN", "GRO"))
-    assert {a.iata for a in selected} == {"BCN", "GRO"}
-    spanish = filter_airports(airports, countries=frozenset({"ES"}))
-    assert spanish and all(a.country == "ES" for a in spanish)
-    excluded = filter_airports(
-        airports, codes=("BCN", "GRO"), exclude=frozenset({"GRO"})
-    )
-    assert {a.iata for a in excluded} == {"BCN"}
 
 
 def test_airport_info_city_fallback():

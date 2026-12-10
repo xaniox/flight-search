@@ -1,25 +1,22 @@
-"""The optional config file: option defaults, the home coordinate and named regions.
+"""The optional config file: option defaults, the home coordinate and own regions.
 
 ``$XDG_CONFIG_HOME/flight-search/config.toml`` (else ``~/.config/...``). Its
 top-level keys are the destination names of the subcommand options; a value
-becomes the option's default, so a flag on the command line still wins.
+becomes the option's default, so a flag on the command line still wins. Its
+``[regions.<name>]`` tables join the built-in region ``europe`` (ADR 0016).
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from flight_search.config import Coordinate
-
-BUILT_IN_REGIONS = ("europe", "weekend")
-# The browser's name for the configured destination, in its form and its link
-# (ADR 0007); config.toml cannot name a region so.
-CONFIGURED_REGION = "configured"
+from flight_search.config import BUILT_IN_REGIONS, Coordinate, Region
 
 
 class ConfigError(ValueError):
@@ -31,7 +28,10 @@ class Settings:
     path: Path | None = None
     options: Mapping[str, object] = field(default_factory=dict)
     home: Coordinate | None = None
-    regions: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    # The known regions: the built-in ones, then the file's in file order.
+    regions: Mapping[str, Region] = field(
+        default_factory=lambda: dict(BUILT_IN_REGIONS)
+    )
 
 
 def config_path() -> Path:
@@ -51,7 +51,9 @@ def load(path: Path | None = None) -> Settings:
         raise ConfigError(f"{path}: {exc}") from exc
     home = _home(data.pop("home", None), path)
     regions = _regions(data.pop("regions", {}), path)
-    return Settings(path=path, options=data, home=home, regions=regions)
+    return Settings(
+        path=path, options=data, home=home, regions={**BUILT_IN_REGIONS, **regions}
+    )
 
 
 def apply_defaults(settings: Settings, parsers: Mapping[str, argparse.ArgumentParser]):
@@ -132,25 +134,63 @@ def _home(value: object, path: Path) -> Coordinate | None:
     return Coordinate(float(lat), float(lon))
 
 
-def _regions(value: object, path: Path) -> dict[str, frozenset[str]]:
+def _regions(value: object, path: Path) -> dict[str, Region]:
     if not isinstance(value, dict):
         raise ConfigError(f"{path}: 'regions' must be a table of [regions.<name>]")
     regions = {}
     for name, region in value.items():
         if name in BUILT_IN_REGIONS:
             raise ConfigError(f"{path}: region {name!r} is built in")
-        if name == CONFIGURED_REGION:
+        # --region takes a comma-separated list of names.
+        if not name or "," in name or name != name.strip():
             raise ConfigError(
-                f"{path}: region {name!r} is reserved for the configured destination"
+                f"{path}: region name {name!r} must not be empty, contain a "
+                "comma or start or end with whitespace"
             )
-        if isinstance(region, dict):
-            _no_unknown_keys(region, {"countries"}, f"[regions.{name}]", path)
-        countries = region.get("countries") if isinstance(region, dict) else None
-        if not (
-            isinstance(countries, list)
-            and countries
-            and all(isinstance(code, str) for code in countries)
-        ):
-            raise ConfigError(f"{path}: region {name!r} needs a list of countries")
-        regions[name] = frozenset(code.strip().upper() for code in countries)
+        if not isinstance(region, dict):
+            raise ConfigError(f"{path}: region {name!r} must be a table")
+        _no_unknown_keys(
+            region,
+            {"countries", "continents", "airports", "within_km"},
+            f"[regions.{name}]",
+            path,
+        )
+        regions[name] = Region(
+            countries=frozenset(_codes(name, "countries", region, path)),
+            continents=frozenset(_codes(name, "continents", region, path)),
+            airports=tuple(dict.fromkeys(_codes(name, "airports", region, path))),
+            within_km=_within_km(name, region.get("within_km"), path),
+        )
+        own = regions[name]
+        if not (own.countries or own.continents or own.airports or own.within_km):
+            raise ConfigError(
+                f"{path}: region {name!r} needs countries, continents, airports "
+                "or within_km"
+            )
     return regions
+
+
+def _codes(name: str, key: str, region: dict, path: Path) -> list[str]:
+    """The upper-cased codes of a region's list ``key``; unknown codes are
+    warned about per run, not here (ADR 0016)."""
+    value = region.get(key, [])
+    if not (isinstance(value, list) and all(isinstance(code, str) for code in value)):
+        raise ConfigError(f"{path}: region {name!r} needs a list of {key}")
+    if not all(code.strip() for code in value):
+        raise ConfigError(f"{path}: region {name!r} has an empty code in {key}")
+    return [code.strip().upper() for code in value]
+
+
+def _within_km(name: str, value: object, path: Path) -> float | None:
+    if value is None:
+        return None
+    if (
+        not isinstance(value, int | float)
+        or isinstance(value, bool)
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ConfigError(
+            f"{path}: region {name!r} needs within_km as a positive number"
+        )
+    return float(value)

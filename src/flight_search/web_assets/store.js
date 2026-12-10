@@ -29,7 +29,7 @@ export const timeFields = [
   { name: 'depart_after', label: 'Outbound after' },
   { name: 'depart_before', label: 'Outbound before' },
   { name: 'return_depart_after', label: 'Return after' },
-  { name: 'return_arrive_before', label: 'Arrive home before' },
+  { name: 'return_arrive_before', label: 'Arrive back before' },
 ];
 export const dayValues = dayOptions.map(([code]) => code);
 const timeNames = timeFields.map(({ name }) => name);
@@ -37,7 +37,7 @@ const timeNames = timeFields.map(({ name }) => name);
 // the names of the fields (ADR 0007). The destination is three lists, in the
 // order of the link and of the destination picker.
 const destinationFields = ['region', 'countries', 'dest'];
-const pickerFields = ['from', ...destinationFields, 'airlines'];
+const pickerFields = ['origin', ...destinationFields, 'airlines'];
 const textFields = ['start', 'end', 'min_nights', 'max_nights'];
 const commonFields = [
   ...pickerFields,
@@ -56,7 +56,7 @@ export const roundtripOnly = new Set([
 ]);
 // The fields in the order of the link.
 const fieldOrder = [
-  'from',
+  'origin',
   'start',
   'end',
   ...destinationFields,
@@ -69,7 +69,7 @@ const fieldOrder = [
 ];
 
 export function emptyForm() {
-  const form = { allow_codeshare: false, destinationChanged: false };
+  const form = { allow_codeshare: false };
   for (const name of fieldOrder) form[name] = [];
   for (const name of [...textFields, ...timeNames]) form[name] = '';
   return form;
@@ -113,12 +113,19 @@ function unreadSaved(mode) {
   }
 }
 
+// The picker fields whose saved codes stay even when the catalogs do not
+// know them, so the form names them as an error at their field (ADR 0016
+// decision 5). They restore upper-cased, as server and CLI read them.
+const keptUnknown = new Set(['origin', 'countries', 'dest']);
+
 function restoredForm(mode, defaults, choices, saved, source) {
   const form = emptyForm();
   for (const name of pickerFields) {
     const offered = new Set(choices[name]);
     form[name] = saved
-      ? saved.getAll(name).filter((value) => offered.has(value))
+      ? keptUnknown.has(name)
+        ? saved.getAll(name).map((value) => value.toUpperCase())
+        : saved.getAll(name).filter((value) => offered.has(value))
       : [...defaults[name]];
   }
   // A field the saved entries leave out is empty.
@@ -142,20 +149,13 @@ function restoredForm(mode, defaults, choices, saved, source) {
         ? [...source[name]]
         : source[name];
   }
-  // Each destination list is compared with its default as a set.
-  form.destinationChanged = destinationFields.some(
-    (name) =>
-      form[name].length !== defaults[name].length ||
-      form[name].some((value) => !defaults[name].includes(value)),
-  );
-  if (!saved && source?.destinationChanged) form.destinationChanged = true;
   return form;
 }
 
 // Restore the current mode from the given entries, by default the saved form,
-// and fill missing fields from defaults. Drop picker values that the catalogs
-// no longer offer. Without entries, the form of the other mode supplies shared
-// fields and one-way defaults to all seven days.
+// and fill missing fields from defaults. Drop a region or airline that the
+// catalogs no longer offer. Without entries, the form of the other mode
+// supplies shared fields and one-way defaults to all seven days.
 export function restoreForm(
   store,
   defaults,
@@ -197,11 +197,8 @@ export function saveForm(store) {
 // `mode` and the fields under the names of the CLI
 // options in snake_case, lists separated by commas, empty fields left out. A
 // field the query leaves out is empty, not the default.
-// A region keeps its name: the configured destination of config.toml is the
-// region `configured` in the form and in the query, a name config.toml cannot
-// give a region (ADR 0007).
 
-// The query of `form` in `mode` as a link, `?mode=…&from=…`. Commas and
+// The query of `form` in `mode` as a link, `?mode=…&origin=…`. Commas and
 // colons stay unescaped, so that the address reads like the CLI.
 export function formLink(form, mode) {
   const params = [['mode', mode]];
@@ -284,14 +281,13 @@ export function pickedDestination(values) {
   return lists;
 }
 
-// The body of search and estimate requests. The destination lists go along
-// only once the destination differs from, or was changed away from, the
-// configured one.
+// The body of search and estimate requests. The three destination lists
+// always go along, so a cleared destination stays empty.
 export function searchFields(form, mode = 'roundtrip') {
   const fields = {
     start: form.start,
     end: form.end,
-    from: [...form.from],
+    origin: [...form.origin],
     depart_days: [...form.depart_days],
     airlines: [...form.airlines],
     allow_codeshare: form.allow_codeshare,
@@ -301,9 +297,7 @@ export function searchFields(form, mode = 'roundtrip') {
     fields.min_nights = form.min_nights === '' ? null : Number(form.min_nights);
     fields.max_nights = form.max_nights === '' ? null : Number(form.max_nights);
   }
-  if (form.destinationChanged) {
-    for (const name of destinationFields) fields[name] = [...form[name]];
-  }
+  for (const name of destinationFields) fields[name] = [...form[name]];
   for (const name of timeNames) {
     if (mode === 'roundtrip' || !roundtripOnly.has(name))
       fields[name] = form[name] || null;
@@ -352,6 +346,11 @@ export function createStore() {
     // The last request count, kept while the next one is pending.
     estimate: null,
     estimatePending: false,
+    // While pending: whether the shown count answered another mode or
+    // destination, so that its warnings may concern codes no longer chosen.
+    estimateStale: false,
+    // The mode and destination of the request the shown count answered.
+    estimateTarget: '',
     // The last error answer to the form: { mode, error, field, input }.
     answer: null,
     active: null,
@@ -387,6 +386,14 @@ function answerOf(fields, error, searched = false) {
   };
 }
 
+// The mode and destination of the request `fields`, which the warnings of
+// its estimate concern.
+const estimateTarget = (fields) =>
+  JSON.stringify([
+    fields.type,
+    ...destinationFields.map((name) => fields[name]),
+  ]);
+
 // Estimate `fields` after 300 ms without edits. The last count stays while the
 // new one is pending, so the count keeps its place; an invalid form gets no estimate, and
 // the stale answer of the server goes.
@@ -394,10 +401,12 @@ export function updateEstimate(store, fields, invalid = false) {
   cancelEstimates.get(store)?.();
   cancelEstimates.delete(store);
   store.estimatePending = false;
+  store.estimateStale = false;
   if (invalid) store.answer = null;
   if (!fields || invalid) return;
 
   store.estimatePending = true;
+  store.estimateStale = store.estimateTarget !== estimateTarget(fields);
   const controller = new AbortController();
   const timer = setTimeout(async () => {
     let estimate = null;
@@ -410,11 +419,15 @@ export function updateEstimate(store, fields, invalid = false) {
     if (controller.signal.aborted) return;
     cancelEstimates.delete(store);
     store.estimatePending = false;
+    store.estimateStale = false;
     // A count for the same fields does not undo the rejection of their search.
     const rejected =
       store.answer?.searched && store.answer.request === JSON.stringify(fields);
     if (answer || !rejected) store.answer = answer;
-    if (estimate) store.estimate = estimate;
+    if (estimate) {
+      store.estimate = estimate;
+      store.estimateTarget = estimateTarget(fields);
+    }
   }, 300);
 
   cancelEstimates.set(store, () => {

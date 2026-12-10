@@ -1,7 +1,8 @@
-"""--dest with only unknown codes selects nothing.
+"""An unknown airport, country or continent code warns and selects nothing.
 
-Without this rule an empty set of known codes would mean "no filter" and
-select every airport. The mixed known+unknown case is a guard.
+One rule for every source (ADR 0016): a code the snapshot does not know,
+small airports included, gives a warning per run and the rest of the choice
+is searched. Only unknown codes select no airport, not every airport.
 """
 
 from __future__ import annotations
@@ -12,13 +13,15 @@ import pytest
 from airport_factory import airport
 
 from flight_search import cli
-from flight_search.config import KARLSRUHE
+from flight_search.config import KARLSRUHE, Region
 from flight_search.destinations import DestinationChoice, select_destinations
 
 AIRPORTS = (
     airport("FRA", "DE", "EU"),
     airport("AMS", "NL", "EU"),
     airport("LIS", "PT", "EU", lat=38.77, lon=-9.13),
+    # The only airport of LU and of OC is small.
+    airport("SML", "LU", "OC", type="small_airport"),
 )
 
 
@@ -27,51 +30,17 @@ def fake_airports(monkeypatch):
     monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
 
 
-def _select(*codes):
-    selected, warnings = select_destinations(
-        DestinationChoice(codes=codes), airports=AIRPORTS, center=KARLSRUHE
-    )
-    return {a.iata for a in selected}, list(warnings)
-
-
-def _roundtrip_args(*extra):
-    return cli._build_parser().parse_args(
-        [
-            "roundtrip",
-            "--start",
-            "2026-12-04",
-            "--end",
-            "2026-12-20",
-            "--from",
-            "FRA",
-            *extra,
-        ]
-    )
-
-
-def test_only_unknown_code_selects_no_airport_and_warns_once():
-    codes, warnings = _select("ZZZ")
-    assert codes == set()
-    assert len(warnings) == 1
-    assert "ZZZ" in warnings[0]
-
-
-def test_several_unknown_codes_warn_once_each():
-    codes, warnings = _select("ZZZ", "YYY")
-    assert codes == set()
-    assert len(warnings) == 2
-    assert "ZZZ" in warnings[0]
-    assert "YYY" in warnings[1]
-
-
-def test_roundtrip_dest_unknown_selects_no_airport_and_warns():
-    destinations, warnings = cli._select_airports(_roundtrip_args("--dest", "ZZZ"))
-    assert destinations == ()
-    assert any("ZZZ" in w for w in warnings)
-
-
-def test_roundtrip_dest_unknown_ends_with_exit_2_and_no_destination_message(
-    capsys, monkeypatch
+# A code that looks like Rich markup is printed as it is, not parsed.
+@pytest.mark.parametrize(
+    ("option", "code", "warning"),
+    [
+        ("--dest", "ZZZ", "Unknown or unsupported destination code: ZZZ"),
+        ("--countries", "[/x]", "Unknown country code: [/X]"),
+    ],
+    ids=["dest", "markup-like-country"],
+)
+def test_roundtrip_unknown_code_ends_with_exit_2_and_no_destination_message(
+    capsys, monkeypatch, option, code, warning
 ):
     start = date(2026, 12, 4)
 
@@ -81,46 +50,105 @@ def test_roundtrip_dest_unknown_ends_with_exit_2_and_no_destination_message(
             return start
 
     monkeypatch.setattr(cli, "date", FixedDate)
-    code = cli.main(
+    exit_code = cli.main(
         [
             "roundtrip",
             "--start",
             start.isoformat(),
             "--end",
             "2026-12-20",
-            "--from",
+            "--origin",
             "FRA",
-            "--dest",
-            "ZZZ",
+            option,
+            code,
         ]
     )
-    err = capsys.readouterr().err
-    assert code == 2
-    assert "ZZZ" in err
+    err = " ".join(capsys.readouterr().err.split())
+    assert exit_code == 2
+    assert warning in err
     assert "No destination airports selected." in err
 
 
-def test_airports_dest_unknown_lists_no_airport(capsys):
-    args = cli._build_parser().parse_args(["airports", "--dest", "ZZZ"])
-    assert cli._run_airports(args) == 0
-    out = capsys.readouterr().out
-    assert "0 airports" in out
-    assert not {a.iata for a in AIRPORTS} & set(out.split())
+@pytest.mark.parametrize(
+    ("option", "warning"),
+    [
+        ("--dest", "Unknown or unsupported destination code: UK"),
+        ("--countries", "Unknown country code: UK"),
+    ],
+)
+def test_airports_lists_no_airport_for_an_unknown_code_and_warns(
+    capsys, option, warning
+):
+    assert cli.main(["airports", option, "UK"]) == 0
+    captured = capsys.readouterr()
+    assert "0 airports" in captured.out
+    assert not {a.iata for a in AIRPORTS} & set(captured.out.split())
+    assert warning in captured.err
 
 
-# --- Guards: mixed known and unknown codes keep today's behaviour -----------
+ONLY_PT = frozenset({"PT"})
 
 
-def test_guard_mixed_codes_select_the_known_one_and_warn_for_the_unknown():
-    codes, warnings = _select("AMS", "ZZZ")
-    assert codes == {"AMS"}
-    assert len(warnings) == 1
-    assert "ZZZ" in warnings[0]
+@pytest.mark.parametrize(
+    ("choice", "warnings"),
+    [
+        (
+            DestinationChoice(countries=ONLY_PT, codes=("ZZZ", "YYY")),
+            (
+                "Unknown or unsupported destination code: ZZZ",
+                "Unknown or unsupported destination code: YYY",
+            ),
+        ),
+        (
+            DestinationChoice(countries=frozenset({"UK", "PT"})),
+            ("Unknown country code: UK",),
+        ),
+        (
+            DestinationChoice(regions={"x": Region(countries=frozenset({"UK", "PT"}))}),
+            ("Unknown country code: UK",),
+        ),
+        (
+            DestinationChoice(
+                regions={"x": Region(continents=frozenset({"EUR"}), countries=ONLY_PT)}
+            ),
+            ("Unknown continent code: EUR",),
+        ),
+        (
+            DestinationChoice(
+                regions={"x": Region(countries=ONLY_PT, airports=("ZZZ",))}
+            ),
+            ("Unknown or unsupported destination code: ZZZ",),
+        ),
+        (
+            DestinationChoice(countries=ONLY_PT, exclude_countries=frozenset({"UK"})),
+            ("Unknown country code: UK",),
+        ),
+        (
+            DestinationChoice(countries=ONLY_PT, exclude_codes=frozenset({"ZZZ"})),
+            ("Unknown or unsupported destination code: ZZZ",),
+        ),
+    ],
+    ids=[
+        "codes",
+        "country",
+        "region-country",
+        "region-continent",
+        "region-airport",
+        "excluded-country",
+        "excluded-airport",
+    ],
+)
+def test_an_unknown_code_warns_and_the_rest_is_selected(choice, warnings):
+    selection = select_destinations(choice, airports=AIRPORTS, center=KARLSRUHE)
+    assert [a.iata for a in selection.destinations] == ["LIS"]
+    assert selection.warnings == warnings
 
 
-def test_guard_airports_dest_known_lists_only_that_airport(capsys):
-    args = cli._build_parser().parse_args(["airports", "--dest", "AMS"])
-    assert cli._run_airports(args) == 0
-    out = capsys.readouterr().out.split()
-    assert "AMS" in out
-    assert "FRA" not in out
+def test_a_code_known_only_through_a_small_airport_does_not_warn():
+    choice = DestinationChoice(
+        countries=frozenset({"LU"}),
+        regions={"x": Region(continents=frozenset({"OC"}))},
+    )
+    selection = select_destinations(choice, airports=AIRPORTS, center=KARLSRUHE)
+    assert selection.destinations == ()
+    assert selection.warnings == ()

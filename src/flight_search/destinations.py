@@ -1,209 +1,159 @@
-"""Which destination airports a search covers, free of argparse."""
+"""Which destination airports a search covers, free of argparse.
+
+A choice is the union of its regions, its countries and the airports it names
+(ADR 0016); ``select_destinations`` is the one place that turns it into
+airports.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Literal
 
-from flight_search.airports import (
-    AirportInfo,
-    filter_airports,
-    in_default_region,
-)
-from flight_search.config import Coordinate
+from flight_search.airports import AirportInfo, distance_km
+from flight_search.config import Coordinate, Region
 
 
-@dataclass(frozen=True, slots=True)
-class DestinationChoice:
-    """What the user asked for; ``codes`` override everything else.
+class UnknownRegionError(ValueError):
+    """A region name that is neither built in nor in the config file."""
 
-    ``added_codes`` join the selection of ``codes`` or of the region and the
-    countries, each airport once. ``exclude_countries`` (upper-case ISO codes)
-    leaves those countries out of region, country and radius selections, never
-    out of explicit ``codes`` or ``added_codes``; ``exclude_codes`` removes
-    airports from every part.
-    """
-
-    codes: tuple[str, ...] = ()
-    countries: frozenset[str] = frozenset()
-    region: str = "europe"
-    max_distance_km: float | None = None
-    exclude_codes: frozenset[str] = frozenset()
-    include_small: bool = False
-    exclude_countries: frozenset[str] = frozenset()
-    added_codes: tuple[str, ...] = ()
+    # The core's name of the destination choice in its errors.
+    field = "destination"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class BrowserDestinationChoice:
-    """The union of selected regions, countries and airports in the browser.
+class DestinationChoice:
+    """What the user chose: regions, countries and airports by code.
 
-    ``codes`` are the individually chosen airports, each fetched alone
-    (ADR 0004).
+    ``regions`` are resolved (``resolve_regions``), in the order given.
+    ``codes`` are the airports named one by one; they and the regions'
+    ``airports`` are fetched alone (ADR 0004). ``exclude_countries`` leaves
+    countries out of the regions' continents, countries and radius and out of
+    ``countries``, never out of named airports; ``exclude_codes`` removes
+    airports from every part.
     """
 
-    regions: tuple[str, ...] = ()
+    regions: Mapping[str, Region] = field(default_factory=dict)
     countries: frozenset[str] = frozenset()
     codes: tuple[str, ...] = ()
-    configured_regions: Mapping[str, frozenset[str]] = field(default_factory=dict)
-    configured_default: DestinationChoice | None = None
-    max_distance_km: float | None = None
     exclude_codes: frozenset[str] = frozenset()
     include_small: bool = False
     exclude_countries: frozenset[str] = frozenset()
 
 
-def _destination_pool(
-    airports: tuple[AirportInfo, ...],
-    codes: tuple[str, ...],
-    countries: frozenset[str],
-    include_small: bool = False,
-    exclude_countries: frozenset[str] = frozenset(),
-) -> tuple[AirportInfo, ...]:
-    """The airports a destination choice draws from.
+@dataclass(frozen=True, slots=True)
+class Selection:
+    """The selected airports, sorted by IATA code, and the warnings.
 
-    Small airports count only when named by code or when ``include_small`` is
-    set. Explicit codes or countries choose from the whole snapshot; otherwise
-    the default region applies. ``exclude_countries`` applies only when no
-    codes are given, so explicit codes are always kept.
+    ``explicit`` are the selected airports named by code, directly or by a
+    region, the ones fetched alone (ADR 0004).
     """
-    if not include_small:
-        named = {code.upper() for code in codes}
-        airports = tuple(a for a in airports if not a.is_small or a.iata in named)
-    if codes:
-        return airports
-    if exclude_countries:
-        airports = tuple(a for a in airports if a.country not in exclude_countries)
-    if countries:
-        return airports
-    return tuple(a for a in airports if in_default_region(a))
+
+    destinations: tuple[AirportInfo, ...]
+    explicit: frozenset[str]
+    warnings: tuple[str, ...]
 
 
-def explicit_codes(
-    choice: DestinationChoice | BrowserDestinationChoice,
-) -> frozenset[str]:
-    """The codes a choice names one by one, fetched alone (ADR 0004).
+def resolve_regions(
+    names: Iterable[str], known: Mapping[str, Region]
+) -> dict[str, Region]:
+    """The regions of ``names``, in their order; an unknown name raises."""
+    names = tuple(names)
+    for name in names:
+        if name not in known:
+            raise UnknownRegionError(
+                f"Unknown region {name}. Known regions: {', '.join(known)}."
+            )
+    return {name: known[name] for name in names}
 
-    Codes of ``--dest`` count like those of ``--add-dest``; a browser choice
-    names its individually chosen airports and those of its configured preset.
-    """
-    if isinstance(choice, BrowserDestinationChoice):
-        preset = choice.configured_default
-        return frozenset(code.upper() for code in choice.codes) | (
-            explicit_codes(preset) if preset is not None else frozenset()
+
+def in_region(airport: AirportInfo, region: Region, *, center: Coordinate) -> bool:
+    """Whether ``airport`` lies on one of the region's continents, in one of
+    its countries, or within its ``within_km`` of ``center``: the broad part of
+    the region, without the airports it names."""
+    return (
+        airport.continent in region.continents
+        or airport.country in region.countries
+        or (
+            region.within_km is not None
+            and distance_km(airport, center) <= region.within_km
         )
-    return frozenset(code.upper() for code in (*choice.added_codes, *choice.codes))
+    )
+
+
+def unknown_code_message(
+    kind: Literal["destination", "country", "continent"], code: str
+) -> str:
+    """The words for a ``code`` of ``kind`` the snapshot does not know: the
+    warning of a plan and, filled in by the browser, the error at its field
+    (ADR 0012)."""
+    if kind == "destination":
+        return f"Unknown or unsupported destination code: {code}"
+    return f"Unknown {kind} code: {code}"
 
 
 def select_destinations(
-    choice: DestinationChoice | BrowserDestinationChoice,
-    *,
-    airports: tuple[AirportInfo, ...],
-    center: Coordinate,
-) -> tuple[tuple[AirportInfo, ...], list[str]]:
-    """The selected airports and the warnings about unknown codes."""
-    if isinstance(choice, BrowserDestinationChoice):
-        return _select_browser_destinations(choice, airports=airports, center=center)
-    if not choice.added_codes:
-        return _select_choice(choice, airports=airports, center=center)
-
-    selected, warnings = _select_choice(
-        replace(choice, added_codes=()), airports=airports, center=center
-    )
-    added, added_warnings = _select_choice(
-        replace(choice, codes=choice.added_codes, added_codes=()),
-        airports=airports,
-        center=center,
-    )
-    by_code = {airport.iata: airport for airport in selected}
-    for airport in added:
-        by_code.setdefault(airport.iata, airport)
-    return tuple(by_code.values()), warnings + added_warnings
-
-
-def _select_choice(
     choice: DestinationChoice,
     *,
     airports: tuple[AirportInfo, ...],
     center: Coordinate,
-) -> tuple[tuple[AirportInfo, ...], list[str]]:
-    weekend = choice.region == "weekend"
-    if choice.codes:
-        known = {a.iata for a in airports}
-        warnings = [
-            f"Unknown or unsupported destination code: {code}"
-            for code in choice.codes
-            if code not in known
-        ]
-        known_codes = tuple(code for code in choice.codes if code in known)
-        if not known_codes:
-            return (), warnings
-        selected = filter_airports(
-            _destination_pool(
-                airports, choice.codes, frozenset(), choice.include_small
-            ),
-            codes=known_codes,
-            exclude=choice.exclude_codes,
-        )
-        return selected, warnings
+    origins: Iterable[str] = (),
+) -> Selection:
+    """The airports of ``choice``; ``center`` is where ``within_km`` counts from.
 
-    selected = filter_airports(
-        _destination_pool(
-            airports,
-            (),
-            choice.countries,
-            choice.include_small,
-            choice.exclude_countries,
+    The search's ``origins`` are never destinations: they are dropped like
+    ``exclude_codes``, but not checked against the snapshot.
+
+    Continents, countries and radii draw from the pool: no small airport
+    unless ``include_small``, no airport of ``exclude_countries``. Airports
+    named by code, directly or by a region, come from the whole snapshot.
+    A code the snapshot does not know, small airports included, is a warning
+    whatever its source, an excluded country too; the rest of the choice is
+    selected (ADR 0016).
+    """
+    by_code = {airport.iata: airport for airport in airports}
+    regions = tuple(choice.regions.values())
+    named_codes = tuple(
+        dict.fromkeys(
+            code.upper()
+            for code in (*choice.codes, *(c for r in regions for c in r.airports))
+        )
+    )
+    excluded_codes = sorted(choice.exclude_codes)
+    countries = choice.countries.union(*(region.countries for region in regions))
+    continents = frozenset().union(*(region.continents for region in regions))
+    warnings = (
+        *(
+            unknown_code_message("destination", code)
+            for code in dict.fromkeys((*named_codes, *excluded_codes))
+            if code not in by_code
         ),
-        countries=choice.countries,
-        max_distance_km=choice.max_distance_km if weekend else None,
-        center=center,
-        exclude=choice.exclude_codes,
-    )
-    return selected, []
-
-
-def _select_browser_destinations(
-    choice: BrowserDestinationChoice,
-    *,
-    airports: tuple[AirportInfo, ...],
-    center: Coordinate,
-) -> tuple[tuple[AirportInfo, ...], list[str]]:
-    common = DestinationChoice(
-        max_distance_km=choice.max_distance_km,
-        exclude_codes=choice.exclude_codes,
-        include_small=choice.include_small,
-        exclude_countries=choice.exclude_countries,
-    )
-    subsets = []
-    if choice.configured_default is not None:
-        subsets.append(
-            replace(
-                choice.configured_default,
-                exclude_codes=choice.exclude_codes
-                | choice.configured_default.exclude_codes,
+        *(
+            unknown_code_message("country", code)
+            for code in sorted(
+                (countries | choice.exclude_countries) - {a.country for a in airports}
             )
+        ),
+        *(
+            unknown_code_message("continent", code)
+            for code in sorted(continents - {a.continent for a in airports})
+        ),
+    )
+    named = {code for code in named_codes if code in by_code}
+    broad = {
+        airport.iata
+        for airport in airports
+        if (choice.include_small or not airport.is_small)
+        and airport.country not in choice.exclude_countries
+        and (
+            airport.country in choice.countries
+            or any(in_region(airport, region, center=center) for region in regions)
         )
-    if choice.countries:
-        subsets.append(replace(common, countries=choice.countries))
-    if choice.codes:
-        subsets.append(replace(common, codes=choice.codes))
-    for region in choice.regions:
-        if region in ("europe", "weekend"):
-            subsets.append(replace(common, region=region))
-        elif region in choice.configured_regions:
-            countries = choice.configured_regions[region]
-            if countries:
-                subsets.append(replace(common, countries=countries))
-        else:
-            raise ValueError(f"Unknown destination region: {region!r}")
-
-    by_code: dict[str, AirportInfo] = {}
-    warnings = []
-    for subset in subsets:
-        selected, subset_warnings = select_destinations(
-            subset, airports=airports, center=center
-        )
-        by_code.update((airport.iata, airport) for airport in selected)
-        warnings.extend(subset_warnings)
-    return tuple(by_code[code] for code in sorted(by_code)), warnings
+    }
+    chosen = (broad | named) - choice.exclude_codes - frozenset(origins)
+    return Selection(
+        destinations=tuple(by_code[code] for code in sorted(chosen)),
+        explicit=frozenset(named & chosen),
+        warnings=warnings,
+    )

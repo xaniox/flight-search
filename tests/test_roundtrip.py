@@ -3,6 +3,7 @@ from datetime import date, time, timedelta
 from unittest.mock import Mock
 
 import pytest
+from airport_factory import airport
 
 from flight_search.airports import AirportInfo
 from flight_search.cache import Cache
@@ -28,7 +29,7 @@ def roundtrip_query(*, max_requests: int = 20):
         return_days=("sun",),
         min_nights=2,
         max_nights=2,
-        home=("FRA",),
+        origins=("FRA",),
         destination=DestinationChoice(codes=("LIS",)),
         center=KARLSRUHE,
         settings=SearchSettings(adults=2, currency="CHF"),
@@ -55,7 +56,7 @@ def test_prepare_roundtrip_resolves_structured_search():
 
     airport_loader.assert_called_once()
     assert isinstance(plan.request, SearchRequest)
-    assert plan.request.home == ("FRA",)
+    assert plan.request.origins == ("FRA",)
     assert plan.request.destinations == (LISBON,)
     assert list(plan.warnings) == ["Unknown or unsupported destination code: ZZZ"]
     assert plan.request.pairs == (
@@ -71,6 +72,20 @@ def test_prepare_roundtrip_resolves_structured_search():
     assert plan.request.max_candidates == 3
     # LIS is fetched alone and reused, no confirmation fetch.
     assert plan.estimated_requests == 4
+
+
+def test_origins_are_never_destinations():
+    from flight_search.roundtrip import resolve_roundtrip_destinations
+
+    selection = resolve_roundtrip_destinations(
+        ("FRA",),
+        DestinationChoice(countries=frozenset({"DE"}), codes=("FRA",)),
+        center=KARLSRUHE,
+        airport_loader=lambda **_: (airport("FRA"), airport("STR")),
+    )
+
+    assert [a.iata for a in selection.destinations] == ["STR"]
+    assert selection.explicit == frozenset()
 
 
 def test_prepare_roundtrip_rejects_past_start_before_loading_airports():

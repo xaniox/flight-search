@@ -1,7 +1,7 @@
 """Operating the picker combobox in browser tests.
 
 A picker is found by the name of its combobox, the label above the field:
-``Home airports``, ``Destinations``, ``Airlines``, ``Departure airport`` and
+``Origins``, ``Destinations``, ``Airlines``, ``Departure airport`` and
 ``Destination city``.
 """
 

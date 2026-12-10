@@ -262,7 +262,7 @@ def test_empty_time_field_shows_any_time(page: Page, app_url: str):
     open_filters(page, app_url)
     field = page.locator("label", has=page.locator("input[name=return_arrive_before]"))
     time_input = page.locator("input[name=return_arrive_before]")
-    clear = page.get_by_role("button", name="Clear arrive home before")
+    clear = page.get_by_role("button", name="Clear arrive back before")
     time_input.fill("")
     time_input.blur()
 

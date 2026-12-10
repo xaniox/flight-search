@@ -11,7 +11,7 @@ tied to its check.
 from datetime import date
 
 import pytest
-from search_inputs import FOURTEEN_ORIGINS, NINE_HOMES, oneway_error, roundtrip_error
+from search_inputs import FOURTEEN_ORIGINS, NINE_ORIGINS, oneway_error, roundtrip_error
 
 from flight_search.config import SearchSettings
 from flight_search.dates import DateError, count_date_pairs, expand_date_pairs
@@ -99,16 +99,16 @@ def field_and_text(error) -> tuple:
             "return_arrive_before",
             "A latest arrival before 01:00 is not supported.",
         ),
-        ({"home": ()}, "home", "At least one home airport is required."),
+        ({"origins": ()}, "origins", "At least one origin airport is required."),
         (
-            {"home": NINE_HOMES},
-            "home",
+            {"origins": NINE_ORIGINS},
+            "origins",
             (
-                "At most 8 home airports can be searched at once; "
+                "At most 8 origin airports can be searched at once; "
                 "Google accepts 14 airports per request."
             ),
         ),
-        ({"home": ("FRA", "XXQ")}, "home", "Unknown home airport code XXQ."),
+        ({"origins": ("FRA", "XXQ")}, "origins", "Unknown origin airport code XXQ."),
         (
             {"destination": DestinationChoice(codes=("ZZZ",))},
             "destination",
@@ -153,9 +153,9 @@ def field_and_text(error) -> tuple:
         "bad-return-depart-after",
         "arrive-before-midnight",
         "arrive-before-one",
-        "no-home",
-        "too-many-homes",
-        "unknown-home",
+        "no-origin",
+        "too-many-origins",
+        "unknown-origin",
         "no-destination",
         "no-date-pairs",
         "too-many-date-pairs",
@@ -208,16 +208,16 @@ def test_roundtrip_error_names_the_query_field_in_a_sentence(changes, field, tex
             "depart_before",
             EMPTY_WINDOW,
         ),
-        ({"origins": ()}, "origins", "At least one home airport is required."),
+        ({"origins": ()}, "origins", "At least one origin airport is required."),
         (
             {"origins": FOURTEEN_ORIGINS},
             "origins",
-            "At most 13 home airports can be searched at once.",
+            "At most 13 origin airports can be searched at once.",
         ),
-        ({"origins": ("LCA", "XXQ")}, "origins", "Unknown home airport code XXQ."),
+        ({"origins": ("LCA", "XXQ")}, "origins", "Unknown origin airport code XXQ."),
         (
-            {"countries": frozenset()},
-            "regions",
+            {"destination": DestinationChoice()},
+            "destination",
             "No destination airports selected.",
         ),
         (

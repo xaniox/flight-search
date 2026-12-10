@@ -129,7 +129,7 @@ class ReturnWindow:
     """Constraints on the return leg, in local time.
 
     ``depart_after`` applies to departure from the destination; ``arrive_before``
-    applies to arrival at the home airport. Both are optional and inclusive.
+    applies to arrival at the origin airport. Both are optional and inclusive.
     """
 
     depart_after: time | None = None

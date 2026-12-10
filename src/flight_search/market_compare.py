@@ -957,7 +957,7 @@ def comparison_payload(
     vendor_error: str | None = None,
     shopping_error: str | None = None,
 ) -> dict:
-    """The final comparison object: sorted markets and savings vs. home."""
+    """The final comparison object: sorted markets and savings vs. the current market."""
     results = list(results)
     markets = [market_payload(result, target, settings) for result in results]
     markets.sort(key=_market_order)

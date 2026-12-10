@@ -9,7 +9,7 @@ from picker_controls import combobox, field, pick_single
 from playwright.sync_api import Page, expect
 
 
-@pytest.mark.parametrize("app_url", [{"home": ("FRA", "BCN")}], indirect=True)
+@pytest.mark.parametrize("app_url", [{"origins": ("FRA", "BCN")}], indirect=True)
 def test_oneway_matrix_pages_and_changes_origin_without_filtering_the_list(
     page: Page, app_url: str, monkeypatch
 ):
@@ -123,7 +123,7 @@ def assert_picker_looks_like_a_field(page: Page, name: str) -> None:
     # The field looks like the form's picker fields
     # and shows the combobox arrow, centred vertically.
     matrix_field = field(page, name)
-    form_field = field(page, "Home airports")
+    form_field = field(page, "Origins")
     expect(matrix_field).to_have_css("border-radius", "6px")
     expect(matrix_field).to_have_css("background-color", token(page, "--bg"))
     expect(matrix_field).to_have_css("border-top-color", token(page, "--line"))

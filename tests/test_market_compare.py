@@ -287,7 +287,7 @@ def roundtrip_result(*, out_price=100.0, ret_price=80.0, currency="EUR"):
     )
     return SearchResult(
         request=SearchRequest(
-            home=("FRA",),
+            origins=("FRA",),
             destinations=LISBON.airports,
             pairs=(candidate.pair,),
             depart_window=DepartureWindow(),
@@ -449,7 +449,7 @@ def test_comparison_payload_keeps_reference_and_target_currencies_apart():
     assert payload["markets"][0]["total"] == 160.0
 
 
-def test_comparison_payload_sorts_by_price_and_measures_the_home_delta():
+def test_comparison_payload_sorts_by_price_and_measures_the_current_market_delta():
     result = roundtrip_result()
     pair = confirmed_pairs(result, SETTINGS)[0]
     target = resolve_target(result, kind="pair", row=pair.id, settings=SETTINGS)

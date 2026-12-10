@@ -164,7 +164,7 @@ def build_roundtrip_matrix(
     for pair in request.pairs:
         return_columns[date_columns[pair.depart]].append(date_columns[pair.ret])
 
-    for origin in request.home:
+    for origin in request.origins:
         overview, pairs = {}, {}
         for city in destinations:
             inbound, failed = city_data[city.key]
@@ -236,7 +236,7 @@ def build_roundtrip_matrix(
     return {
         "v": 1,
         "priced": priced,
-        "origins": request.home,
+        "origins": request.origins,
         "axis": {"depart": iso_days, "ret": iso_days, "return_columns": return_columns},
         "cities": cities,
         "matrix": matrix,

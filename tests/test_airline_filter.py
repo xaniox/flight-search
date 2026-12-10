@@ -31,7 +31,12 @@ from fake_flights import (
     use_provider,
     with_airline,
 )
-from test_cli_golden import AIRPORTS, BASE_ARGS, FrozenDate
+from test_cli_golden import (
+    BASE_ARGS,
+    REGION_ARGS,
+    FrozenDate,
+    load_golden_airports,
+)
 
 from flight_search import cli
 from flight_search.cache import Cache
@@ -53,7 +58,7 @@ README = Path(__file__).resolve().parent.parent / "README.md"
 def offline(monkeypatch, tmp_path):
     """The offline setup of the golden-master test of ``roundtrip``."""
     use_provider(monkeypatch, fake_detail_results)
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", load_golden_airports)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")
     monkeypatch.setenv("LINES", "40")
@@ -71,9 +76,15 @@ def _run(argv: list[str]) -> int | str | None:
         return exc.code
 
 
+def _with_destination(extra: tuple[str, ...]) -> tuple[str, ...]:
+    """``extra``, with the region europe when it names no destination."""
+    options = {"--region", "--countries", "--add-dest", "--dest"}
+    return extra if options & set(extra) else (*REGION_ARGS, *extra)
+
+
 def _roundtrip(offline, capsys, *extra: str) -> tuple[object, str, str]:
     capsys.readouterr()
-    code = _run([*BASE_ARGS, "--cache-dir", str(offline), *extra])
+    code = _run([*BASE_ARGS, "--cache-dir", str(offline), *_with_destination(extra)])
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -105,7 +116,7 @@ def _roundtrip_request(monkeypatch, offline, *extra: str) -> SearchRequest:
         raise _Stop
 
     monkeypatch.setattr(cli, "run_search", fake_run_search)
-    code = _run([*BASE_ARGS, "--cache-dir", str(offline), *extra])
+    code = _run([*BASE_ARGS, "--cache-dir", str(offline), *_with_destination(extra)])
     assert "request" in captured, f"the search was not reached (exit {code})"
     return captured["request"]
 
@@ -156,7 +167,7 @@ def _option(route, day: date, hour: int, price: float, airlines) -> FlightOption
 
 
 # FRA-BCN and FRA-LIS are VY, STR-BCN and STR-LIS are FR in both directions.
-HOME = ("FRA", "STR")
+ORIGINS = ("FRA", "STR")
 DESTINATIONS = (
     airport("BCN", "ES", "EU", municipality="Barcelona", lat=41.30, lon=2.08),
     airport("LIS", "PT", "EU", municipality="Lisbon", lat=38.77, lon=-9.13),
@@ -166,7 +177,7 @@ PAIRS = (DatePair(date(2027, 3, 5), date(2027, 3, 7)),)
 
 def _request(**changes) -> SearchRequest:
     values: dict[str, Any] = {
-        "home": HOME,
+        "origins": ORIGINS,
         "destinations": DESTINATIONS,
         "pairs": PAIRS,
         "depart_window": DepartureWindow(),
@@ -452,7 +463,7 @@ def _discover(monkeypatch, cache, calls, **filter_args):
     use_provider(monkeypatch, _discovery_fake(calls))
     return run_discovery(
         destinations=("ATH", "HER"),
-        home=("FRA",),
+        origins=("FRA",),
         depart_dates=[DAY],
         return_dates=[],
         depart_window=DepartureWindow(after=time(15, 0)),
@@ -666,10 +677,10 @@ def test_no_allow_codeshare_wins_over_the_config(monkeypatch, offline, xdg_confi
 def test_the_airports_command_ignores_the_roundtrip_only_airline_keys(
     monkeypatch, capsys, xdg_config_home
 ):
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", load_golden_airports)
     _write_config(xdg_config_home, 'airlines = ["A3"]\nallow_codeshare = true\n')
 
-    assert _run(["airports"]) == 0
+    assert _run(["airports", *REGION_ARGS]) == 0
 
 
 def _roundtrip_help(capsys) -> str:
@@ -859,7 +870,7 @@ def test_roundtrip_benchmark_identifies_its_unfiltered_airline_scope(
 
     use_provider(monkeypatch, detail_results)
     flags = (
-        "--from",
+        "--origin",
         "FRA",
         "--dest",
         "BCN",

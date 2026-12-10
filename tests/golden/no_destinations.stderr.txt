@@ -1,1 +1,2 @@
+warning: Unknown country code: ZZ
 Error: No destination airports selected.

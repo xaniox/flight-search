@@ -2,9 +2,8 @@
 
 web.py maps the query field of the core error to the name of
 the form field and sends it as ``field`` beside ``error``; without a field the
-answer has none. Estimate and start answer alike. ``home``
-and ``origins`` → ``from``, ``regions`` → ``destination``; the one field
-``destination`` stands for the whole destination picker.
+answer has none. Estimate and start answer alike. ``origins`` → ``origin``;
+the one field ``destination`` stands for the whole destination picker.
 """
 
 from datetime import date, timedelta
@@ -26,20 +25,28 @@ def answers(fields):
 
 
 @pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
-def test_missing_home_airport_is_reported_at_the_from_field(mode):
-    assert answers({"type": mode, "from": []}) == {
-        "error": "At least one home airport is required.",
-        "field": "from",
+def test_missing_origin_is_reported_at_the_origin_field(mode):
+    assert answers({"type": mode, "origin": []}) == {
+        "error": "At least one origin airport is required.",
+        "field": "origin",
     }
 
 
 @pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
-def test_missing_destination_is_reported_at_the_destination_field(mode):
-    answer = answers({"type": mode, "region": [], "countries": [], "dest": []})
-    assert answer == {
-        "error": "No destination airports selected.",
-        "field": "destination",
-    }
+@pytest.mark.parametrize(
+    ("countries", "error"),
+    [
+        ([], "No destination airports selected."),
+        # The client shows only the text, so it carries the warnings.
+        (["UK"], "No destination airports selected. Unknown country code: UK."),
+    ],
+    ids=["empty", "unknown-code"],
+)
+def test_missing_destination_is_reported_at_the_destination_field(
+    mode, countries, error
+):
+    answer = answers({"type": mode, "region": [], "countries": countries, "dest": []})
+    assert answer == {"error": error, "field": "destination"}
 
 
 def test_nights_error_is_reported_at_the_max_nights_field():

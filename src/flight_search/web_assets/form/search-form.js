@@ -10,7 +10,6 @@ import {
   dayOptions,
   dayValues,
   destinationPick,
-  destinationValue,
   emptyForm,
   linkedForm,
   mirrored,
@@ -26,9 +25,13 @@ import {
   updateEstimate,
   useStore,
 } from '../store.js';
-import { countryName } from '../format.js';
 import PickerField from '../picker/picker-field.js';
-import { fieldErrors } from './field-errors.js';
+import { fromCatalogs, withChosen } from './catalog-options.js';
+import {
+  destinationHint,
+  fieldErrors,
+  unknownDestinations,
+} from './field-errors.js';
 import RequestEstimate from './request-estimate.js';
 import TimeField from './time-field.js';
 
@@ -36,10 +39,6 @@ const weekdays = [
   { name: 'depart_days', legend: 'Departure days', id: 'departure-days' },
   { name: 'return_days', legend: 'Return days', id: 'return-days' },
 ];
-const regions = new Map([
-  ['europe', 'Europe and neighbouring countries'],
-  ['weekend', 'Weekend radius'],
-]);
 
 // The fields inside "More search filters".
 const filterFields = new Set([
@@ -93,84 +92,6 @@ function laterDate(earliest, start) {
   return start > earliest ? start : earliest;
 }
 
-// The picker options of the catalogs and the values each form field may take.
-// The destination picker prefixes its values with their form field
-// (destinationPick). The defaults of the server config are the form defaults.
-function fromCatalogs(data) {
-  const { defaults, configured_destination: preset } = data;
-  const labelForRegion = (code) =>
-    code === preset?.id ? preset.label : regions.get(code) || code;
-  const airport = ({ code, name, city, country }) => ({
-    value: code,
-    label: `${code} · ${name}`,
-    chip: code,
-    detail:
-      [city, country && countryName(country)].filter(Boolean).join(', ') ||
-      undefined,
-  });
-  const airports = data.airports.map(airport);
-  // Individual destination airports join regions and countries in both
-  // modes; a configured add_dest is preselected.
-  const destinationAirports = airports.map((option) => ({
-    ...option,
-    value: destinationValue('dest', option.value),
-  }));
-  const airlines = data.airlines.map(({ code, name }) => ({
-    value: code,
-    label: `${code} · ${name}`,
-    chip: code,
-  }));
-  const unknown = (value, code) => ({ value, label: code });
-  const airportCodes = new Set(data.airports.map(({ code }) => code));
-  const airlineCodes = new Set(data.airlines.map(({ code }) => code));
-  for (const code of defaults.from) {
-    if (!airportCodes.has(code)) airports.unshift(unknown(code, code));
-  }
-  for (const code of defaults.dest) {
-    if (!airportCodes.has(code))
-      destinationAirports.unshift(
-        unknown(destinationValue('dest', code), code),
-      );
-  }
-  for (const code of defaults.airlines) {
-    if (!airlineCodes.has(code)) airlines.unshift(unknown(code, code));
-  }
-  // Each group names the kind of its options in the singular, shown beside
-  // a match while typing, so a match says what it is.
-  const groups = {
-    from: [{ heading: 'Airports', kind: 'Airport', options: airports }],
-    destination: [
-      {
-        heading: 'Regions',
-        kind: 'Region',
-        options: data.regions.map((code) => ({
-          value: destinationValue('region', code),
-          label: labelForRegion(code),
-        })),
-      },
-      {
-        heading: 'Countries',
-        kind: 'Country',
-        options: data.countries.map((code) => ({
-          value: destinationValue('countries', code),
-          label: countryName(code),
-          code,
-        })),
-      },
-      { heading: 'Airports', kind: 'Airport', options: destinationAirports },
-    ],
-    airlines: [{ heading: 'Airlines', kind: 'Airline', options: airlines }],
-  };
-  const values = (list) =>
-    list.flatMap(({ options }) => options.map(({ value }) => value));
-  const choices = {
-    from: values(groups.from),
-    ...pickedDestination(values(groups.destination)),
-    airlines: values(groups.airlines),
-  };
-  return { groups, choices, formDefaults: defaults };
-}
-
 export default {
   name: 'SearchForm',
   components: { PickerField, RequestEstimate, TimeField },
@@ -186,6 +107,17 @@ export default {
       set: (values) => Object.assign(form.value, pickedDestination(values)),
     });
     const groups = ref({});
+    // The destination values no catalog knows, kept from the config, a link
+    // or a saved form.
+    const unknown = computed(
+      () =>
+        new Set(
+          (groups.value.destination ?? [])
+            .flatMap(({ options }) => options)
+            .filter((option) => option.unknown)
+            .map(({ value }) => value),
+        ),
+    );
     const minDate = ref('');
     const ready = ref(false);
     const fields = computed(() =>
@@ -204,7 +136,14 @@ export default {
     watch([fields, edits], () =>
       nextTick(() => {
         if (!fields.value || !formElement.value) return;
-        const findings = browserFindings(formElement.value);
+        const findings = [
+          ...browserFindings(formElement.value),
+          ...unknownDestinations(
+            destination.value,
+            unknown.value,
+            catalogForm.unknownMessages,
+          ),
+        ];
         const request = { type: store.mode, ...fields.value };
         const check = JSON.stringify([request, findings]);
         if (check === checked) return;
@@ -224,6 +163,14 @@ export default {
     );
     const failure = computed(() =>
       answer.value && !answer.value.input ? answer.value.error : '',
+    );
+    const destinationWarning = computed(() =>
+      destinationHint(
+        errors.value,
+        store.estimate,
+        failure.value,
+        store.estimateStale,
+      ),
     );
     const filterErrors = computed(
       () =>
@@ -289,7 +236,6 @@ export default {
       }
       selectMode(store.mode);
       minDate.value = data.defaults.start;
-      groups.value = catalogForm.groups;
       ready.value = true;
     }
 
@@ -302,9 +248,8 @@ export default {
     }
 
     // A choice in a picker saves the form; the pickers are no form controls.
-    function onPick(name) {
+    function onPick() {
       if (!ready.value) return;
-      if (name === 'destination') form.value.destinationChanged = true;
       saveForm(store);
       edits.value += 1;
     }
@@ -316,8 +261,12 @@ export default {
       );
     }
 
+    // A restored form may choose codes no catalog knows; they join the
+    // options, marked unknown, so their chips show.
     function selectMode(mode) {
       switchMode(store, mode, catalogForm.formDefaults, catalogForm.choices);
+      catalogForm.groups = withChosen(catalogForm.groups, store.forms[mode]);
+      groups.value = catalogForm.groups;
     }
 
     initialize().catch((error) =>
@@ -337,6 +286,7 @@ export default {
       formElement,
       filters,
       errors,
+      destinationWarning,
       filterErrors,
       failure,
       described,
@@ -409,13 +359,13 @@ export default {
     >
       <div class="fields">
         <picker-field
-          v-model="form.from"
-          name="from"
-          label="Home airports"
-          placeholder="Choose home airports"
-          :options="groups.from"
-          :error="errors.byField.from"
-          @update:model-value="onPick('from')"
+          v-model="form.origin"
+          name="origin"
+          label="Origins"
+          placeholder="Choose origins"
+          :options="groups.origin"
+          :error="errors.byField.origin"
+          @update:model-value="onPick()"
         />
         <div v-for="date in dateFields" :key="date.name" class="field">
           <label
@@ -449,7 +399,8 @@ export default {
           placeholder="Choose region or country"
           :options="groups.destination"
           :error="errors.byField.destination"
-          @update:model-value="onPick('destination')"
+          :warning="destinationWarning"
+          @update:model-value="onPick()"
         />
         <picker-field
           v-model="form.airlines"
@@ -457,7 +408,7 @@ export default {
           label="Airlines"
           placeholder="All airlines"
           :options="groups.airlines"
-          @update:model-value="onPick('airlines')"
+          @update:model-value="onPick()"
         />
       </div>
       <div class="form-footer">

@@ -16,7 +16,7 @@ from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
 from test_web import start_search, wait_for_final_state
 
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.search import run_search
@@ -43,14 +43,14 @@ def client_for(runner, destination=None):
             return_days=("sun",),
             min_nights=2,
             max_nights=2,
-            home=("FRA",),
-            destination=destination or DestinationChoice(region="europe"),
+            origins=("FRA",),
+            destination=destination or DestinationChoice(regions={"europe": EUROPE}),
             center=KARLSRUHE,
             settings=SearchSettings(),
             max_requests=200,
             max_candidates=4,
         ),
-        configured_regions={},
+        known_regions=BUILT_IN_REGIONS,
         search_runner=runner,
         airport_loader=lambda *, include_small: AIRPORTS,
         cache_enabled=False,
@@ -103,33 +103,6 @@ def test_oneway_estimate_and_search_fetch_chosen_airports_alone_beside_countries
         for day in days
         for codes in (("BCN",), ("LIS",), ("CIA", "FCO", "PMI"))
     )
-
-
-@pytest.mark.parametrize(
-    ("airport_fields", "expected_groups"),
-    [
-        ({}, {("BCN", "PMI"), ("LIS",)}),
-        ({"dest": []}, {("BCN", "PMI")}),
-    ],
-    ids=["omitted", "empty"],
-)
-def test_oneway_fetches_configured_added_airports_only_when_kept(
-    monkeypatch, airport_fields, expected_groups
-):
-    configured = DestinationChoice(countries=frozenset({"ES"}), added_codes=("LIS",))
-    client = client_for(run_search, configured)
-    fetch = Mock(side_effect=fake_detail_results)
-    use_provider(monkeypatch, fetch)
-
-    path = start_search(
-        client, type="oneway", region=[], countries=["ES"], **airport_fields
-    )
-    state = wait_for_final_state(client, path)
-
-    assert state["status"] == "done", state
-    assert {
-        tuple(sorted(call.args[1])) for call in fetch.call_args_list
-    } == expected_groups
 
 
 def test_roundtrip_fetches_chosen_airports_alone_beside_countries(monkeypatch):
@@ -187,10 +160,10 @@ def test_roundtrip_start_marks_chosen_airports_explicit_and_unites_them_once():
     assert request.explicit == frozenset({"BCN", "LIS"})
 
 
-def test_configured_added_airports_are_form_defaults_that_stay_explicit_or_go():
-    configured = DestinationChoice(countries=frozenset({"ES"}), added_codes=("LIS",))
+def test_default_airports_stay_explicit_when_sent_or_left_out_and_go_when_empty():
+    default = DestinationChoice(countries=frozenset({"ES"}), codes=("LIS",))
     runner = Mock(return_value=SimpleNamespace(itineraries=list))
-    client = client_for(runner, configured)
+    client = client_for(runner, default)
     catalog = client.get("/api/catalogs").get_json()
     defaults = catalog["defaults"]
 
@@ -207,6 +180,11 @@ def test_configured_added_airports_are_form_defaults_that_stay_explicit_or_go():
     )
     assert sorted(a.iata for a in kept.destinations) == ["BCN", "LIS", "PMI"]
     assert kept.explicit == frozenset({"LIS"})
+
+    runner.reset_mock()
+    left_out = finished_request(client, runner, region=[], countries=["ES"])
+    assert left_out.destinations == kept.destinations
+    assert left_out.explicit == kept.explicit
 
     runner.reset_mock()
     removed = finished_request(client, runner, region=[], countries=["ES"], dest=[])
@@ -232,99 +210,41 @@ def test_start_and_estimate_reject_dest_that_is_no_list_of_codes(mode, dest):
     runner.assert_not_called()
 
 
-def test_request_without_dest_keeps_the_configured_added_airport():
-    """A body without ``dest`` keeps the default."""
-    configured = DestinationChoice(countries=frozenset({"ES"}), added_codes=("LIS",))
-    runner = Mock(return_value=SimpleNamespace(itineraries=list))
-    client = client_for(runner, configured)
+@pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
+def test_the_warnings_of_the_plan_go_with_the_estimate_not_the_search(
+    monkeypatch, mode
+):
+    # The browser shows them at the destination field before the search
+    # (ADR 0016, decision 5); the rest of the choice is estimated and
+    # searched, and the finished search does not repeat them.
+    use_provider(monkeypatch, Mock(side_effect=fake_detail_results))
+    client = client_for(lambda *args, **kwargs: SimpleNamespace(itineraries=list))
+    fields = {"type": mode, "region": [], "countries": ["UK", "PT"], "dest": []}
 
-    request = finished_request(client, runner, region=[], countries=["ES"])
-
-    assert sorted(a.iata for a in request.destinations) == ["BCN", "LIS", "PMI"]
-    assert request.explicit == frozenset({"LIS"})
-
-
-DEST_PRESET = DestinationChoice(codes=("BCN", "LIS"))
-
-
-def preset_fields(client, mode):
-    catalog = client.get("/api/catalogs").get_json()
-    defaults = catalog["defaults"]
-    [preset] = defaults["region"]
-    assert preset == catalog["configured_destination"]["id"]
-    start = date.fromisoformat(defaults["start"])
-    fields = {
-        "type": mode,
-        "start": start.isoformat(),
-        "end": (start + timedelta(days=2)).isoformat(),
-        "region": [preset],
-        "countries": [],
-        "dest": [],
-    }
-    return fields, start
-
-
-def test_roundtrip_fetches_codes_of_a_configured_dest_preset_alone(monkeypatch):
-    """The codes of a ``dest`` preset count as explicit."""
-    runner = Mock(return_value=SimpleNamespace(itineraries=list))
-    client = client_for(runner, DEST_PRESET)
-    fields, start = preset_fields(client, "roundtrip")
-
-    request = finished_request(client, runner, **fields)
-
-    assert sorted(a.iata for a in request.destinations) == ["BCN", "LIS"]
-    assert request.explicit == frozenset({"BCN", "LIS"})
-
-    client = client_for(run_search, DEST_PRESET)
-    fetch = Mock(side_effect=fake_detail_results)
-    use_provider(monkeypatch, fetch)
-    same_airports = {**fields, "region": [], "dest": ["BCN", "LIS"]}
     estimate = client.post("/api/estimate", json=fields)
-    assert estimate.status_code == 200, estimate.get_json()
-    assert (
-        estimate.get_json()
-        == client.post("/api/estimate", json=same_airports).get_json()
-    )
-
     state = wait_for_final_state(client, start_search(client, **fields))
 
+    assert estimate.status_code == 200, estimate.get_json()
+    assert estimate.get_json()["warnings"] == ["Unknown country code: UK"]
+    assert estimate.get_json()["requests"] > 0
     assert state["status"] == "done", state
-    legs = Counter(
-        (call.args[2], tuple(sorted(call.args[0])), tuple(sorted(call.args[1])))
-        for call in fetch.call_args_list
-        if call.kwargs.get("return_date") is None
-    )
-    friday, sunday = start, start + timedelta(days=2)
-    assert legs == Counter(
+    assert state["warnings"] == []
+
+
+def test_the_catalogs_carry_the_words_of_the_core_for_an_unknown_code(monkeypatch):
+    # The browser fills in the code and shows the core's text at the field
+    # (ADR 0012), so its text and the warning of the plan are one.
+    use_provider(monkeypatch, Mock(side_effect=fake_detail_results))
+    client = client_for(Mock())
+    templates = client.get("/api/catalogs").get_json()["unknown_code_messages"]
+    fields = {"type": "roundtrip", "region": [], "countries": ["UK", "PT"]}
+
+    estimate = client.post("/api/estimate", json={**fields, "dest": ["ZZD"]})
+
+    assert estimate.status_code == 200, estimate.get_json()
+    assert sorted(estimate.get_json()["warnings"]) == sorted(
         [
-            (friday, ("FRA",), ("BCN",)),
-            (friday, ("FRA",), ("LIS",)),
-            (sunday, ("BCN",), ("FRA",)),
-            (sunday, ("LIS",), ("FRA",)),
+            templates["countries"].replace("{code}", "UK"),
+            templates["dest"].replace("{code}", "ZZD"),
         ]
-    )
-    assert fetch.call_count == estimate.get_json()["requests"]
-
-
-def test_oneway_fetches_codes_of_a_configured_dest_preset_alone(monkeypatch):
-    """One-way already fetches the preset codes alone."""
-    client = client_for(Mock(), DEST_PRESET)
-    fields, start = preset_fields(client, "oneway")
-    fetch = Mock(side_effect=fake_detail_results)
-    use_provider(monkeypatch, fetch)
-
-    estimate = client.post("/api/estimate", json=fields)
-
-    assert estimate.status_code == 200, estimate.get_json()
-    assert estimate.get_json()["requests"] == 2 * 3
-
-    state = wait_for_final_state(client, start_search(client, **fields))
-
-    assert state["status"] == "done", state
-    assert Counter(
-        (call.args[2], tuple(sorted(call.args[1]))) for call in fetch.call_args_list
-    ) == Counter(
-        (start + timedelta(days=offset), (code,))
-        for offset in range(3)
-        for code in ("BCN", "LIS")
     )

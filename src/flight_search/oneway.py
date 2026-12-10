@@ -8,7 +8,6 @@ grouped by destination city.
 from __future__ import annotations
 
 import threading
-from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -28,7 +27,6 @@ from flight_search.combine import (
     option_rank,
 )
 from flight_search.config import (
-    DEFAULT_MAX_DISTANCE_KM,
     KARLSRUHE,
     WEEKDAY_NAMES,
     Coordinate,
@@ -36,9 +34,8 @@ from flight_search.config import (
 )
 from flight_search.dates import parse_date, parse_weekdays
 from flight_search.destinations import (
-    BrowserDestinationChoice,
     DestinationChoice,
-    explicit_codes,
+    Selection,
     select_destinations,
 )
 from flight_search.discover import batch_key, plan_batches
@@ -86,22 +83,8 @@ class OnewayQuery:
     end: str
     depart_days: tuple[str, ...] = ()
     """Empty means every weekday."""
-    regions: tuple[str, ...] = ()
-    """Chosen regions, united with ``countries``."""
-    countries: frozenset[str] = frozenset()
-    configured_regions: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    destination: DestinationChoice = field(default_factory=DestinationChoice)
     center: Coordinate = KARLSRUHE
-    max_distance_km: float | None = DEFAULT_MAX_DISTANCE_KM
-    """The radius of the region ``weekend`` around ``center``, as in roundtrip."""
-    airports: tuple[str, ...] = ()
-    """Explicitly chosen destination airports, each fetched alone."""
-    configured_destination: DestinationChoice | None = None
-    """The browser's configured destination preset, if one was selected."""
-    exclude_countries: frozenset[str] = frozenset()
-    exclude_codes: frozenset[str] = frozenset()
-    """Airports left out of the broad and the explicit destinations."""
-    include_small: bool = False
-    """Let small airports join the broad destinations; named ones always count."""
     depart_after: str | None = None
     depart_before: str | None = None
     airline_codes: tuple[str, ...] = ()
@@ -177,10 +160,10 @@ def _flight_rank(flight: OnewayFlight) -> tuple:
 def _origins(values: tuple[str, ...]) -> tuple[str, ...]:
     origins = tuple(dict.fromkeys(values))
     if not origins:
-        raise OnewayError("At least one home airport is required.", field="origins")
+        raise OnewayError("At least one origin airport is required.", field="origins")
     if len(origins) > MAX_ONEWAY_ORIGINS:
         raise OnewayError(
-            f"At most {MAX_ONEWAY_ORIGINS} home airports can be searched at once.",
+            f"At most {MAX_ONEWAY_ORIGINS} origin airports can be searched at once.",
             field="origins",
         )
     for code in origins:
@@ -188,7 +171,7 @@ def _origins(values: tuple[str, ...]) -> tuple[str, ...]:
             resolve_airport(code)
         except ValueError as exc:
             raise OnewayError(
-                f"Unknown home airport code {code}.", field="origins"
+                f"Unknown origin airport code {code}.", field="origins"
             ) from exc
     return origins
 
@@ -231,31 +214,15 @@ def _dates(
 
 def _destinations(
     query: OnewayQuery, origins: tuple[str, ...], catalogue: tuple[AirportInfo, ...]
-) -> tuple[tuple[AirportInfo, ...], tuple[AirportInfo, ...], list[str]]:
-    """All destinations, the explicit ones among them, and the warnings.
+) -> Selection:
+    """The query's destinations without its origins.
 
-    The codes named one by one, chosen or from the configured preset, are
-    explicit as in roundtrip (``explicit_codes``).
+    The codes named one by one are explicit as in roundtrip
+    (``Selection.explicit``).
     """
-    choice = BrowserDestinationChoice(
-        regions=query.regions,
-        countries=query.countries,
-        codes=query.airports,
-        configured_regions=query.configured_regions,
-        configured_default=query.configured_destination,
-        max_distance_km=query.max_distance_km,
-        exclude_codes=frozenset(origins) | query.exclude_codes,
-        include_small=query.include_small,
-        exclude_countries=query.exclude_countries,
+    return select_destinations(
+        query.destination, airports=catalogue, center=query.center, origins=origins
     )
-    try:
-        selected, warnings = select_destinations(
-            choice, airports=catalogue, center=query.center
-        )
-    except ValueError as exc:
-        raise OnewayError(str(exc), field="regions") from exc
-    named = explicit_codes(choice)
-    return selected, tuple(a for a in selected if a.iata in named), warnings
 
 
 def prepare_oneway(
@@ -282,29 +249,30 @@ def prepare_oneway(
     origins = _origins(query.origins)
 
     catalogue = airport_loader(include_small=True)
-    selected, explicit, warnings = _destinations(query, origins, catalogue)
-    if not selected:
+    selection = _destinations(query, origins, catalogue)
+    if not selection.destinations:
         raise OnewayError(
             "No destination airports selected.",
-            warnings=tuple(warnings),
-            field="regions",
+            warnings=selection.warnings,
+            field="destination",
         )
 
     size = destination_batch_size(len(origins), query.batch_size)
     batches, _ = plan_batches(
-        (a.iata for a in selected), {a.iata for a in explicit}, size
+        (a.iata for a in selection.destinations), selection.explicit, size
     )
+    explicit = tuple(a for a in selection.destinations if a.iata in selection.explicit)
     return OnewayPlan(
         start=start,
         end=end,
         depart_days=depart_days,
         origins=origins,
         days=days,
-        destinations=tuple(sorted(selected, key=lambda a: a.iata)),
+        destinations=selection.destinations,
         explicit=explicit,
         batches=tuple(batches),
         estimated_requests=len(days) * (len(batches) + len(explicit)),
-        warnings=tuple(warnings),
+        warnings=selection.warnings,
         window=window,
         airlines=airlines,
         allow_codeshare=query.allow_codeshare,
@@ -381,8 +349,8 @@ def fetch_oneway(
     try:
         options = fetch_leg_options(
             _key(plan, day, codes),
-            home=plan.origins,
-            codes=codes,
+            trip_origins=plan.origins,
+            trip_destinations=codes,
             day=day,
             direction="out",
             restrictions=restrictions,

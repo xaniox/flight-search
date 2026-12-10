@@ -10,12 +10,13 @@ and focuses the field.
 
 import re
 from datetime import date, timedelta
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import pytest
 from attributes import attribute
 from geometry import bounds
-from picker_controls import combobox, field, unchoose
-from playwright.sync_api import Locator, Page, expect
+from picker_controls import choose, combobox, field, unchoose
+from playwright.sync_api import Locator, Page, Route, expect
 
 
 def submit_button(page: Page) -> Locator:
@@ -47,20 +48,21 @@ def described_by(error_id: str) -> re.Pattern:
     return re.compile(rf"(^|\s){re.escape(error_id)}(\s|$)")
 
 
-def error_colour(page: Page) -> str:
-    """The colour of the error token, resolved like any other colour."""
+def token_colour(page: Page, token: str) -> str:
+    """The colour of a colour token, resolved like any other colour."""
     return page.evaluate(
-        """() => {
-            const token = getComputedStyle(document.documentElement)
-                .getPropertyValue('--red').trim();
-            if (!token) return null;
+        """(token) => {
+            const value = getComputedStyle(document.documentElement)
+                .getPropertyValue(token).trim();
+            if (!value) return null;
             const probe = document.createElement('span');
-            probe.style.color = 'var(--red)';
+            probe.style.color = `var(${token})`;
             document.body.append(probe);
             const colour = getComputedStyle(probe).color;
             probe.remove();
             return colour;
-        }"""
+        }""",
+        token,
     )
 
 
@@ -74,42 +76,42 @@ def stands_below(error: Locator, control: Locator) -> bool:
     )
 
 
-def test_missing_home_airport_is_an_error_at_the_home_picker(page: Page, app_url: str):
+def test_missing_origin_is_an_error_at_the_origin_picker(page: Page, app_url: str):
     open_form(page, app_url)
 
-    unchoose(page, "Home airports", "FRA")
+    unchoose(page, "Origins", "FRA")
 
-    error = page.locator("#error-from")
-    expect(error).to_have_text("At least one home airport is required.")
-    box = combobox(page, "Home airports")
+    error = page.locator("#error-origin")
+    expect(error).to_have_text("At least one origin airport is required.")
+    box = combobox(page, "Origins")
     expect(box).to_have_attribute("aria-invalid", "true")
-    expect(box).to_have_attribute("aria-describedby", described_by("error-from"))
+    expect(box).to_have_attribute("aria-describedby", described_by("error-origin"))
     # Outside every label, so the message does not become part of the name.
     assert error.evaluate("element => element.closest('label') === null")
-    assert stands_below(error, field(page, "Home airports"))
-    red = error_colour(page)
+    assert stands_below(error, field(page, "Origins"))
+    red = token_colour(page, "--red")
     assert red, "the stylesheet defines no error colour --red"
     body = page.evaluate("() => getComputedStyle(document.body).color")
     assert red != body
     assert error.evaluate("element => getComputedStyle(element).color") == red
     assert (
-        field(page, "Home airports").evaluate(
+        field(page, "Origins").evaluate(
             "element => getComputedStyle(element).borderTopColor"
         )
         == red
     )
 
 
-def test_home_error_stays_at_its_picker_with_open_filters(page: Page, app_url: str):
+def test_origin_error_stays_at_its_picker_with_open_filters(page: Page, app_url: str):
     open_form(page, app_url)
     filters(page).click()
 
-    unchoose(page, "Home airports", "FRA")
+    unchoose(page, "Origins", "FRA")
 
-    error = page.locator("#error-from")
+    error = page.locator("#error-origin")
     expect(error).to_be_visible()
     assert error.evaluate("element => element.closest('.form-footer') === null")
-    assert stands_below(error, field(page, "Home airports"))
+    assert stands_below(error, field(page, "Origins"))
 
 
 def test_error_in_closed_filters_marks_the_summary_until_submit_opens_them(
@@ -214,13 +216,109 @@ def test_rejected_search_shows_its_error_at_the_field_not_in_the_status(
     page.route(
         "**/api/searches",
         lambda route: route.fulfill(
-            status=400, json={"error": "Test answer", "field": "from"}
+            status=400, json={"error": "Test answer", "field": "origin"}
         ),
     )
 
     with page.expect_response("**/api/searches"):
         submit_button(page).click()
 
-    expect(page.locator("#error-from")).to_have_text("Test answer")
-    expect(combobox(page, "Home airports")).to_have_attribute("aria-invalid", "true")
+    expect(page.locator("#error-origin")).to_have_text("Test answer")
+    expect(combobox(page, "Origins")).to_have_attribute("aria-invalid", "true")
     expect(page.locator("#status")).to_be_hidden()
+
+
+def estimate_with(warning: str) -> dict:
+    return {"requests": 4, "over_limit": False, "warnings": [warning]}
+
+
+def answer_held_estimate(page: Page, held: list[Route], warning: str) -> None:
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held, "the form sent no estimate"
+    held.pop(0).fulfill(json=estimate_with(warning))
+
+
+def test_warnings_of_the_estimate_are_a_hint_at_the_destination_field(
+    page: Page, app_url: str
+):
+    holding = False
+    held: list[Route] = []
+
+    def estimate(route: Route) -> None:
+        if holding:
+            held.append(route)
+        else:
+            route.fulfill(json=estimate_with("Unknown country code: UK"))
+
+    page.route("**/api/estimate", estimate)
+    open_form(page, app_url)
+
+    hint = page.locator("#warning-destination")
+    expect(hint).to_have_text("Unknown country code: UK.")
+    box = combobox(page, "Destinations")
+    expect(box).to_have_attribute(
+        "aria-describedby", described_by("warning-destination")
+    )
+    # A hint, not an error: the search stays open and the field valid.
+    expect(box).not_to_have_attribute("aria-invalid", "true")
+    expect(submit_button(page)).to_be_enabled()
+    assert stands_below(hint, field(page, "Destinations"))
+    amber = token_colour(page, "--amber")
+    assert amber, "the stylesheet defines no warning colour --amber"
+    assert hint.evaluate("element => getComputedStyle(element).color") == amber
+
+    # While the estimate of a later edit is pending, the hint stays if the
+    # edit kept the destination and goes if it changed the destination.
+    holding = True
+    start = page.get_by_label("Start", exact=True)
+    later = date.fromisoformat(start.input_value()) + timedelta(days=1)
+    with page.expect_request("**/api/estimate"):
+        start.fill(later.isoformat())
+    expect(hint).to_have_text("Unknown country code: UK.")
+    answer_held_estimate(page, held, "Unknown country code: UK")
+
+    with page.expect_request("**/api/estimate"):
+        choose(page, "Destinations", re.compile(r"^Italy"), "Italy")
+    expect(hint).to_have_count(0)
+    answer_held_estimate(page, held, "Unknown country code: XK")
+    expect(hint).to_have_text("Unknown country code: XK.")
+
+
+def test_unknown_codes_of_a_link_are_errors_that_hold_the_search_back(
+    page: Page, app_url: str
+):
+    # A link keeps the codes the catalogs do not know; the user can remove
+    # each chip in place, so it is an error at its field, not a warning
+    # (ADR 0016, decision 5). The origin's comes from the server.
+    open_form(page, app_url)
+    query = parse_qs(urlparse(page.url).query)
+    query["origin"] = [f"{query['origin'][0]},XXX"]
+    query["countries"] = ["UK"]
+    searches = watch_search_requests(page)
+    page.goto(f"{app_url}/?{urlencode(query, doseq=True)}")
+
+    error = page.locator("#error-destination")
+    expect(error).to_contain_text("UK. Remove it to search.")
+    box = combobox(page, "Destinations")
+    expect(box).to_have_attribute("aria-invalid", "true")
+    expect(page.locator("#warning-destination")).to_have_count(0)
+    submit_button(page).click()
+    expect(box).to_be_focused()
+
+    unchoose(page, "Destinations", "UK")
+
+    expect(error).to_have_count(0)
+    expect(page.locator("#error-origin")).to_have_text(
+        "Unknown origin airport code XXX."
+    )
+    expect(combobox(page, "Origins")).to_have_attribute("aria-invalid", "true")
+    submit_button(page).click()
+    assert not searches
+
+    unchoose(page, "Origins", "XXX")
+
+    expect(page.locator("#error-origin")).to_have_count(0)
+    expect(page.locator(".request-estimate")).to_have_text(re.compile(r"≈ \d+"))

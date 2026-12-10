@@ -309,6 +309,12 @@ input {
   font-size: 0.8rem;
 }
 
+.field-warning {
+  margin: 0;
+  color: var(--amber);
+  font-size: 0.8rem;
+}
+
 .form-error {
   margin: 12px 0 0;
   font-size: 0.85rem;

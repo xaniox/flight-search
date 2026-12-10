@@ -7,7 +7,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
 from threading import Event
 from time import monotonic
-from typing import Literal
 
 from flight_search import fli_api
 from flight_search.cache import Cache
@@ -24,6 +23,7 @@ from flight_search.config import SearchSettings
 from flight_search.discover import SingleKey
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import (
+    Direction,
     LegTransport,
     cached_leg_options,
     check_cancelled,
@@ -36,17 +36,18 @@ roundtrip_logger = logger.getChild("roundtrip")
 
 
 def _detail_key(
-    home: tuple[str, ...],
-    city_codes: tuple[str, ...],
+    origins: tuple[str, ...],
+    airports: tuple[str, ...],
     day: date,
-    direction: str,
+    direction: Direction,
     settings: SearchSettings,
     restrictions,
 ) -> dict:
     return {
         "phase": "detail",
-        "home": list(home),
-        "city": list(city_codes),
+        # Keeps its name "home" like the discovery key (discover.batch_key).
+        "home": list(origins),
+        "city": list(airports),
         "date": day.isoformat(),
         "direction": direction,
         "restrictions": restrictions_key(restrictions),
@@ -56,10 +57,10 @@ def _detail_key(
 
 def fetch_options(
     *,
-    home: tuple[str, ...],
-    city_codes: tuple[str, ...],
+    origins: tuple[str, ...],
+    airports: tuple[str, ...],
     day: date,
-    direction: str,
+    direction: Direction,
     restrictions,
     settings: SearchSettings,
     cache: Cache,
@@ -68,9 +69,9 @@ def fetch_options(
     transport: LegTransport | None = None,
 ) -> list[FlightOption]:
     started = monotonic()
-    airports = ", ".join(city_codes)
+    listed = ", ".join(airports)
     route = "Outbound" if direction == "out" else "Return"
-    key = _detail_key(home, city_codes, day, direction, settings, restrictions)
+    key = _detail_key(origins, airports, day, direction, settings, restrictions)
     source = "cache"
 
     def announce() -> None:
@@ -78,7 +79,7 @@ def fetch_options(
             "Fetching %s %s from Google · %s",
             route.lower(),
             day,
-            airports,
+            listed,
         )
 
     def send() -> None:
@@ -87,8 +88,8 @@ def fetch_options(
 
     options = fetch_leg_options(
         key,
-        home=home,
-        codes=city_codes,
+        trip_origins=origins,
+        trip_destinations=airports,
         day=day,
         direction=direction,
         restrictions=restrictions,
@@ -104,7 +105,7 @@ def fetch_options(
         "%s %s · %s · %s in %.0f ms · options: %d",
         route,
         day,
-        airports,
+        listed,
         source,
         (monotonic() - started) * 1000,
         len(options),
@@ -114,10 +115,10 @@ def fetch_options(
 
 def cached_options(
     *,
-    home: tuple[str, ...],
-    city_codes: tuple[str, ...],
+    origins: tuple[str, ...],
+    airports: tuple[str, ...],
     day: date,
-    direction: str,
+    direction: Direction,
     restrictions,
     settings: SearchSettings,
     cache: Cache,
@@ -127,14 +128,14 @@ def cached_options(
     Sends no request; an entry that is missing or expired gives None. A missing
     entry is not counted as a cache miss, as nothing was fetched instead.
     """
-    key = _detail_key(home, city_codes, day, direction, settings, restrictions)
+    key = _detail_key(origins, airports, day, direction, settings, restrictions)
     return cached_leg_options(key, cache) if cache.fresh(key) else None
 
 
 def _roundtrip(
     *,
-    home: tuple[str, ...],
-    city_codes: tuple[str, ...],
+    origins: tuple[str, ...],
+    airports: tuple[str, ...],
     depart_date: date,
     return_date: date,
     settings: SearchSettings,
@@ -142,11 +143,12 @@ def _roundtrip(
     budget: RequestBudget,
 ) -> float | None:
     started = monotonic()
-    airports = ", ".join(city_codes)
+    listed = ", ".join(airports)
     key = {
         "phase": "roundtrip",
-        "home": list(home),
-        "city": list(city_codes),
+        # Keeps its name "home" like the discovery key (discover.batch_key).
+        "home": list(origins),
+        "city": list(airports),
         "depart": depart_date.isoformat(),
         "return": return_date.isoformat(),
         "settings": settings.cache_key(),
@@ -162,20 +164,20 @@ def _roundtrip(
             "Fetching %s to %s from Google · %s",
             depart_date,
             return_date,
-            airports,
+            listed,
         )
         # A round-trip search costs 1 + top_n fetches; top_n=1 keeps it at two.
         budget.acquire(2)
         source = "Google"
         price = fli_api.roundtrip_price(
-            list(home), list(city_codes), depart_date, return_date, settings
+            list(origins), list(airports), depart_date, return_date, settings
         )
         cache.put(key, price if price is not None else "none")
     roundtrip_logger.debug(
         "%s to %s · %s · %s in %.0f ms · %s",
         depart_date,
         return_date,
-        airports,
+        listed,
         source,
         (monotonic() - started) * 1000,
         f"{price} {settings.currency}" if price is not None else "no fare found",
@@ -183,7 +185,7 @@ def _roundtrip(
     return price
 
 
-OptionKey = tuple[str, date, Literal["out", "ret"]]
+OptionKey = tuple[str, date, Direction]
 """(city key, day, direction) of one phase-2 fetch.
 
 Defined here, where confirmation creates the options; ``search.py`` imports it
@@ -193,7 +195,7 @@ from here, as this module does not import ``search.py``.
 
 def reuse_singles(
     key: OptionKey,
-    city_codes: tuple[str, ...],
+    airports: tuple[str, ...],
     singles: Mapping[SingleKey, Sequence[FlightOption]],
 ) -> tuple[tuple[FlightOption, ...], tuple[str, ...]]:
     """The reused single-fetch options of one city key and the codes left to fetch.
@@ -206,7 +208,7 @@ def reuse_singles(
     _, day, direction = key
     reused: list[FlightOption] = []
     remaining: list[str] = []
-    for code in city_codes:
+    for code in airports:
         found = singles.get((code, day, direction))
         if found is None:
             remaining.append(code)
@@ -218,7 +220,7 @@ def reuse_singles(
 def confirm_options(
     candidates: Sequence[Candidate],
     *,
-    home: tuple[str, ...],
+    origins: tuple[str, ...],
     settings: SearchSettings,
     cache: Cache,
     budget: RequestBudget,
@@ -260,8 +262,8 @@ def confirm_options(
             reused, remaining = reuse_singles(key, city.codes, singles or {})
             fetched = (
                 fetch_options(
-                    home=home,
-                    city_codes=remaining,
+                    origins=origins,
+                    airports=remaining,
                     day=day,
                     direction=direction,
                     restrictions=window.restrictions(),
@@ -355,7 +357,7 @@ def rank_itineraries(
 def add_roundtrip_comparison(
     itineraries: Iterable[Itinerary],
     *,
-    home: tuple[str, ...],
+    origins: tuple[str, ...],
     settings: SearchSettings,
     cache: Cache,
     budget: RequestBudget,
@@ -363,8 +365,8 @@ def add_roundtrip_comparison(
     """Fill ``roundtrip_price`` for each itinerary, reusing per city/date results."""
     for itinerary in itineraries:
         itinerary.roundtrip_price = _roundtrip(
-            home=home,
-            city_codes=itinerary.city_codes,
+            origins=origins,
+            airports=itinerary.city_codes,
             depart_date=itinerary.depart_date,
             return_date=itinerary.return_date,
             settings=settings,

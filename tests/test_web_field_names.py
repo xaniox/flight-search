@@ -1,10 +1,10 @@
 """The JSON API names its fields like the shareable link.
 
 The request body of ``/api/estimate`` and ``/api/searches`` and the defaults of
-``/api/catalogs`` use ``from``, ``airlines``, ``region``, ``countries`` and
-``dest``; the core keeps its own names. An old name is not read: a body with
-one is rejected instead of searching with the configured destination behind
-the sender's back.
+``/api/catalogs`` use ``origin``, ``airlines``, ``region``, ``countries`` and
+``dest``; ``web.py`` translates them to the core's names. An old name is not
+read: a body with one is rejected instead of searching with the configured
+defaults behind the sender's back.
 """
 
 from unittest.mock import Mock
@@ -12,10 +12,11 @@ from unittest.mock import Mock
 import pytest
 from fake_flights import use_provider
 from test_web import app_for
-from test_web_destination_airports import DEST_PRESET, client_for
+from test_web_destination_airports import client_for
 
 OLD_NAMES = {
-    "home": ["FRA"],
+    "from": ["FRA"],
+    "origins": ["FRA"],
     "airline_codes": ["LH"],
     "regions": ["europe"],
     "airports": ["LIS"],
@@ -66,13 +67,9 @@ def test_max_requests_is_an_unknown_search_field(fetch):
     fetch.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "destination", [None, DEST_PRESET], ids=["region", "configured-preset"]
-)
-def test_catalog_defaults_are_a_valid_request_body(destination):
-    """``defaults`` holds exactly the
-    fields of the request body, also with a configured destination preset."""
-    client = client_for(Mock(), destination)
+def test_catalog_defaults_are_a_valid_request_body():
+    """``defaults`` holds exactly the fields of the request body."""
+    client = client_for(Mock())
     defaults = client.get("/api/catalogs").get_json()["defaults"]
 
     estimate = client.post("/api/estimate", json={"type": "roundtrip", **defaults})
@@ -91,4 +88,19 @@ def test_invalid_airline_code_is_reported_under_the_api_field_name(fetch, mode):
     assert answer["error"] == (
         "airlines entry 'XYZ' is not an airline code (two letters or digits)."
     )
+    runner.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
+def test_an_unknown_region_is_reported_at_the_destination_field(fetch, mode):
+    """The error names the known regions; nothing is searched."""
+    runner = Mock()
+    client = app_for(runner).test_client()
+
+    answer = rejected(client, {"type": mode, "region": ["europe", "nowhere"]})
+
+    assert answer == {
+        "error": "Unknown region nowhere. Known regions: europe, transatlantic.",
+        "field": "destination",
+    }
     runner.assert_not_called()

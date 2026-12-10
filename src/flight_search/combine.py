@@ -249,7 +249,7 @@ class Itinerary:
         return (self.return_date - self.depart_date).days
 
     @property
-    def open_jaw_home(self) -> bool:
+    def open_jaw_origin(self) -> bool:
         return self.out.origin != self.ret.destination
 
     @property
@@ -258,10 +258,10 @@ class Itinerary:
 
     @property
     def open_jaw_label(self) -> str:
-        if self.open_jaw_home and self.open_jaw_destination:
+        if self.open_jaw_origin and self.open_jaw_destination:
             return "both"
-        if self.open_jaw_home:
-            return "home"
+        if self.open_jaw_origin:
+            return "origin"
         if self.open_jaw_destination:
             return "dest"
         return ""
@@ -282,7 +282,7 @@ class Itinerary:
             "total": round(self.total, 2),
             "currency": self.out.currency,
             "open_jaw": {
-                "home": self.open_jaw_home,
+                "origin": self.open_jaw_origin,
                 "destination": self.open_jaw_destination,
                 "label": self.open_jaw_label,
             },

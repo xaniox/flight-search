@@ -11,11 +11,11 @@ depart 15:00–23:59 (local times)
          out  Fri 05.03.  FRA → PMI  18:40 – 20:42  LH
          in   Sun 07.03.  PMI → FRA  20:05 – 22:07  LH
 
-2  €112  Palma (ES) · 2 nights · 2 segments · Open jaw: home
+2  €112  Palma (ES) · 2 nights · 2 segments · Open jaw: origin
          out  Fri 05.03.  FRA → PMI  18:40 – 20:42  LH
          in   Sun 07.03.  PMI → STR  20:05 – 22:39  VY
 
-3  €112  Palma (ES) · 2 nights · 2 segments · Open jaw: home
+3  €112  Palma (ES) · 2 nights · 2 segments · Open jaw: origin
          out  Fri 05.03.  STR → PMI  18:40 – 21:14  VY
          in   Sun 07.03.  PMI → FRA  20:05 – 22:07  LH
 
@@ -27,7 +27,7 @@ depart 15:00–23:59 (local times)
          out  Fri 19.03.  FRA → PMI  18:40 – 20:42  LH
          in   Sun 21.03.  PMI → FRA  20:05 – 22:07  LH
 
-6  €139  Palma (ES) · 2 nights · 2 segments · Open jaw: home
+6  €139  Palma (ES) · 2 nights · 2 segments · Open jaw: origin
          out  Fri 19.03.  FRA → PMI  18:40 – 20:42  LH
          in   Sun 21.03.  PMI → STR  20:05 – 22:39  VY
 

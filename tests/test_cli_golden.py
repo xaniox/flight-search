@@ -33,12 +33,13 @@ from fake_flights import (
 )
 
 from flight_search import cli, fli_api
+from flight_search.config import EUROPE
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
 
-# Home airports FRA and STR; Barcelona (BCN, GRO) and Rome (FCO, CIA) are
+# Origins FRA and STR; Barcelona (BCN, GRO) and Rome (FCO, CIA) are
 # metros with two airports each, so open jaws occur; TLV lies outside the
-# default region and must never show up.
+# region europe and must never show up.
 AIRPORTS = (
     airport("BCN", "ES", "EU", municipality="Barcelona", lat=41.30, lon=2.08),
     airport("CIA", "IT", "EU", municipality="Rome", lat=41.80, lon=12.59),
@@ -50,13 +51,26 @@ AIRPORTS = (
     airport("STR", "DE", "EU", municipality="Stuttgart", lat=48.69, lon=9.22),
     airport("TLV", "IL", "AS", municipality="Tel Aviv", lat=32.01, lon=34.89),
 )
+# The real snapshot knows every country of europe; else each run would warn
+# about the missing ones (ADR 0016). One small airport per country, outside
+# every selection here, stands in for them.
+KNOWN_COUNTRIES = tuple(
+    airport(f"X{country}", country, type="small_airport")
+    for country in sorted(EUROPE.countries)
+)
+
+
+def load_golden_airports(include_small=False):
+    """The stand-in for ``cli.load_airports``: AIRPORTS and KNOWN_COUNTRIES."""
+    return AIRPORTS + KNOWN_COUNTRIES
+
 
 # Fridays 5, 12 and 19 March 2027 to the Sundays after them; "today" is fixed
 # well before, so the start date is never in the past.
 TODAY = date(2027, 1, 15)
 BASE_ARGS = (
     "roundtrip",
-    "--from",
+    "--origin",
     "FRA,STR",
     "--start",
     "2027-03-05",
@@ -67,6 +81,8 @@ BASE_ARGS = (
     "--top",
     "6",
 )
+# The destination of the calls that name none of their own.
+REGION_ARGS = ("--region", "europe")
 
 
 class FrozenDate(date):
@@ -78,7 +94,7 @@ class FrozenDate(date):
 @pytest.fixture
 def offline(monkeypatch, tmp_path):
     use_provider(monkeypatch, fake_detail_results)
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", load_golden_airports)
     # cli looks today up as ``date.today()`` on its module-level ``date``.
     monkeypatch.setattr(cli, "date", FrozenDate)
     # A fixed, colourless, non-interactive console.
@@ -92,19 +108,19 @@ def offline(monkeypatch, tmp_path):
 
 
 CASES = {
-    "text": (),
-    "json": ("--format", "json"),
-    "best_per_city": ("--best-per-city",),
-    "compare_roundtrip": ("--compare-roundtrip",),
-    "dry_run": ("--dry-run",),
-    "no_cache": ("--no-cache",),
+    "text": REGION_ARGS,
+    "json": (*REGION_ARGS, "--format", "json"),
+    "best_per_city": (*REGION_ARGS, "--best-per-city"),
+    "compare_roundtrip": (*REGION_ARGS, "--compare-roundtrip"),
+    "dry_run": (*REGION_ARGS, "--dry-run"),
+    "no_cache": (*REGION_ARGS, "--no-cache"),
     "no_destinations": ("--countries", "ZZ"),
     # An unknown --dest code warns on stderr, the known one is searched.
     "dest_warning": ("--dest", "PMI,ZZZ"),
     # Batches of two sorted codes: (BCN, CIA), (FCO, GRO), (LIS, PMI); the fake
     # fails only the outbound LIS/PMI batch of 12 March, 1 of 18 requests.
-    "discovery_failures": ("--batch-size", "2"),
-    "no_candidates": (),
+    "discovery_failures": (*REGION_ARGS, "--batch-size", "2"),
+    "no_candidates": REGION_ARGS,
 }
 EXPECTED_EXIT = {"dry_run": 0, "no_destinations": 2, "no_candidates": 1}
 FAKES = {
@@ -136,8 +152,8 @@ def test_roundtrip_output_matches_golden(case, offline, capsys, monkeypatch):
 
 
 def test_discovery_abort_reports_the_causes(offline, capsys, monkeypatch):
-    def fail(home, codes, day, direction, *args):
-        if direction == "out" and list(codes) == ["GRO"]:
+    def fail(origins, destinations, day, *args):
+        if list(destinations) == ["GRO"]:
             raise fli_api.ProviderError(
                 "Search page carried no ds:1 payload",
                 status_code=None,
@@ -151,6 +167,7 @@ def test_discovery_abort_reports_the_causes(offline, capsys, monkeypatch):
     code = cli.main(
         [
             *BASE_ARGS,
+            *REGION_ARGS,
             "--cache-dir",
             str(offline),
             "--batch-size",
@@ -174,7 +191,15 @@ def test_discovery_abort_reports_the_causes(offline, capsys, monkeypatch):
 
 
 def test_debug_logs_discovery_requests_and_cache_hits_to_stderr(offline, capsys):
-    args = [*BASE_ARGS, "--cache-dir", str(offline), "--format", "json", "--quiet"]
+    args = [
+        *BASE_ARGS,
+        *REGION_ARGS,
+        "--cache-dir",
+        str(offline),
+        "--format",
+        "json",
+        "--quiet",
+    ]
     assert cli.main(args) == 0
     first = capsys.readouterr()
     assert first.err == ""
@@ -211,6 +236,7 @@ def test_debug_logs_and_interactive_progress_use_separate_lines(
         cli.main(
             [
                 *BASE_ARGS,
+                *REGION_ARGS,
                 "--cache-dir",
                 str(offline),
                 "--format",
@@ -243,6 +269,7 @@ def test_debug_logs_confirmation_roundtrip_and_upstream_to_stderr(
     use_provider(monkeypatch, log_detail_results)
     args = [
         *BASE_ARGS,
+        *REGION_ARGS,
         "--cache-dir",
         str(offline),
         "--format",
@@ -290,7 +317,13 @@ def test_roundtrip_ctrl_c_prints_cancelled_and_exits_130(
 
     try:
         code = cli.main(
-            [*BASE_ARGS, "--cache-dir", str(offline), "--compare-roundtrip"]
+            [
+                *BASE_ARGS,
+                *REGION_ARGS,
+                "--cache-dir",
+                str(offline),
+                "--compare-roundtrip",
+            ]
         )
     except KeyboardInterrupt:
         code = "KeyboardInterrupt escaped cli.main"
@@ -311,8 +344,9 @@ def test_too_many_date_pairs_exit_2_without_expanding_them(
     code = cli.main(
         [
             "roundtrip",
-            "--from",
+            "--origin",
             "FRA",
+            *REGION_ARGS,
             "--start",
             "2027-03-05",
             "--end",
@@ -368,121 +402,18 @@ def test_cli_enforces_max_requests_before_fetching(
     fetch.assert_not_called()
 
 
-# The documented name roundtrip and its alias weekend.
-
-
-def test_alias_json_matches_golden(offline, capsys):
-    _, *rest = BASE_ARGS
-    code = cli.main(["weekend", *rest, "--cache-dir", str(offline), "--format", "json"])
-    captured = capsys.readouterr()
-    assert code == 0
-    assert captured.out == (GOLDEN_DIR / "json.txt").read_text(encoding="utf-8")
-    assert captured.err == (GOLDEN_DIR / "json.stderr.txt").read_text(encoding="utf-8")
-
-
-def _requests_of(command, offline, capsys, monkeypatch):
-    calls = []
-
-    def counting(origins, destinations, travel_date, *args, **kwargs):
-        calls.append((tuple(origins), tuple(destinations), travel_date))
-        return fake_detail_results(origins, destinations, travel_date, *args, **kwargs)
-
-    use_provider(monkeypatch, counting)
-    _, *rest = BASE_ARGS
-    code = cli.main(
-        [command, *rest, "--cache-dir", str(offline / command), "--compare-roundtrip"]
-    )
-    captured = capsys.readouterr()
-    return code, calls, captured.out, captured.err
-
-
-def test_roundtrip_and_alias_send_the_same_requests(offline, capsys, monkeypatch):
-    alias = _requests_of("weekend", offline, capsys, monkeypatch)
-    roundtrip = _requests_of("roundtrip", offline, capsys, monkeypatch)
-
-    assert alias[0] == roundtrip[0] == 0
-    assert alias[1]
-    assert sorted(roundtrip[1]) == sorted(alias[1])
-    assert roundtrip[2:] == alias[2:]
-
-
-CONFIG = """\
-home_airports = "FRA"
-top = 3
-format = "json"
-depart_after = "16"
-airlines = ["LH"]
-max_requests = 400
-
-[home]
-lat = 50.03
-lon = 8.56
-
-[regions.iberia]
-countries = ["ES", "PT"]
-"""
-
-
-def _parsed(command, *extra):
-    dates = ("--start", "2027-03-05", "--end", "2027-03-21")
-    args = cli._build_parser(cli.load()).parse_args([command, *dates, *extra])
-    values = vars(args)
-    values.pop("command")
-    return values
-
-
-def test_roundtrip_and_alias_share_the_defaults(xdg_config_home):
-    assert _parsed("roundtrip") == _parsed("weekend")
-
-
-def test_roundtrip_and_alias_share_the_config_file(xdg_config_home):
-    path = xdg_config_home / "flight-search" / "config.toml"
-    path.parent.mkdir(parents=True)
-    path.write_text(CONFIG, encoding="utf-8")
-
-    roundtrip = _parsed("roundtrip", "--region", "iberia")
-    alias = _parsed("weekend", "--region", "iberia")
-
-    assert roundtrip == alias
-    assert roundtrip["home_airports"] == "FRA"
-    assert roundtrip["top"] == 3
-    assert roundtrip["airlines_config_path"] == path
-
-
-def test_roundtrip_and_alias_runs_with_config_file_match(
-    offline, capsys, xdg_config_home
-):
-    path = xdg_config_home / "flight-search" / "config.toml"
-    path.parent.mkdir(parents=True)
-    # BASE_ARGS sets --top; format comes from the file alone.
-    path.write_text('format = "json"\n', encoding="utf-8")
-    _, *rest = BASE_ARGS
-    outputs = []
-    for command in ("weekend", "roundtrip"):
-        code = cli.main([command, *rest, "--cache-dir", str(offline / command)])
-        outputs.append((code, capsys.readouterr()))
-
-    (alias_code, alias), (roundtrip_code, roundtrip) = outputs
-    assert alias_code == roundtrip_code == 0
-    assert json.loads(roundtrip.out) == json.loads(alias.out)
-    assert json.loads(roundtrip.out)["results"]
-    assert roundtrip.err == alias.err
-
-
-def test_help_documents_roundtrip_alias(capsys, monkeypatch):
-    monkeypatch.setenv("COLUMNS", "200")
-    with pytest.raises(SystemExit) as exit_info:
-        cli.main(["--help"])
-    assert exit_info.value.code == 0
-    out = capsys.readouterr().out
-    assert "roundtrip (weekend)" in out
-
-
 def _roundtrip_estimate(cache_dir, capsys) -> tuple[int, str]:
     _, *shared_args = BASE_ARGS
     assert (
         cli.main(
-            ["roundtrip", *shared_args, "--cache-dir", str(cache_dir), "--dry-run"]
+            [
+                "roundtrip",
+                *shared_args,
+                *REGION_ARGS,
+                "--cache-dir",
+                str(cache_dir),
+                "--dry-run",
+            ]
         )
         == 0
     )
@@ -504,7 +435,10 @@ def test_cli_budget_counts_only_the_requests_the_cache_cannot_answer(
     _, *shared_args = BASE_ARGS
     cold, cold_out = _roundtrip_estimate(offline, capsys)
     assert "planned" not in cold_out
-    assert cli.main(["roundtrip", *shared_args, "--cache-dir", str(offline)]) == 0
+    assert (
+        cli.main(["roundtrip", *shared_args, *REGION_ARGS, "--cache-dir", str(offline)])
+        == 0
+    )
     capsys.readouterr()
     warm, warm_out = _roundtrip_estimate(offline, capsys)
     assert warm < cold
@@ -513,7 +447,15 @@ def test_cli_budget_counts_only_the_requests_the_cache_cannot_answer(
 
     def run(cache_dir, *extra):
         code = cli.main(
-            ["roundtrip", *shared_args, "--cache-dir", str(cache_dir), *limit, *extra]
+            [
+                "roundtrip",
+                *shared_args,
+                *REGION_ARGS,
+                "--cache-dir",
+                str(cache_dir),
+                *limit,
+                *extra,
+            ]
         )
         return code, capsys.readouterr().err
 
@@ -578,7 +520,9 @@ def test_roundtrip_comparison_that_cannot_complete_ends_with_a_warning(
     """The confirmed results still print; prices obtained before the end stay."""
     fail(monkeypatch)
 
-    code = cli.main([*BASE_ARGS, "--cache-dir", str(offline), "--compare-roundtrip"])
+    code = cli.main(
+        [*BASE_ARGS, *REGION_ARGS, "--cache-dir", str(offline), "--compare-roundtrip"]
+    )
 
     captured = capsys.readouterr()
     assert code == 0

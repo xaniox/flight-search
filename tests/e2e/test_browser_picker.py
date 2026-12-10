@@ -67,7 +67,7 @@ def test_empty_search_lists_groups_and_typing_lists_ranked_matches_with_their_ki
     for heading in ("Regions", "Countries", "Airports"):
         expect(groups.get_by_text(heading, exact=True)).to_be_visible()
     # The whole group is there to scroll, without Show more.
-    expect(options(page, "Destinations")).to_have_count(12)
+    expect(options(page, "Destinations")).to_have_count(11)
     expect(page.get_by_role("button", name="Show more")).to_have_count(0)
 
     box.fill("lis")
@@ -133,16 +133,16 @@ def test_clicking_an_option_chooses_it_clears_the_text_and_keeps_focus(
     page: Page, app_url: str
 ):
     open_form(page, app_url)
-    box = combobox(page, "Home airports")
+    box = combobox(page, "Origins")
     box.click(timeout=5000)
     box.fill("bcn")
 
-    option(page, "Home airports", "BCN").click()
+    option(page, "Origins", "BCN").click()
 
     expect(box).to_have_value("")
     expect(box).to_be_focused()
-    expect(listbox(page, "Home airports")).to_be_visible()
-    expect(chips(page, "Home airports")).to_have_text(["FRA", "BCN"])
+    expect(listbox(page, "Origins")).to_be_visible()
+    expect(chips(page, "Origins")).to_have_text(["FRA", "BCN"])
 
 
 def test_arrow_keys_and_enter_choose_and_unchoose_without_the_mouse(
@@ -201,51 +201,49 @@ def test_backspace_marks_the_last_chip_first_and_removes_it_on_the_second_press(
     page: Page, app_url: str
 ):
     open_form(page, app_url)
-    box = combobox(page, "Home airports")
+    box = combobox(page, "Origins")
     box.click(timeout=5000)
     box.fill("bcn")
     box.press("Enter")
-    expect(chips(page, "Home airports")).to_have_text(["FRA", "BCN"])
+    expect(chips(page, "Origins")).to_have_text(["FRA", "BCN"])
 
     box.fill("x")
     box.press("Backspace")
     expect(box).to_have_value("")
-    expect(chips(page, "Home airports")).to_have_text(["FRA", "BCN"])
+    expect(chips(page, "Origins")).to_have_text(["FRA", "BCN"])
 
     box.press("Backspace")
-    expect(chips(page, "Home airports")).to_have_text(["FRA", "BCN"])
+    expect(chips(page, "Origins")).to_have_text(["FRA", "BCN"])
     box.press("Backspace")
-    expect(chips(page, "Home airports")).to_have_text(["FRA"])
-    expect(option(page, "Home airports", "BCN")).to_have_attribute(
-        "aria-selected", "false"
-    )
+    expect(chips(page, "Origins")).to_have_text(["FRA"])
+    expect(option(page, "Origins", "BCN")).to_have_attribute("aria-selected", "false")
 
     page.reload()
     expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
-    expect(chips(page, "Home airports")).to_have_text(["FRA"])
+    expect(chips(page, "Origins")).to_have_text(["FRA"])
 
 
 def test_arrow_left_walks_to_a_chip_that_delete_removes(page: Page, app_url: str):
     """ArrowLeft marks the chips from the right; Delete removes the marked one
     and marks its left neighbour."""
     open_form(page, app_url)
-    box = combobox(page, "Home airports")
+    box = combobox(page, "Origins")
     box.click(timeout=5000)
     for code in ("bcn", "lis"):
         box.fill(code)
         box.press("Enter")
-    expect(chips(page, "Home airports")).to_have_text(["FRA", "BCN", "LIS"])
+    expect(chips(page, "Origins")).to_have_text(["FRA", "BCN", "LIS"])
 
     box.press("ArrowLeft")
     box.press("ArrowLeft")
-    marked = field(page, "Home airports").locator(".selected-chip.marked")
+    marked = field(page, "Origins").locator(".selected-chip.marked")
     expect(marked).to_have_text("BCN")
     expect(page.get_by_text("BCN marked,")).to_have_text(
         "BCN marked, Backspace or Delete removes it"
     )
 
     box.press("Delete")
-    expect(chips(page, "Home airports")).to_have_text(["FRA", "LIS"])
+    expect(chips(page, "Origins")).to_have_text(["FRA", "LIS"])
     expect(marked).to_have_text("FRA")
 
 
@@ -298,9 +296,9 @@ def test_escape_clears_the_search_text_first_and_closes_the_list_second(
 @pytest.mark.parametrize("leave", ["Tab", "outside click"])
 def test_leaving_the_field_closes_the_list(page: Page, app_url: str, leave: str):
     open_form(page, app_url)
-    box = combobox(page, "Home airports")
+    box = combobox(page, "Origins")
     box.click(timeout=5000)
-    expect(listbox(page, "Home airports")).to_be_visible()
+    expect(listbox(page, "Origins")).to_be_visible()
 
     if leave == "Tab":
         box.press("Tab")
@@ -308,9 +306,9 @@ def test_leaving_the_field_closes_the_list(page: Page, app_url: str, leave: str)
     else:
         page.get_by_role("heading", name="Flight search", exact=True).click()
 
-    expect(listbox(page, "Home airports")).to_be_hidden()
+    expect(listbox(page, "Origins")).to_be_hidden()
     expect(box).to_have_attribute("aria-expanded", "false")
-    expect(chips(page, "Home airports")).to_have_text(["FRA"])
+    expect(chips(page, "Origins")).to_have_text(["FRA"])
 
 
 # Many options: a growing window instead of Show more.
@@ -440,19 +438,19 @@ def test_focus_and_the_active_row_stay_visible_in_forced_colors(
 # Phone width.
 
 
-@pytest.mark.parametrize("app_url", [{"home": ("MUC",)}], indirect=True)
+@pytest.mark.parametrize("app_url", [{"origins": ("MUC",)}], indirect=True)
 def test_a_picker_with_one_chip_stays_on_one_line_at_phone_width(
     page: Page, app_url: str
 ):
     page.set_viewport_size({"width": 390, "height": 844})
     open_form(page, app_url)
-    expect(chips(page, "Home airports")).to_have_text(["MUC"])
+    expect(chips(page, "Origins")).to_have_text(["MUC"])
 
-    home = bounds(field(page, "Home airports"))
+    origins = bounds(field(page, "Origins"))
     start = bounds(page.get_by_label("Start", exact=True))
-    assert abs(home["height"] - start["height"]) <= 2, (home, start)
-    chip = bounds(chips(page, "Home airports").first)
-    search = bounds(combobox(page, "Home airports"))
+    assert abs(origins["height"] - start["height"]) <= 2, (origins, start)
+    chip = bounds(chips(page, "Origins").first)
+    search = bounds(combobox(page, "Origins"))
     chip_middle = chip["y"] + chip["height"] / 2
     search_middle = search["y"] + search["height"] / 2
     assert abs(chip_middle - search_middle) <= 2, (chip, search)
@@ -587,12 +585,12 @@ def test_a_long_chip_leaves_no_empty_line_below_it(
     assert search_bottom <= chip_bottom + 2, (chip_box, search)
 
 
-@pytest.mark.parametrize("app_url", [{"home": ("FRA", "BCN")}], indirect=True)
+@pytest.mark.parametrize("app_url", [{"origins": ("FRA", "BCN")}], indirect=True)
 def test_typed_text_beside_chips_gets_room_to_be_read(page: Page, app_url: str):
     page.set_viewport_size({"width": 1280, "height": 800})
     open_form(page, app_url)
-    expect(chips(page, "Home airports")).to_have_text(["FRA", "BCN"])
-    box = combobox(page, "Home airports")
+    expect(chips(page, "Origins")).to_have_text(["FRA", "BCN"])
+    box = combobox(page, "Origins")
     box.click()
 
     box.press_sequentially("frankfurt")
@@ -626,7 +624,7 @@ def test_typed_text_beside_chips_gets_room_to_be_read(page: Page, app_url: str):
 # Single selection in the price matrix.
 
 
-@pytest.mark.parametrize("app_url", [{"home": ("FRA", "BCN")}], indirect=True)
+@pytest.mark.parametrize("app_url", [{"origins": ("FRA", "BCN")}], indirect=True)
 def test_matrix_departure_airport_is_a_single_picker_for_keyboard_and_pointer(
     page: Page, app_url: str, monkeypatch
 ):

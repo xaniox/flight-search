@@ -26,10 +26,10 @@ Rules for every change to flight-search, by humans or agents.
 
 ## Hard constraints
 
-- Per request to Google: at most 10 destinations and 14 airports, home and
-  destinations together. The origins, the whole home group, are never split
-  across requests: round trip takes at most 8 home airports, one-way at most
-  13 origins (ADR 0002).
+- Per request to Google: at most 10 of the search's destinations and 14
+  airports, the search's origins and destinations together, on outbound and
+  return legs alike. The search's origins are never split across requests:
+  round trip takes at most 8 origins, one-way at most 13 (ADR 0002).
 - Send as few requests to Google as possible; more get the tool throttled
   (ADR 0005).
 - Tests are always offline; agents run no real search and no download. A
@@ -47,7 +47,7 @@ Rules for every change to flight-search, by humans or agents.
 
 ## Conventions
 
-- Code says `roundtrip`; `weekend` is only the CLI alias and the region name.
+- Code says `roundtrip`.
 - User-visible text of CLI and browser is English, with the terms of
   `docs/glossary.md` (ADR 0012).
 - Browser code has no build step (ADR 0011); its conventions are in

@@ -11,7 +11,7 @@ from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
 from test_web import start_search, wait_for_final_state
 
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app
@@ -36,8 +36,8 @@ def browser_client():
         return_days=("sun",),
         min_nights=2,
         max_nights=2,
-        home=("FRA",),
-        destination=DestinationChoice(region="europe"),
+        origins=("FRA",),
+        destination=DestinationChoice(regions={"europe": EUROPE}),
         center=KARLSRUHE,
         settings=SearchSettings(currency="EUR"),
         max_requests=1,
@@ -46,7 +46,7 @@ def browser_client():
     )
     app = create_app(
         defaults,
-        configured_regions={},
+        known_regions=BUILT_IN_REGIONS,
         airport_loader=lambda *, include_small: airports,
         cache_enabled=False,
     )

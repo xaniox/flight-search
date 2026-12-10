@@ -18,14 +18,14 @@ from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 from flight_search import fli_api, market_compare, oneway, roundtrip, search_setup
 from flight_search.airports import AirportDataError, load_airports
 from flight_search.cache import Cache
-from flight_search.config import SearchSettings
+from flight_search.config import Region, SearchSettings
 from flight_search.deep_search import (
     DeepSearchError,
     UnknownCity,
     deep_search_choices,
     plan_deep_search,
 )
-from flight_search.destinations import BrowserDestinationChoice, DestinationChoice
+from flight_search.destinations import resolve_regions, unknown_code_message
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import SearchCancelled
 from flight_search.oneway import (
@@ -38,7 +38,6 @@ from flight_search.oneway import (
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import FetchFailed, SearchResult, run_search
-from flight_search.settings_file import BUILT_IN_REGIONS, CONFIGURED_REGION
 from flight_search.web_results import (
     OutboundProjection,
     confirmed_pairs,
@@ -51,17 +50,17 @@ logger = logging.getLogger(__name__)
 
 # The fields of the request body and of the defaults carry the names of the
 # shareable link (ADR 0007); the core keeps its own names.
-_LIST_FIELDS = frozenset({"from", "depart_days", "return_days", "airlines"})
+_LIST_FIELDS = frozenset({"origin", "depart_days", "return_days", "airlines"})
 _TIME_FIELDS = frozenset(
     {"depart_after", "depart_before", "return_depart_after", "return_arrive_before"}
 )
 _INT_FIELDS = frozenset({"min_nights", "max_nights"})
-# The destination fields; a missing one takes its default (ADR 0007). `dest`
-# adds single airports to regions and countries like the CLI's --add-dest; the
+# The destination fields; a missing one takes its default (ADR 0007). They
+# unite like the CLI's --region, --countries and --add-dest (ADR 0016); the
 # browser has no exclusive --dest.
 _DESTINATION_FIELDS = frozenset({"region", "countries", "dest"})
 # Body names whose core attribute has another name.
-_CORE_NAME = {"from": "home", "airlines": "airline_codes"}
+_CORE_NAME = {"origin": "origins", "airlines": "airline_codes"}
 _ROUNDTRIP_FIELDS = _INT_FIELDS | {
     "return_days",
     "return_depart_after",
@@ -329,14 +328,16 @@ def _city_row_ids(payload: dict, city_key: str) -> set[str]:
     }
 
 
-def _oneway_warnings(plan: OnewayPlan, result: OnewayResult) -> tuple[str, ...]:
-    """The warnings of a one-way run, with its failures as they are now."""
-    warnings = plan.warnings
-    if result.failures:
-        warnings += (
-            f"{len(result.failures)} one-way requests failed. Results may be incomplete.",
-        )
-    return warnings
+def _oneway_warnings(result: OnewayResult) -> tuple[str, ...]:
+    """The warnings of a one-way run: its failures as they are now.
+
+    The warnings of the plan went with the estimate (ADR 0016, decision 5).
+    """
+    if not result.failures:
+        return ()
+    return (
+        f"{len(result.failures)} one-way requests failed. Results may be incomplete.",
+    )
 
 
 def _result_payload(result, plan: RoundtripPlan):
@@ -371,7 +372,7 @@ def _city_name(payload: dict, city_key: str) -> str:
 
 # The field of a core error in the form; the destination picker `destination`
 # stands for the three destination fields (ADR 0012).
-_FORM_FIELD = {"home": "from", "origins": "from", "regions": "destination"}
+_FORM_FIELD = {"origins": "origin"}
 
 
 def _plan_settings(plan: RoundtripPlan | OnewayPlan) -> SearchSettings:
@@ -396,19 +397,21 @@ def _flag(value: object) -> bool:
 
 
 def _input_error(exc: ValueError) -> dict[str, str]:
-    """The answer to invalid input: its text and, if known, the form field."""
-    answer = {"error": str(exc)}
+    """The answer to invalid input: its text and, if known, the form field.
+
+    The client shows only the text, so the warnings found so far (an unknown
+    code that left the selection empty) join it.
+    """
+    warnings = getattr(exc, "warnings", ())
+    answer = {"error": " ".join((str(exc), *(f"{w}." for w in warnings)))}
     field = getattr(exc, "field", None)
     if field:
         answer["field"] = _FORM_FIELD.get(field, field)
     return answer
 
 
-def _json_defaults(
-    defaults: RoundtripQuery, configured_regions: Mapping[str, frozenset[str]]
-) -> tuple[dict, dict | None]:
-    """The form defaults under the names of the request body, and the
-    configured destination preset, if the config names one."""
+def _json_defaults(defaults: RoundtripQuery) -> dict:
+    """The form defaults under the names of the request body."""
     fields = {
         name: getattr(defaults, name)
         for name in _TIME_FIELDS | _INT_FIELDS | {"start", "end", "allow_codeshare"}
@@ -422,52 +425,18 @@ def _json_defaults(
     fields["airlines"] = [code.upper() for code in fields["airlines"]]
 
     choice = defaults.destination
-    regions = []
-    countries = sorted(choice.countries)
-    preset = None
-    # add_dest of the config is a form default.
-    airports = list(
-        dict.fromkeys(
-            code.upper()
-            for code in (
-                choice.codes
-                if isinstance(choice, BrowserDestinationChoice)
-                else choice.added_codes
-            )
-        )
-    )
-    if isinstance(choice, BrowserDestinationChoice):
-        regions = list(choice.regions)
-    elif choice.codes or (choice.region == "weekend" and countries):
-        # config.toml cannot name a region so (ADR 0007).
-        preset_id = CONFIGURED_REGION
-        caption = (
-            ", ".join(choice.codes)
-            if choice.codes
-            else (f"Weekend radius · {', '.join(countries)}")
-        )
-        preset = {"id": preset_id, "label": f"Configured · {caption}"}
-        regions = [preset_id]
-        countries = []
-    elif configured_regions.get(choice.region) == choice.countries:
-        regions = [choice.region]
-        countries = []
-    elif choice.region == "weekend" or not countries:
-        regions = [choice.region]
     return {
         **fields,
-        "region": regions,
-        "countries": countries,
-        "dest": airports,
-    }, preset
+        "region": list(choice.regions),
+        "countries": sorted(choice.countries),
+        "dest": list(dict.fromkeys(code.upper() for code in choice.codes)),
+    }
 
 
 def _parse_fields(
     fields: dict,
     defaults: RoundtripQuery,
-    configured_regions: Mapping[str, frozenset[str]],
-    default_fields: dict,
-    preset: dict | None,
+    known_regions: Mapping[str, Region],
     *,
     search_type: str,
 ) -> RoundtripQuery:
@@ -500,63 +469,39 @@ def _parse_fields(
         else:
             raise ValueError(f"Unknown search field: {name}.")
 
-    if "home" in changes:
-        changes["home"] = tuple(dict.fromkeys(code.upper() for code in changes["home"]))
-    if _DESTINATION_FIELDS & changes.keys():
-        source = defaults.destination
-        regions = changes.pop("region", default_fields["region"])
-        preset_id = preset["id"] if preset else None
-        changes["destination"] = BrowserDestinationChoice(
-            regions=tuple(region for region in regions if region != preset_id),
-            # The added codes of the preset travel in `dest`, so the form can
-            # remove them.
-            configured_default=replace(source, added_codes=())
-            if isinstance(source, DestinationChoice) and preset_id in regions
-            else None,
-            countries=frozenset(
-                code.upper()
-                for code in changes.pop("countries", default_fields["countries"])
-            ),
-            codes=tuple(
-                dict.fromkeys(
-                    code.upper() for code in changes.pop("dest", default_fields["dest"])
-                )
-            ),
-            configured_regions=configured_regions,
-            max_distance_km=source.max_distance_km,
-            include_small=source.include_small,
-            exclude_codes=source.exclude_codes,
-            exclude_countries=source.exclude_countries,
+    if "origins" in changes:
+        changes["origins"] = tuple(
+            dict.fromkeys(code.upper() for code in changes["origins"])
         )
+    if _DESTINATION_FIELDS & changes.keys():
+        # A field left out keeps the default's part; excludes and include_small
+        # stay those of the config.
+        choice = defaults.destination
+        if "region" in changes:
+            choice = replace(
+                choice, regions=resolve_regions(changes.pop("region"), known_regions)
+            )
+        if "countries" in changes:
+            countries = changes.pop("countries")
+            choice = replace(choice, countries=frozenset(c.upper() for c in countries))
+        if "dest" in changes:
+            codes = changes.pop("dest")
+            choice = replace(
+                choice, codes=tuple(dict.fromkeys(c.upper() for c in codes))
+            )
+        changes["destination"] = choice
     return replace(defaults, **changes)
 
 
-def _oneway_query(
-    query: RoundtripQuery, configured_regions: Mapping[str, frozenset[str]]
-) -> OnewayQuery:
-    source = query.destination
-    if isinstance(source, BrowserDestinationChoice):
-        regions = source.regions
-        countries = source.countries
-        airports = source.codes
-        preset = source.configured_default
-    else:
-        regions, countries, airports, preset = (), frozenset(), (), source
+def _oneway_query(query: RoundtripQuery) -> OnewayQuery:
+    """The one-way query of a parsed form."""
     return OnewayQuery(
-        origins=query.home,
+        origins=query.origins,
         start=query.start,
         end=query.end,
         depart_days=query.depart_days,
-        regions=regions,
-        countries=countries,
-        configured_regions=configured_regions,
+        destination=query.destination,
         center=query.center,
-        max_distance_km=source.max_distance_km,
-        airports=airports,
-        configured_destination=preset,
-        exclude_countries=source.exclude_countries,
-        exclude_codes=source.exclude_codes,
-        include_small=source.include_small,
         depart_after=query.depart_after,
         depart_before=query.depart_before,
         airline_codes=query.airline_codes,
@@ -570,7 +515,7 @@ def _oneway_query(
 def create_app(
     defaults: RoundtripQuery,
     *,
-    configured_regions: Mapping[str, frozenset[str]],
+    known_regions: Mapping[str, Region],
     search_runner=run_search,
     airport_loader=load_airports,
     cache_dir: Path | None = None,
@@ -583,8 +528,8 @@ def create_app(
     app.config.update(
         MAX_CONTENT_LENGTH=16 * 1024, TRUSTED_HOSTS=["localhost", "127.0.0.1"]
     )
-    configured_regions = dict(configured_regions)
-    default_fields, preset = _json_defaults(defaults, configured_regions)
+    known_regions = dict(known_regions)
+    default_fields = _json_defaults(defaults)
     runs: dict[str, _SearchRun] = {}
     runs_lock = Lock()
     comparison_lock = Lock()
@@ -625,20 +570,22 @@ def create_app(
             return jsonify(error=str(exc)), 500
 
         query_defaults = current_defaults(date.today())
-        region_ids = [*BUILT_IN_REGIONS, *configured_regions]
-        if preset:
-            region_ids.insert(0, preset["id"])
         return jsonify(
             airports=[
                 {"code": a.iata, "name": a.name, "city": a.city, "country": a.country}
                 for a in airports
             ],
-            regions=region_ids,
-            configured_destination=preset,
+            regions=list(known_regions),
             countries=sorted({airport.country for airport in airports}),
             airlines=[
                 {"code": code, "name": name} for code, name in fli_api.airlines()
             ],
+            # The core's words per destination form field; the browser fills
+            # in a chosen code no catalog knows (ADR 0012, ADR 0016).
+            unknown_code_messages={
+                "countries": unknown_code_message("country", "{code}"),
+                "dest": unknown_code_message("destination", "{code}"),
+            },
             defaults={
                 **default_fields,
                 "start": query_defaults.start,
@@ -674,14 +621,12 @@ def create_app(
             query = _parse_fields(
                 fields,
                 query_defaults,
-                configured_regions,
-                default_fields,
-                preset,
+                known_regions,
                 search_type=search_type,
             )
             plan = (
                 prepare_oneway(
-                    _oneway_query(query, configured_regions),
+                    _oneway_query(query),
                     today=today,
                     airport_loader=airport_loader,
                     airline_source="airlines",
@@ -706,8 +651,12 @@ def create_app(
                     if isinstance(plan, OnewayPlan)
                     else roundtrip.uncached_requests(plan, cache)
                 )
+                # The browser shows the warnings at the destination field
+                # before the search (ADR 0016, decision 5).
                 return jsonify(
-                    requests=requests, over_limit=requests > query.max_requests
+                    requests=requests,
+                    over_limit=requests > query.max_requests,
+                    warnings=list(plan.warnings),
                 )
         except ValueError as exc:
             return jsonify(_input_error(exc)), 400
@@ -757,7 +706,7 @@ def create_app(
             result = run_oneway(
                 plan, cache=cache, budget=budget, progress=run, cancel=run.cancel
             )
-            warnings = _oneway_warnings(plan, result)
+            warnings = _oneway_warnings(result)
             logger.debug(
                 "One-way finished in %.0f ms · cities: %d · requests: %d · "
                 "cache: %d hits, %d misses, %d writes · failures: %d",
@@ -782,7 +731,7 @@ def create_app(
             logger.debug(
                 "Plan: %s · %s to %s · %d date pairs, %d destinations · "
                 "%d per batch · estimated requests: %d (warning threshold: %d) · cache: %s",
-                ", ".join(search_request.home),
+                ", ".join(search_request.origins),
                 plan.start,
                 plan.end,
                 len(search_request.pairs),
@@ -800,12 +749,14 @@ def create_app(
                 cancel=run.cancel,
             )
             results, outbound = _result_payload(result, plan)
-            warnings = plan.warnings
+            # The warnings of the plan went with the estimate (ADR 0016,
+            # decision 5); the status keeps those of failed requests.
             failures = run.snapshot().get("discovery_failures", 0)
-            if failures:
-                warnings += (
-                    f"{failures} discovery requests failed. Results may be incomplete.",
-                )
+            warnings = (
+                (f"{failures} discovery requests failed. Results may be incomplete.",)
+                if failures
+                else ()
+            )
             logger.debug(
                 "Finished in %.0f ms · confirmed pairs: %d · requests: %d · "
                 "cache: %d hits, %d misses, %d writes · discovery failures: %d",
@@ -1165,7 +1116,7 @@ def create_app(
                             merged, plan=run.plan, per_city=run.per_city
                         )
                         outbound = None
-                        warnings = _oneway_warnings(run.plan, merged)
+                        warnings = _oneway_warnings(merged)
                     else:
                         payload, outbound = _result_payload(merged, run.plan)
                     logger.debug(
