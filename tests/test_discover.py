@@ -310,6 +310,47 @@ def test_discovery_cached_empty_list_is_a_hit(monkeypatch, tmp_path):
     assert result.screens["BCN"].out == {}
 
 
+def test_discovery_sends_and_counts_the_rest_of_a_batch_with_an_own_entry(
+    tmp_path, caplog
+):
+    day = date(2026, 11, 13)
+    when = datetime.combine(day, time(10))
+    calls = []
+
+    def transport(origins, destinations, travel_date, restrictions, settings):
+        calls.append((tuple(origins), tuple(destinations), travel_date))
+        return [_option("FRA", code, 70.0, when) for code in destinations]
+
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
+    # BCN alone, as a confirmation or an explicit destination caches it.
+    cache.put_leg(_out_query(DepartureWindow()), [_option("FRA", "BCN", 40.0, when)])
+    budget = RequestBudget(10)
+    caplog.set_level(logging.DEBUG, logger="flight_search.discover")
+
+    result = run_discovery(
+        destinations=("BCN", "GRO", "MAD"),
+        origins=("FRA",),
+        depart_dates=[day],
+        return_dates=[],
+        depart_window=DepartureWindow(),
+        return_window=ReturnWindow(),
+        settings=SearchSettings(),
+        cache=cache,
+        budget=budget,
+        batch_size=10,
+        concurrency=1,
+        transport=transport,
+    )
+
+    assert calls == [(("FRA",), ("GRO", "MAD"), day)]
+    assert budget.used == 1
+    assert result.requests == 1
+    assert result.screens["BCN"].out == {day.isoformat(): 40.0}
+    assert result.screens["GRO"].out == {day.isoformat(): 70.0}
+    # before_acquire and before_request ran: the batch names Google as source.
+    assert any("BCN, GRO, MAD · Google" in r.getMessage() for r in caplog.records)
+
+
 def test_discovery_budget_error_skips_transport(monkeypatch, tmp_path, caplog):
     calls = []
     _failing_transport(monkeypatch, calls, RuntimeError("unreachable"))
