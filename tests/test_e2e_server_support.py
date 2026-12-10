@@ -28,7 +28,7 @@ class BodyError(Exception):
 
 def running_app(fake_lifetime, flight_gates=None):
     return contextmanager(inspect.unwrap(browser_fixtures.app_url))(
-        fake_lifetime, SimpleNamespace(), flight_gates or FlightGates()
+        fake_lifetime, SimpleNamespace(), flight_gates or FlightGates(), {}
     )
 
 

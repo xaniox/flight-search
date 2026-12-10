@@ -169,8 +169,9 @@ airports = ["FAO", "TFS"]        # each fetched alone, like --add-dest
 - The search first estimates prices in bulk, then confirms a shortlist. The
   result is the best confirmed offer, not a proven global minimum.
 - Google throttles too many requests. Every answer is kept in a local SQLite
-  cache, shared by all search modes, so a repeated or overlapping search is
-  fast and cheap ([details](docs/behaviour.md#requests-failures-and-diagnostics)).
+  cache, shared by all search modes and reused for a set time, so a repeated
+  or overlapping search is fast and cheap; an older price is marked as stale
+  ([details](docs/behaviour.md#requests-failures-and-diagnostics)).
 
 Details on every view, option interplay, JSON fields and the airport data are
 in [docs/behaviour.md](docs/behaviour.md).

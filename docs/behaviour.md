@@ -130,6 +130,15 @@ change names both airports, for example
 `--format json` include full URLs. `--best-per-city` uses the best offer's
 link, so each city row links to the itinerary shown.
 
+A result whose price is [stale](#requests-failures-and-diagnostics) adds
+` · stale price` to its head line, before `open` in a terminal; for a round trip the older fetch of its two
+flights counts. One-way results are marked the same way, with `--verbose` also
+each further flight of a city. `--stale-after` and the config key
+`stale_after` take a positive duration such as `6h` or `2d`; any other value,
+also `0`, `off`, `none` or a negative one, stops the run with exit code 2
+before the first request, and in the config file also stops
+`flight-search web` before it serves.
+
 ## One-way search
 
 `oneway` searches one-way flights from any airports, for example onward
@@ -179,8 +188,11 @@ These apply to `roundtrip` and `oneway` on the command line.
   picks another folder. A folder or file the tool creates there can be read
   only by its user (`0700`, `0600`); an existing one keeps its mode. It keeps every
   answer as history and reuses one for
-  12 hours by default (`--cache-ttl`); `--no-cache` or a TTL of `0` neither
-  reads nor writes it and creates no file. A request is cached once for every
+  30 days by default (`--cache-ttl`); `--no-cache` or a TTL of `0` neither
+  reads nor writes it and creates no file. A reused price older than
+  `--stale-after` (24 hours by default) is marked as stale in the terminal
+  and the browser; a shorter `--cache-ttl`, such as `12h`, fetches such prices
+  again instead. A request is cached once for every
   search mode: a one-way search, a round trip and a deep search that ask the
   same airports, day, time window and settings share the answer. A batch
   also uses the airports fetched alone: without a cached batch it asks only
@@ -192,7 +204,8 @@ These apply to `roundtrip` and `oneway` on the command line.
   up, run SQL on the file yourself, with `PRAGMA foreign_keys = ON` before a
   `DELETE` and `VACUUM` after it. A negative or unusably long `--cache-ttl`,
   such as `800000d`, stops the run with exit code 2 before the first request,
-  like any other invalid duration.
+  like any other invalid duration; in the config file it also stops
+  `flight-search web` before it serves, naming the key `cache_ttl`.
 - An enabled cache that cannot be used, because the file is corrupt, locked
   by another program for longer than 10 seconds, not readable or writable, or
   written by a newer flight-search, stops the run with exit code 2 before the
@@ -310,6 +323,18 @@ time at the destination, from the outbound arrival to the return departure,
 and the total travel time. In the round-trip views a price marked `cheapest`
 is the lowest of its group; any other price shows its surcharge over that one,
 such as `+€4`. One-way cards show the price alone.
+
+A stale price, older than `stale_after` from the configuration file
+([default](#requests-failures-and-diagnostics)), shows its age in an amber
+mark such as `2d ago` right before the price, above it in the list of
+combinations; on the flight options of **Outbound first** the mark stands
+beside `cheapest` or the surcharge.
+Its tooltip gives the time the price was cached, its accessible name also
+the age in words, such as `2 days ago`. A
+round-trip price takes the older fetch of its two flights. Fresh prices show
+no mark. The mark is decided when the result is built, so a result kept open
+past `stale_after` gets no mark until the next search. The form has no field
+for the threshold.
 
 Round-trip results have two views:
 
@@ -497,7 +522,7 @@ The config file `~/.config/flight-search/config.toml` (or
 - `oneway` takes the destination keys `region`, `countries`, `dest`,
   `add_dest`, `exclude`, `exclude_countries` and `include_small`, and
   `airlines`, `allow_codeshare`, `max_requests`, the cache keys
-  `cache_dir`, `cache_ttl` and `cache`, and the market keys `currency`,
+  `cache_dir`, `cache_ttl`, `stale_after` and `cache`, and the market keys `currency`,
   `country` and `language`, plus the file's regions and `home` as the centre
   of `within_km`; `home_airports` and every other key do not apply.
 - The run stops with exit code 2 on an unknown key (also inside `home` or a
@@ -532,6 +557,9 @@ file.
   and each leg lists its `operating_airline` alongside its selling `airline`.
   `operating_airline_reported` says whether the provider named the operator;
   without it, `operating_airline` is the selling airline.
+- Each direction has `fetched_at`, the UTC time its price was fetched, like
+  `2027-01-15T09:00:00Z`; a `roundtrip` result also has it beside `currency`,
+  the older of its two directions.
 
 ## Google Flights links
 

@@ -227,7 +227,7 @@ def test_discovery_caches_unfiltered_flights_of_batch(monkeypatch, tmp_path):
     )
 
     expected = [
-        OPTION_ADAPTER.dump_python(option, mode="json")
+        OPTION_ADAPTER.dump_python(option, mode="json", exclude={"fetched_at"})
         for option in fake(["FRA"], ["BCN"], date(2026, 11, 13), None, SearchSettings())
     ]
     payloads = [

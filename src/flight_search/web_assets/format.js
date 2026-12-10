@@ -132,3 +132,50 @@ export const flightNumbers = (option) =>
 export function countLabel(size, single, plural) {
   return `${size} ${size === 1 ? single : plural}`;
 }
+
+const ageUnits = [
+  ['day', 'd', 86_400],
+  ['hour', 'h', 3600],
+  ['minute', 'm', 60],
+];
+
+// How long ago a price was fetched, in its largest whole unit: `2 days ago`,
+// `1 hour ago`, with `short` `2d ago`, `1h ago`; under a minute, or a time
+// after `now`, is `just now`.
+export function priceAge(fetchedAt, now, { short = false } = {}) {
+  const seconds = Math.floor((now - new Date(fetchedAt)) / 1000);
+  for (const [unit, letter, size] of ageUnits) {
+    const count = Math.floor(seconds / size);
+    if (count >= 1)
+      return short
+        ? `${count}${letter} ago`
+        : `${countLabel(count, unit, `${unit}s`)} ago`;
+  }
+  return 'just now';
+}
+
+// The time a price was cached, with day, month and 24-hour clock in
+// `timeZone`, the browser's own by default: `8 Dec 14:32`.
+export function cachedTime(fetchedAt, timeZone) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat(locale, {
+      timeZone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(fetchedAt))
+      .map(({ type, value }) => [type, value]),
+  );
+  const month = months[Number(parts.month) - 1];
+  return `${Number(parts.day)} ${month} ${parts.hour}:${parts.minute}`;
+}
+
+// What a screen reader hears of a stale price, with its long age and the
+// cached time: `Price from 2 days ago, cached 8 Dec 14:32, may have changed`.
+export function staleLabel(fetchedAt, now, timeZone) {
+  return `Price from ${priceAge(fetchedAt, now)}, cached ${cachedTime(fetchedAt, timeZone)}, may have changed`;
+}

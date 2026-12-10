@@ -110,7 +110,7 @@ def test_dicts_keep_every_old_key_with_its_value_in_output_order():
     assert {key: data[key] for key in OLD_OPTION_KEYS} == OLD_OPTION_KEYS
     leg_data = data["legs"][0]
     assert {key: leg_data[key] for key in OLD_LEG_DICT} == OLD_LEG_DICT
-    assert list(data) == [*OLD_OPTION_KEYS, "self_transfer", "legs"]
+    assert list(data) == [*OLD_OPTION_KEYS, "self_transfer", "legs", "fetched_at"]
     assert list(leg_data) == [
         *list(OLD_LEG_DICT)[:-1],
         "operating_airline",
