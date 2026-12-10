@@ -2,24 +2,40 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
-from threading import Event
-from typing import Any
+from functools import partial
+from threading import Event, Lock
+from typing import Any, cast
+from uuid import UUID
 
 from flight_search import fli_api, links
 from flight_search.booking_browser import (
     BookingBrowser,
     BookingBrowserUnavailable,
     BookingItem,
+    BookingPageObservation,
 )
-from flight_search.combine import FlightOption
+from flight_search.combine import LEG_ADAPTER, FlightOption
 from flight_search.config import SearchSettings
+from flight_search.leg_options import Direction
 from flight_search.markets import Market, load_markets
 from flight_search.oneway import OnewayResult
 from flight_search.search import SearchResult
+from flight_search.store import (
+    ComparisonKind,
+    ComparisonStatus,
+    ConfirmationStatus,
+    MarketComparisonRecord,
+    MarketLegRecord,
+    MarketResultRecord,
+    MarketVendorOfferRecord,
+    MarketVendorPageRecord,
+    ShoppingStatus,
+    VendorStatus,
+)
 from flight_search.web_results import (
     OutboundProjection,
     _content_id,
@@ -47,20 +63,34 @@ class Match:
 
     option: FlightOption | None
     status: str
+    position: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class MarketLeg:
-    """One direction of a market comparison, in the reference currency."""
+    """One direction of a market comparison, in the reference currency.
+
+    ``raw_options`` is the whole answer in Google's order for the market
+    history: None when no answer came, ``()`` for an empty one. ``option`` is
+    ``raw_options[selected_position]``. ``shopping_finished_at`` is None when
+    the request was never sent.
+    """
 
     status: str
     option: FlightOption | None = None
     error: str | None = None
+    raw_options: tuple[FlightOption, ...] | None = None
+    selected_position: int | None = None
+    shopping_finished_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class ConfirmedLeg:
-    """The cheapest bookable fare found for one market leg."""
+    """The cheapest bookable fare found for one market leg.
+
+    ``pages`` holds every load of the booking page, ``chosen`` the
+    (page_no, position) of the offer behind the price.
+    """
 
     status: str
     price: float | None = None
@@ -70,6 +100,8 @@ class ConfirmedLeg:
     fare_name: str | None = None
     booking_url: str | None = None
     error: str | None = None
+    pages: tuple[BookingPageObservation, ...] = ()
+    chosen: tuple[int, int] | None = None
 
 
 def _confirmed_price(confirmed: ConfirmedLeg | None) -> float | None:
@@ -218,7 +250,7 @@ def _leg_summary(option: FlightOption, day: date) -> dict:
     return {
         "route": f"{option.origin} → {option.destination}",
         "date": day.isoformat(),
-        "flights": [leg.to_dict() for leg in option.legs],
+        "flights": [LEG_ADAPTER.dump_python(leg, mode="json") for leg in option.legs],
         "departure": option.departure,
         "arrival": option.arrival,
         "duration": option.duration,
@@ -428,13 +460,15 @@ def best_matching_result(
 ) -> Match:
     """The cheapest physical match, or nothing seen."""
     best: FlightOption | None = None
-    for option in results:
+    best_position: int | None = None
+    for position, option in enumerate(results):
         if not matches_physical(target, option):
             continue
+        # Strictly cheaper: of two equal matches the first one stays.
         if best is None or option.price < best.price:
-            best = option
+            best, best_position = option, position
     if best is not None:
-        return Match(option=best, status="priced")
+        return Match(option=best, status="priced", position=best_position)
     return Match(option=None, status="not_seen")
 
 
@@ -459,24 +493,38 @@ def fetch_market_leg(
     """Search one direction in one market and classify the matched result."""
     market_settings = replace(settings, country=market.code)
     search = transport if transport is not None else fli_api.detail_results
+    # Two error boundaries: a transport error leaves no answer, an error in
+    # matching keeps the answer for the history.
     try:
-        results = search(
-            [target.origin],
-            [target.destination],
-            day,
-            departure_hour_restriction(target),
-            market_settings,
+        raw = tuple(
+            search(
+                [target.origin],
+                [target.destination],
+                day,
+                departure_hour_restriction(target),
+                market_settings,
+            )
         )
-        match = best_matching_result(target, results)
     except Exception as exc:  # noqa: BLE001 - one bad market must not stop the job
-        return MarketLeg("failed", error=f"{type(exc).__name__}: {exc}")
-    if match.status != "priced":
-        return MarketLeg(match.status, option=match.option)
-    if match.option is None:
-        return MarketLeg("not_seen")
+        return MarketLeg(
+            "failed",
+            error=f"{type(exc).__name__}: {exc}",
+            shopping_finished_at=datetime.now(UTC),
+        )
+    answered = partial(
+        MarketLeg, raw_options=raw, shopping_finished_at=datetime.now(UTC)
+    )
+    try:
+        match = best_matching_result(target, raw)
+    except Exception as exc:  # noqa: BLE001 - one bad market must not stop the job
+        return answered("failed", error=f"{type(exc).__name__}: {exc}")
+    if match.option is None or match.status != "priced":
+        return answered("not_seen")
     if match.option.currency != settings.currency:
-        return MarketLeg("currency_mismatch", option=match.option)
-    return MarketLeg("priced", option=match.option)
+        status = "currency_mismatch"
+    else:
+        status = "priced"
+    return answered(status, option=match.option, selected_position=match.position)
 
 
 def _cancelled(cancel: Event | None, stop: Event | None) -> bool:
@@ -564,6 +612,27 @@ class _VendorCancel:
         return self.outer.is_set() or self.stop.is_set()
 
 
+class _Observed(dict[int, MarketResult]):
+    """The job's results by plan index, written by the job thread only.
+
+    Every accepted answer and vendor confirmation lands here before the
+    browser hears of it, so a snapshot taken after a cancel or an error holds
+    all of them; workers still running after a cancel never write here.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._lock = Lock()
+
+    def __setitem__(self, index: int, result: MarketResult) -> None:
+        with self._lock:
+            super().__setitem__(index, result)
+
+    def snapshot(self) -> tuple[MarketResult, ...]:
+        with self._lock:
+            return tuple(self[index] for index in sorted(self))
+
+
 class MarketComparisonJob:
     """Run one comparison plan, reporting each market as it completes."""
 
@@ -591,6 +660,7 @@ class MarketComparisonJob:
         self.thorough = thorough
         self.vendor_error: str | None = None
         self.shopping_error: str | None = None
+        self._results = _Observed()
 
     def run(
         self,
@@ -611,7 +681,7 @@ class MarketComparisonJob:
         """
         self.vendor_error = None
         self.shopping_error = None
-        results: dict[int, MarketResult] = {}
+        results = self._results = _Observed()
         owners: dict[Future[MarketResult | None], int] = {}
         pending: set[Future[MarketResult | None]] = set()
         total_markets = len(self.plan.markets)
@@ -689,7 +759,11 @@ class MarketComparisonJob:
             )
         if not cancel.is_set() and not stop.is_set():
             self._price_vendors(results, cancel, progress, on_phase)
-        return [results[index] for index in sorted(results)]
+        return list(results.snapshot())
+
+    def observed_results(self) -> tuple[MarketResult, ...]:
+        """An immutable snapshot of the finished markets in plan order."""
+        return self._results.snapshot()
 
     def _fetch(self, market: Market, cancel: Event, stop: Event) -> MarketResult | None:
         if _cancelled(cancel, stop):
@@ -779,6 +853,8 @@ class MarketComparisonJob:
                 fare_name=booking.fare_name,
                 booking_url=booking.booking_url,
                 error=booking.error,
+                pages=booking.pages,
+                chosen=booking.chosen,
             )
             result = results[index]
             if direction == "out":
@@ -819,6 +895,132 @@ class MarketComparisonJob:
         except Exception as exc:  # noqa: BLE001 - vendor failure must not raise
             if not cancel.is_set():
                 self.vendor_error = f"{type(exc).__name__}: {exc}"
+
+
+# --- market history (ADR 0017) -------------------------------------------------
+
+
+def _page_record(page: BookingPageObservation) -> MarketVendorPageRecord:
+    return MarketVendorPageRecord(
+        page_no=page.page_no,
+        finished_at=page.finished_at,
+        outcome=page.outcome,
+        # Vendor links are not kept: they come only from Google's answer.
+        offers=tuple(
+            MarketVendorOfferRecord(
+                vendor=offer.vendor,
+                price=offer.price,
+                currency=offer.currency,
+                airline_direct=offer.airline_direct,
+                fare_name=offer.fare_name,
+            )
+            for offer in page.offers
+        ),
+        error=page.error,
+    )
+
+
+def _leg_record(
+    direction: Direction,
+    target: FlightOption,
+    leg: MarketLeg,
+    confirmed: ConfirmedLeg | None,
+) -> MarketLegRecord:
+    if leg.raw_options is not None:
+        fetch_state = "received"
+    elif leg.shopping_finished_at is not None:
+        fetch_state = "request_failed"
+    else:
+        fetch_state = "not_requested"
+    bounds = departure_hour_restriction(target)
+    return MarketLegRecord(
+        direction=direction,
+        departure_hour=bounds.earliest_departure if bounds is not None else None,
+        shopping_fetch_state=fetch_state,
+        shopping_finished_at=leg.shopping_finished_at,
+        shopping_status=cast(ShoppingStatus, leg.status),
+        shopping_error=leg.error,
+        options=leg.raw_options or (),
+        selected_position=leg.selected_position,
+        vendor_status=(
+            cast(VendorStatus, confirmed.status) if confirmed is not None else None
+        ),
+        vendor_error=confirmed.error if confirmed is not None else None,
+        pages=(
+            tuple(_page_record(page) for page in confirmed.pages)
+            if confirmed is not None
+            else ()
+        ),
+        chosen=confirmed.chosen if confirmed is not None else None,
+    )
+
+
+def history_record(
+    target: ComparisonTarget,
+    results: Iterable[MarketResult],
+    settings: SearchSettings,
+    *,
+    attempt_id: UUID,
+    status: str,
+    thorough: bool,
+    started_at: datetime,
+    finished_at: datetime,
+    planned_markets: int,
+    errors: Mapping[str, str | None],
+) -> MarketComparisonRecord:
+    """Map a finished comparison to its history record; no I/O.
+
+    ``errors`` holds ``error``, ``shopping_error`` and ``vendor_error``.
+    """
+    markets = []
+    for result in results:
+        legs = [
+            _leg_record(
+                "out", target.outbound, result.outbound, result.confirmed_outbound
+            )
+        ]
+        if result.return_leg is not None and target.return_option is not None:
+            legs.append(
+                _leg_record(
+                    "ret",
+                    target.return_option,
+                    result.return_leg,
+                    result.confirmed_return,
+                )
+            )
+        markets.append(
+            MarketResultRecord(
+                market=result.code,
+                name=result.name,
+                status=cast(ShoppingStatus, result.status),
+                shopping_total=result.total,
+                confirmed_total=result.confirmed_total,
+                ranking_total=result.ranking_total,
+                confirmation_status=cast(
+                    ConfirmationStatus, result.confirmation_status
+                ),
+                vendor_eligible=result.vendor_eligible,
+                legs=tuple(legs),
+            )
+        )
+    return MarketComparisonRecord(
+        attempt_id=attempt_id,
+        kind=cast(ComparisonKind, target.kind),
+        status=cast(ComparisonStatus, status),
+        thorough=thorough,
+        started_at=started_at,
+        finished_at=finished_at,
+        planned_markets=planned_markets,
+        settings=settings,
+        out_day=target.outbound_date,
+        ret_day=target.return_date,
+        target_out=target.outbound,
+        target_ret=target.return_option,
+        markets=tuple(markets),
+        error=errors.get("error"),
+        shopping_error=errors.get("shopping_error"),
+        vendor_error=errors.get("vendor_error"),
+    )
 
 
 def winner_code(results: Iterable[MarketResult]) -> str | None:

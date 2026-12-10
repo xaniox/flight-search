@@ -57,6 +57,8 @@ export default {
         :surcharge="entry.option.price - returns.cheapest"
         :currency="currency"
         ticket="return"
+        :stale="entry.stale"
+        :fetched-at="entry.fetched_at"
         :pressed="entry.id === chosen?.id"
         @select="$emit('choose', entry)"
       />
@@ -80,6 +82,8 @@ export default {
           :total="chosen.keys.price"
           :surcharge="chosen.option.price - returns.cheapest"
           :currency="currency"
+          :stale="chosen.stale"
+          :fetched-at="chosen.fetched_at"
         />
         <button class="outline compare-btn" type="button" @click.stop="compare">
           Compare markets

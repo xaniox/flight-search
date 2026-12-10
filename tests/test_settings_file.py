@@ -656,7 +656,7 @@ def test_help_shows_the_cache_dir_from_the_file(capsys, xdg_config_home):
     assert _run(["roundtrip", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
     assert f"(default: {Path('~/fs-cache').expanduser()})" in out
-    assert "~/.cache/flight-search" not in out
+    assert "~/.local/share/flight-search" not in out
 
 
 def _help_option_line(help_text: str, option: str) -> str:
@@ -731,7 +731,7 @@ def test_help_without_a_file_keeps_the_builtin_defaults(capsys, xdg_config_home)
     capsys.readouterr()
     assert _run(["roundtrip", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
-    assert "(default: ~/.cache/flight-search)" in out
+    assert "(default: ~/.local/share/flight-search)" in out
     assert out.count("(default: True)") == 1  # only the cache switch
     assert out.count("(default: False)") >= 3
 
@@ -783,4 +783,80 @@ def test_web_does_not_start_with_a_dest_conflict_in_the_file(
 
     assert _run(["web"]) == 2
     assert cli.DEST_CONFLICT in capsys.readouterr().err
+    assert served == []
+
+
+# --- How long a hit lives and when its price counts as stale -----------------
+
+
+@pytest.mark.parametrize("command", ["roundtrip", "oneway"])
+def test_help_shows_the_cache_ttl_and_stale_after_defaults(
+    capsys, xdg_config_home, command
+):
+    capsys.readouterr()
+    assert _run([command, "--help"]) == 0
+    out = capsys.readouterr().out
+    assert "(default: 30d)" in _help_option_line(out, "--cache-ttl")
+    assert "(default: 24h)" in _help_option_line(out, "--stale-after")
+
+
+@pytest.mark.parametrize(
+    ("config", "cache_ttl", "stale_after"),
+    [("", "30d", "24h"), ('cache_ttl = "2d"\nstale_after = "6h"\n', "2d", "6h")],
+    ids=["defaults", "file"],
+)
+def test_the_browser_server_gets_the_cache_ttl_and_stale_after(
+    monkeypatch, xdg_config_home, config, cache_ttl, stale_after
+):
+    from flight_search import web
+
+    if config:
+        _write_config(xdg_config_home, config)
+    created = {}
+
+    def fake_create_app(*args, **kwargs):
+        created.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(web, "create_app", fake_create_app)
+    monkeypatch.setattr("waitress.serve", lambda *a, **k: None)
+
+    assert _run(["web"]) == 0
+    assert created["cache_ttl"] == cache_ttl
+    assert created["stale_after"] == stale_after
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        *(("stale_after", value) for value in ("bogus", "1e100h", "off", "-1h")),
+        *(("cache_ttl", value) for value in ("bogus", "-1h", "800000d")),
+    ],
+)
+def test_the_browser_server_does_not_start_with_an_invalid_duration(
+    monkeypatch, capsys, xdg_config_home, key, value
+):
+    """``create_app`` rejects the value, and ``web`` stops with exit code 2
+    naming the key."""
+    from flight_search import web
+
+    _write_config(xdg_config_home, f'{key} = "{value}"\n')
+    rejected = []
+    create_app = web.create_app
+
+    def checked_create_app(*args, **kwargs):
+        try:
+            return create_app(*args, **kwargs)
+        except ValueError as exc:
+            rejected.append(exc)
+            raise
+
+    served = []
+    monkeypatch.setattr(web, "create_app", checked_create_app)
+    monkeypatch.setattr("waitress.serve", lambda *a, **k: served.append(a))
+    capsys.readouterr()
+
+    assert _run(["web"]) == 2
+    assert f"{key} '{value}'" in capsys.readouterr().err
+    assert rejected
     assert served == []

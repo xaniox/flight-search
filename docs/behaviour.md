@@ -116,6 +116,15 @@ change names both airports, for example
 `--format json` include full URLs. `--best-per-city` uses the best offer's
 link, so each city row links to the itinerary shown.
 
+A result whose price is [stale](#requests-failures-and-diagnostics) ends its
+head line with ` · stale price`; for a round trip the older fetch of its two
+flights counts. One-way results are marked the same way, with `--verbose` also
+each further flight of a city. `--stale-after` and the config key
+`stale_after` take a positive duration such as `6h` or `2d`; any other value,
+also `0`, `off`, `none` or a negative one, stops the run with exit code 2
+before the first request, and in the config file also stops
+`flight-search web` before it serves.
+
 ## One-way search
 
 `oneway` searches one-way flights from any airports, for example onward
@@ -159,9 +168,35 @@ These apply to `roundtrip` and `oneway` on the command line.
   retries or rejects a search page. Durations include retries. Use
   `--quiet --debug 2>flight-search.log` to capture the diagnostics without
   progress updates. JSON results are written to stdout.
-- The disk cache lives in `~/.cache/flight-search`
-  (`%USERPROFILE%\.cache\flight-search` on Windows) for 12 hours by default
-  (`--cache-ttl`); `--no-cache` neither reads nor writes it.
+- The cache is the file `cache.sqlite3` in `~/.local/share/flight-search`,
+  or in `$XDG_DATA_HOME/flight-search` when that is set
+  (`%USERPROFILE%\.local\share\flight-search` on Windows); `--cache-dir`
+  picks another folder. It keeps every answer as history and reuses one for
+  30 days by default (`--cache-ttl`); `--no-cache` or a TTL of `0` neither
+  reads nor writes it and creates no file. A reused price older than
+  `--stale-after` (24 hours by default) is marked as stale in the terminal
+  and the browser; a shorter `--cache-ttl`, such as `12h`, fetches such prices
+  again instead. A request is cached once for every
+  search mode: a one-way search, a round trip and a deep search that ask the
+  same airports, day, time window and settings share the answer. A batch
+  also uses the airports fetched alone: without a cached batch it asks only
+  for the airports that have no answer of their own, in one request, and an
+  answer of an airport's own replaces the batch's flights of that airport
+  when it has flights and is not older. The JSON
+  files of older versions in `~/.cache/flight-search` are ignored, so the
+  first run after the update starts cold. Nothing is ever deleted; to clean
+  up, run SQL on the file yourself, with `PRAGMA foreign_keys = ON` before a
+  `DELETE` and `VACUUM` after it. A negative or unusably long `--cache-ttl`,
+  such as `800000d`, stops the run with exit code 2 before the first request,
+  like any other invalid duration; in the config file it also stops
+  `flight-search web` before it serves, naming the key `cache_ttl`.
+- An enabled cache that cannot be used, because the file is corrupt, locked
+  by another program for longer than 10 seconds, not readable or writable, or
+  written by a newer flight-search, stops the run with exit code 2 before the
+  first request; the message names the file and the cause. Rename a corrupt
+  file together with its `-wal` and `-shm` files, otherwise fix the cause, or
+  use `--no-cache`. A cache that fails during a run ends the run the same
+  way. flight-search never renames, replaces or deletes the file.
 - Every on/off option has a negative form that switches it off again, for
   example when the config file switches it on (`--no-include-small`,
   `--no-debug`, …).
@@ -169,8 +204,10 @@ These apply to `roundtrip` and `oneway` on the command line.
 ## Browser
 
 `flight-search web` serves the app at `http://127.0.0.1:8765` (`--port` picks
-another port). It uses the search defaults, configuration and disk cache of
-the command line.
+another port). It uses the search defaults, configuration and cache of
+the command line. Each search, estimate, deep search and market comparison
+opens the cache on its own; if the cache cannot be used, the browser shows the
+message with the file and its cause and nothing starts.
 
 ### Form and link
 
@@ -226,7 +263,7 @@ the command line.
 - Next to **Search flights** the form predicts the requests of the search
   ("≈ n requests") and turns that note into a warning colour once it exceeds
   `max_requests` from the configuration file. The prediction counts only
-  requests the disk cache cannot answer, so a repeat search can predict almost
+  requests the cache cannot answer, so a repeat search can predict almost
   nothing; for a round trip with region or country destinations it includes an
   upper bound for confirming the shortlist. Deep searches are not part of the
   prediction. The browser has no request budget; `--max-requests` limits only
@@ -268,6 +305,14 @@ time at the destination, from the outbound arrival to the return departure,
 and the total travel time. In the round-trip views a price marked `cheapest`
 is the lowest of its group; any other price shows its surcharge over that one,
 such as `+€4`. One-way cards show the price alone.
+
+A stale price, older than `stale_after` from the configuration file
+([default](#requests-failures-and-diagnostics)), shows its age in an amber
+mark such as `2 days ago` right before the price; on the flight options of
+**Outbound first** the mark stands beside `cheapest` or the surcharge.
+Its tooltip and accessible name give the time the price was cached. A
+round-trip price takes the older fetch of its two flights. Fresh prices show
+no mark. The form has no field for the threshold.
 
 Round-trip results have two views:
 
@@ -321,14 +366,19 @@ loads every eligible page a second time and merges both lists; it roughly
 doubles the time. The estimate names the shopping requests, the vendor pages
 (up to twice that many in the normal mode) and the time; it also says when the
 shopping requests exceed `max_requests`, but the comparison still starts, because
-the user asked for it explicitly. The comparison does not read or write the
-disk cache: every market is searched afresh, so a restart does not reuse the
-previous answers.
+the user asked for it explicitly. The comparison never reads the cache: every
+market is searched afresh, so a restart does not reuse the previous answers.
+With the cache on, each comparison that finished at least one market is added
+to the history once it ends, also a cancelled or failed one, with every
+market's shopping answer and the vendor offers of every booking page loaded;
+if that write fails, the result stays and the dialog says **Not saved to
+history**.
 
 The comparison runs in the background with progress and cancel; a notice at the
 edge of the screen keeps a running or finished comparison reachable with
 **show** and **Cancel**. It keeps completed rows on cancel or failure, and is
-limited to one at a time across all search runs. A new search in the same mode
+limited to one at a time across all search runs. A cancel that arrives after the
+comparison has finished its work is refused. A new search in the same mode
 cancels a comparison still running for the result it replaces. The market check
 stops after eight failed markets in a row, or more than a tenth after 20; the
 vendor phase after eight failed pages in a row, or more than a quarter. A stopped
@@ -441,7 +491,7 @@ The config file `~/.config/flight-search/config.toml` (or
 - `oneway` takes the destination keys `region`, `countries`, `dest`,
   `add_dest`, `exclude`, `exclude_countries` and `include_small`, and
   `airlines`, `allow_codeshare`, `max_requests`, the cache keys
-  `cache_dir`, `cache_ttl` and `cache`, and the market keys `currency`,
+  `cache_dir`, `cache_ttl`, `stale_after` and `cache`, and the market keys `currency`,
   `country` and `language`, plus the file's regions and `home` as the centre
   of `within_km`; `home_airports` and every other key do not apply.
 - The run stops with exit code 2 on an unknown key (also inside `home` or a
@@ -476,6 +526,9 @@ file.
   and each leg lists its `operating_airline` alongside its selling `airline`.
   `operating_airline_reported` says whether the provider named the operator;
   without it, `operating_airline` is the selling airline.
+- Each direction has `fetched_at`, the UTC time its price was fetched, like
+  `2027-01-15T09:00:00Z`; a `roundtrip` result also has it beside `currency`,
+  the older of its two directions.
 
 ## Google Flights links
 

@@ -19,12 +19,13 @@ import logging
 import os
 import re
 import sys
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 from airport_factory import airport
+from cache_db import age
 from fake_flights import (
     empty_detail_results,
     failing_batch_detail_results,
@@ -32,7 +33,7 @@ from fake_flights import (
     use_provider,
 )
 
-from flight_search import cli, fli_api
+from flight_search import cli, fli_api, store
 from flight_search.config import EUROPE
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
@@ -91,6 +92,16 @@ class FrozenDate(date):
         return TODAY
 
 
+# The moment of every fetch and of every age check of a golden run, on the
+# frozen "today"; the JSON output dates each price with it.
+FIXED_NOW = datetime(2027, 1, 15, 9, 0, tzinfo=UTC)
+
+
+def freeze_clock(monkeypatch) -> None:
+    """Fix the clock of the store and of the stale mark at ``FIXED_NOW``."""
+    monkeypatch.setattr(store, "now_utc", lambda: FIXED_NOW)
+
+
 @pytest.fixture
 def offline(monkeypatch, tmp_path):
     use_provider(monkeypatch, fake_detail_results)
@@ -140,6 +151,7 @@ def _check_golden(filename: str, out: str) -> None:
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_roundtrip_output_matches_golden(case, offline, capsys, monkeypatch):
+    freeze_clock(monkeypatch)
     if case in FAKES:
         use_provider(monkeypatch, FAKES[case])
     code = cli.main([*BASE_ARGS, "--cache-dir", str(offline), *CASES[case]])
@@ -149,6 +161,64 @@ def test_roundtrip_output_matches_golden(case, offline, capsys, monkeypatch):
         assert "No destination airports selected." in captured.err
     _check_golden(f"{case}.txt", captured.out)
     _check_golden(f"{case}.stderr.txt", captured.err)
+
+
+# The outbound fetches of Friday 19 March are moved back by 25 hours, beyond
+# the default stale_after of 24 hours; every other fetch stays fresh.
+STALE_DAY = "2027-03-19"
+STALE_FETCH = FIXED_NOW - timedelta(hours=25)
+
+
+def _warm_cache(offline, capsys) -> list[str]:
+    args = [*BASE_ARGS, *REGION_ARGS, "--cache-dir", str(offline)]
+    assert cli.main([*args, "--format", "json", "--quiet"]) == 0
+    capsys.readouterr()
+    return args
+
+
+def test_a_stale_price_is_marked_in_the_table_and_dated_in_the_json(
+    offline, capsys, monkeypatch
+):
+    freeze_clock(monkeypatch)
+    args = _warm_cache(offline, capsys)
+    age(
+        offline,
+        "direction = 'out' AND day = ?",
+        (STALE_DAY,),
+        by=timedelta(hours=25),
+    )
+
+    assert cli.main(args) == 0
+    captured = capsys.readouterr()
+    _check_golden("stale.txt", captured.out)
+    _check_golden("stale.stderr.txt", captured.err)
+
+    assert cli.main([*args, "--format", "json", "--quiet"]) == 0
+    results = json.loads(capsys.readouterr().out)["results"]
+    assert {result["depart_date"] for result in results} >= {STALE_DAY, "2027-03-05"}
+    for result in results:
+        outbound = datetime.fromisoformat(result["outbound"]["fetched_at"])
+        inbound = datetime.fromisoformat(result["return"]["fetched_at"])
+        expected = STALE_FETCH if result["depart_date"] == STALE_DAY else FIXED_NOW
+        assert outbound == expected
+        assert inbound == FIXED_NOW
+        assert datetime.fromisoformat(result["fetched_at"]) == min(outbound, inbound)
+
+
+def test_stale_after_moves_the_age_from_which_the_table_marks_a_price(
+    offline, capsys, monkeypatch
+):
+    freeze_clock(monkeypatch)
+    args = _warm_cache(offline, capsys)
+    age(offline, by=timedelta(hours=2))
+
+    def table(*extra) -> str:
+        assert cli.main([*args, "--quiet", *extra]) == 0
+        return capsys.readouterr().out
+
+    default = table()
+    assert table("--stale-after", "48h") == default
+    assert table("--stale-after", "1h") != default
 
 
 def test_discovery_abort_reports_the_causes(offline, capsys, monkeypatch):

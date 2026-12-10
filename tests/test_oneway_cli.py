@@ -18,10 +18,11 @@ import _thread
 import json
 import time
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 from airport_factory import airport
+from cache_db import age, fetch_count
 from fake_flights import (
     empty_detail_results,
     fake_detail_results,
@@ -31,7 +32,7 @@ from fake_flights import (
 )
 from test_cli_golden import AIRPORTS as ROUNDTRIP_AIRPORTS
 from test_cli_golden import BASE_ARGS as ROUNDTRIP_BASE
-from test_cli_golden import FrozenDate, _check_golden
+from test_cli_golden import FIXED_NOW, FrozenDate, _check_golden, freeze_clock
 
 from flight_search import cli
 
@@ -385,15 +386,31 @@ ROUNDTRIP = ("roundtrip", *BASE[1:])
 
 @pytest.mark.parametrize("base", [BASE, ROUNDTRIP], ids=["oneway", "roundtrip"])
 @pytest.mark.parametrize("dry_run", [(), ("--dry-run",)], ids=["run", "dry-run"])
-@pytest.mark.parametrize("ttl", ["1e100h", "bogus"])
+@pytest.mark.parametrize("ttl", ["1e100h", "bogus", "-1h", "800000d"])
 def test_invalid_cache_ttl_reports_an_error(
     cache_dir, capsys, transport, base, dry_run, ttl
 ):
-    code = _run(cache_dir, "--dest", "PMI", "--cache-ttl", ttl, *dry_run, base=base)
+    code = _run(cache_dir, "--dest", "PMI", f"--cache-ttl={ttl}", *dry_run, base=base)
 
     assert code == 2
     err = capsys.readouterr().err
     assert f"Error: --cache-ttl '{ttl}'" in err
+    assert transport.calls == []
+
+
+@pytest.mark.parametrize("base", [BASE, ROUNDTRIP], ids=["oneway", "roundtrip"])
+@pytest.mark.parametrize("dry_run", [(), ("--dry-run",)], ids=["run", "dry-run"])
+@pytest.mark.parametrize("value", ["1e100h", "bogus", "-1h", "0", "off", "none"])
+def test_invalid_stale_after_reports_an_error_like_the_cache_ttl(
+    cache_dir, capsys, transport, base, dry_run, value
+):
+    code = _run(
+        cache_dir, "--dest", "PMI", f"--stale-after={value}", *dry_run, base=base
+    )
+
+    assert code == 2
+    err = capsys.readouterr().err
+    assert f"Error: --stale-after '{value}'" in err
     assert transport.calls == []
 
 
@@ -717,6 +734,23 @@ def test_command_line_beats_the_cache_and_market_keys_of_the_config(
     assert (args.currency, args.country, args.language) == ("CHF", "CH", "fr")
 
 
+@pytest.mark.parametrize("command", ["oneway", "roundtrip"])
+def test_stale_after_comes_from_the_config_and_the_command_line_wins(
+    xdg_config_home, command
+):
+    dates = ("--start", "2027-03-05", "--end", "2027-03-07")
+
+    def parsed(*extra):
+        return cli._build_parser(cli.load()).parse_args(
+            [command, "--origin", "FRA", *dates, *extra]
+        )
+
+    assert parsed().stale_after == "24h"
+    _write_config(xdg_config_home, 'stale_after = "6h"\n')
+    assert parsed().stale_after == "6h"
+    assert parsed("--stale-after", "1h").stale_after == "1h"
+
+
 def test_config_cache_dir_is_where_oneway_caches(
     capsys, monkeypatch, tmp_path, transport, xdg_config_home
 ):
@@ -729,7 +763,7 @@ def test_config_cache_dir_is_where_oneway_caches(
 
     payload = json.loads(capsys.readouterr().out)
     assert payload["query"]["settings"]["currency"] == "USD"
-    assert any(cache.rglob("*.json"))
+    assert fetch_count(cache) > 0
 
 
 def test_top_limits_the_cities(cache_dir, capsys):
@@ -823,13 +857,36 @@ GOLDEN_CASES = {
 
 
 @pytest.mark.parametrize("case", sorted(GOLDEN_CASES))
-def test_oneway_output_matches_golden(case, cache_dir, capsys):
+def test_oneway_output_matches_golden(case, cache_dir, capsys, monkeypatch):
+    freeze_clock(monkeypatch)
     code = cli.main([*BASE, "--cache-dir", str(cache_dir), *GOLDEN_CASES[case]])
 
     captured = capsys.readouterr()
     assert code == 0
     _check_golden(f"{case}.txt", captured.out)
     _check_golden(f"{case}.stderr.txt", captured.err)
+
+
+def test_a_stale_oneway_price_is_marked_in_the_table(cache_dir, capsys, monkeypatch):
+    """Lisbon's own fetches lie 25 hours back, beyond the default 24 hours."""
+    freeze_clock(monkeypatch)
+    args = [*BASE, "--cache-dir", str(cache_dir), *GOLDEN_CASES["oneway_text"]]
+    assert cli.main([*args, "--format", "json", "--quiet"]) == 0
+    capsys.readouterr()
+    age(cache_dir, "single = 1", by=timedelta(hours=25))
+
+    assert cli.main(args) == 0
+    captured = capsys.readouterr()
+    _check_golden("oneway_stale.txt", captured.out)
+    _check_golden("oneway_stale.stderr.txt", captured.err)
+
+    assert cli.main([*args, "--format", "json", "--quiet"]) == 0
+    hits = json.loads(capsys.readouterr().out)["results"]
+    assert {hit["city"] for hit in hits} >= {"Lisbon", "Rome"}
+    for hit in hits:
+        stale = hit["city"] == "Lisbon"
+        expected = FIXED_NOW - timedelta(hours=25) if stale else FIXED_NOW
+        assert datetime.fromisoformat(hit["outbound"]["fetched_at"]) == expected
 
 
 # --- Usage, total failure, Ctrl-C ---------------------------------------------

@@ -6,7 +6,7 @@ import argparse
 import logging
 import sys
 from collections.abc import Generator, Iterable, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from copy import copy
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -26,6 +26,7 @@ from rich.progress import (
 from rich.table import Table
 from rich.text import Text
 
+from flight_search import store
 from flight_search.airports import (
     AirportDataError,
     build_city_groups,
@@ -89,6 +90,13 @@ from flight_search.settings_file import (
     apply_defaults,
     load,
 )
+from flight_search.store import (
+    DEFAULT_CACHE_TTL,
+    DEFAULT_STALE_AFTER,
+    DurationError,
+    StoreError,
+    parse_stale_after,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +111,7 @@ class _ConsoleLogHandler(logging.Handler):
         "flight_search.discover": "Discovery",
         "flight_search.detail": "Confirmation",
         "flight_search.detail.roundtrip": "Round-trip",
-        "flight_search.cache": "Cache",
+        "flight_search.store": "Cache",
         "fli.search._tfs": "Transport",
     }
 
@@ -429,19 +437,30 @@ def _add_output_and_cache_options(
         help=(
             "Cache directory (default: %(default)s)."
             if "cache_dir" in settings.options
-            else "Cache directory (default: ~/.cache/flight-search)."
+            else "Cache directory (default: ~/.local/share/flight-search)."
         ),
     )
     parser.add_argument(
         "--cache-ttl",
-        default="12h",
-        help="Cache lifetime, e.g. 30m, 12h, 2d or 0 to disable (default: %(default)s).",
+        default=DEFAULT_CACHE_TTL,
+        # Short metavars keep each help on the line of its option.
+        metavar="TTL",
+        help=(
+            "How old a cached answer may be to be reused, e.g. 30m, 12h, 2d or 0"
+            " to disable (default: %(default)s)."
+        ),
+    )
+    parser.add_argument(
+        "--stale-after",
+        default=DEFAULT_STALE_AFTER,
+        metavar="AGE",
+        help="Mark prices older than this as stale, e.g. 6h or 2d (default: %(default)s).",
     )
     parser.add_argument(
         "--cache",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Use the disk cache; --no-cache neither reads nor writes it.",
+        help="Use the cache; --no-cache neither reads nor writes it.",
     )
     parser.add_argument(
         "--concurrency",
@@ -501,6 +520,7 @@ ONEWAY_CONFIG_KEYS = (
     "max_requests",
     "cache_dir",
     "cache_ttl",
+    "stale_after",
     "cache",
     "currency",
     "country",
@@ -854,6 +874,14 @@ def _request_limit_exceeded(estimate: int, limit: int, console: Console) -> bool
 
 
 def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
+    # The store of the run is closed however the run ends.
+    with ExitStack() as resources:
+        return _roundtrip_run(args, resources, error_console=error_console)
+
+
+def _roundtrip_run(
+    args, resources: ExitStack, *, error_console: Console | None = None
+) -> int:
     started = monotonic()
     console = Console()
     error_console = error_console or Console(stderr=True)
@@ -893,6 +921,9 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
     settings = request.settings
     airlines = request.airlines
     batch_size = request.batch_size
+    stale_after = _stale_after(args.stale_after, error_console)
+    if stale_after is None:
+        return 2
     try:
         cache, budget = create_search_resources(
             cache_dir=args.cache_dir,
@@ -903,8 +934,16 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
     except (ValueError, OverflowError) as exc:
         _print_cache_ttl_error(args.cache_ttl, exc, error_console)
         return 2
-    # Like the browser: only the requests the cache cannot answer (ADR 0005).
-    estimated = uncached_requests(plan, cache)
+    except StoreError as exc:
+        _print_store_error(exc, error_console)
+        return 2
+    resources.callback(cache.close)
+    try:
+        # Like the browser: only the requests the cache cannot answer (ADR 0005).
+        estimated = uncached_requests(plan, cache)
+    except StoreError as exc:
+        _print_store_error(exc, error_console)
+        return 2
     batches, single_codes = plan_batches(
         (a.iata for a in destinations), request.explicit, batch_size
     )
@@ -980,6 +1019,9 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
     except DiscoveryAborted as exc:
         error_console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         return 2
+    except StoreError as exc:
+        _print_store_error(exc, error_console)
+        return 2
     except Exception as exc:
         logger.debug("Search failed", exc_info=True)
         error_console.print(f"[bold red]Error:[/bold red] {type(exc).__name__}: {exc}")
@@ -1041,6 +1083,9 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
                 f"{escape(str(exc))}; prices incomplete.",
                 soft_wrap=True,
             )
+        except StoreError as exc:
+            _print_store_error(exc, error_console)
+            return 2
         except KeyboardInterrupt:
             error_console.print("[bold red]Cancelled.[/bold red]")
             return 130
@@ -1113,6 +1158,7 @@ def _run_roundtrip(args, *, error_console: Console | None = None) -> int:
             displayed,
             console=console,
             query_lines=query_lines,
+            stale=store.stale_check(stale_after),
             show_roundtrip=args.compare_roundtrip,
             verbose=args.verbose,
         )
@@ -1215,7 +1261,35 @@ def _print_cache_ttl_error(cache_ttl, exc: Exception, error_console: Console) ->
     )
 
 
+def _stale_after(value: str, error_console: Console) -> timedelta | None:
+    """The parsed ``--stale-after``, or None after printing its error."""
+    try:
+        return parse_stale_after(value)
+    except DurationError as exc:
+        error_console.print(
+            f"[bold red]Error:[/bold red] --stale-after {escape(repr(value))}: "
+            f"{escape(str(exc))}",
+            soft_wrap=True,
+        )
+        return None
+
+
+def _print_store_error(exc: StoreError, error_console: Console) -> None:
+    # The message names the cache file; soft wrap keeps the path whole.
+    error_console.print(
+        f"[bold red]Error:[/bold red] {escape(str(exc))}", soft_wrap=True
+    )
+
+
 def _run_oneway(args, *, error_console: Console | None = None) -> int:
+    # The store of the run is closed however the run ends.
+    with ExitStack() as resources:
+        return _oneway_run(args, resources, error_console=error_console)
+
+
+def _oneway_run(
+    args, resources: ExitStack, *, error_console: Console | None = None
+) -> int:
     started = monotonic()
     console = Console()
     error_console = error_console or Console(stderr=True)
@@ -1241,6 +1315,9 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
         error_console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         return 2
 
+    stale_after = _stale_after(args.stale_after, error_console)
+    if stale_after is None:
+        return 2
     try:
         cache, budget = create_search_resources(
             cache_dir=args.cache_dir,
@@ -1251,8 +1328,16 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
     except (ValueError, OverflowError) as exc:
         _print_cache_ttl_error(args.cache_ttl, exc, error_console)
         return 2
-    # Like the browser: only the fetches the cache cannot answer (ADR 0005).
-    estimated = oneway_uncached_requests(plan, cache)
+    except StoreError as exc:
+        _print_store_error(exc, error_console)
+        return 2
+    resources.callback(cache.close)
+    try:
+        # Like the browser: only the fetches the cache cannot answer (ADR 0005).
+        estimated = oneway_uncached_requests(plan, cache)
+    except StoreError as exc:
+        _print_store_error(exc, error_console)
+        return 2
 
     _print_warnings(error_console, plan.warnings)
     logger.debug(
@@ -1295,6 +1380,9 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
         error_console.print(
             f"[bold red]Error:[/bold red] {escape(str(exc))}", soft_wrap=True
         )
+        return 2
+    except StoreError as exc:
+        _print_store_error(exc, error_console)
         return 2
     except Exception as exc:
         logger.debug("Search failed", exc_info=True)
@@ -1382,6 +1470,7 @@ def _run_oneway(args, *, error_console: Console | None = None) -> int:
                     f"{stats['requests']} requests · cache {stats['cache_hits']} hits"
                 )
             ],
+            stale=store.stale_check(stale_after),
             verbose=args.verbose,
         )
 
@@ -1477,14 +1566,19 @@ def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
         query = _roundtrip_query(defaults)
     except UnknownRegionError as exc:
         parser.error(_region_error(defaults, exc))
-    app = create_app(
-        query,
-        known_regions=defaults.regions,
-        cache_dir=defaults.cache_dir,
-        cache_ttl=defaults.cache_ttl,
-        cache_enabled=defaults.cache,
-        rolling_dates=True,
-    )
+    try:
+        app = create_app(
+            query,
+            known_regions=defaults.regions,
+            cache_dir=defaults.cache_dir,
+            cache_ttl=defaults.cache_ttl,
+            stale_after=defaults.stale_after,
+            cache_enabled=defaults.cache,
+            rolling_dates=True,
+        )
+    except DurationError as exc:
+        # The message names the config key, the only way into the server.
+        parser.error(str(exc))
     Console().print(f"Open http://127.0.0.1:{port} in your browser.")
     # Loopback only: a personal tool with the user's config and cache (ADR 0009).
     serve(app, host="127.0.0.1", port=port)

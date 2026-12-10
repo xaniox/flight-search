@@ -12,6 +12,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from threading import Thread
+from typing import Any
 
 import pytest
 
@@ -80,11 +81,19 @@ def flight_gates() -> FlightGates:
 
 
 @pytest.fixture
-def app_url(monkeypatch, request, flight_gates):
+def app_options() -> dict[str, Any]:
+    """Further ``create_app`` arguments of ``app_url``; a test module overrides
+    this fixture, e.g. to turn the cache on in a directory of its own."""
+    return {}
+
+
+@pytest.fixture
+def app_url(monkeypatch, request, flight_gates, app_options):
     """A local server whose searches run the real core against fake flights.
 
     Parametrise it indirectly with a dict to change RoundtripQuery defaults, e.g.
     ``@pytest.mark.parametrize("app_url", [{"per_city": 1}], indirect=True)``.
+    Without ``app_options`` the cache is off.
     """
     workers: list[Thread] = []
 
@@ -100,11 +109,12 @@ def app_url(monkeypatch, request, flight_gates):
 
     monkeypatch.setattr(web, "Thread", tracked_thread)
     use_provider(monkeypatch, gated_detail_results)
+    options: dict[str, Any] = {"cache_enabled": False, **app_options}
     app = create_app(
         _defaults(**getattr(request, "param", {})),
         known_regions=REGIONS,
         airport_loader=lambda *, include_small: AIRPORTS,
-        cache_enabled=False,
+        **options,
     )
     with local_server(
         app, workers=workers, release_workers=flight_gates.release_all

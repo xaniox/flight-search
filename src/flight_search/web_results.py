@@ -9,7 +9,16 @@ from dataclasses import dataclass, field
 from functools import cache
 
 from flight_search.airport_timezones import arrival_utc, departure_utc, stay_minutes
-from flight_search.combine import FlightOption, Itinerary, direction_dict, option_rank
+from flight_search.combine import (
+    FlightOption,
+    Itinerary,
+    StaleCheck,
+    direction_dict,
+    moment_json,
+    never_stale,
+    older_fetch,
+    option_rank,
+)
 from flight_search.config import SearchSettings
 from flight_search.detail import OptionKey, eligible_options
 from flight_search.links import attach_links, itinerary_url, leg_url
@@ -49,8 +58,18 @@ def _keys(price: float, travel: int, stops: int) -> dict:
     return {"price": price, "travel": travel, "stops": stops}
 
 
-def oneway_results(result: OnewayResult, settings: SearchSettings) -> dict:
-    """Project the city lists and share each one-way option by content ID."""
+def _option_payload(flight: FlightOption, stale: StaleCheck) -> dict:
+    """The view of a flight: its dict with the fetch time and the stale mark."""
+    return {**direction_dict(flight), "stale": stale(flight.fetched_at)}
+
+
+def oneway_results(
+    result: OnewayResult, settings: SearchSettings, stale: StaleCheck = never_stale
+) -> dict:
+    """Project the city lists and share each one-way option by content ID.
+
+    ``stale`` decides the stale mark of each option (ADR 0010).
+    """
     ranked = sorted(
         (flight for city in result.cities for flight in city.flights),
         key=lambda flight: option_rank(flight.option),
@@ -63,7 +82,7 @@ def oneway_results(result: OnewayResult, settings: SearchSettings) -> dict:
         if flight_id not in options:
             ranks[flight_id] = len(options)
             options[flight_id] = {
-                **direction_dict(option),
+                **_option_payload(option, stale),
                 "booking_url": leg_url(option, settings),
             }
 
@@ -144,12 +163,13 @@ def confirmed_pairs(
     ]
 
 
-def pair_payload(pairs: list[ConfirmedPair]) -> dict:
+def pair_payload(pairs: list[ConfirmedPair], stale: StaleCheck = never_stale) -> dict:
     """The browser payload of the confirmed round trips."""
     return {
         "pairs": [
             {
                 **row.itinerary.to_dict(),
+                "stale": stale(row.itinerary.fetched_at),
                 "id": row.id,
                 "city_key": row.itinerary.city_key,
                 "stay_minutes": stay_minutes(row.itinerary.out, row.itinerary.ret),
@@ -164,6 +184,7 @@ def pair_payload(pairs: list[ConfirmedPair]) -> dict:
 @dataclass(slots=True)
 class OutboundProjection:
     settings: SearchSettings
+    stale: StaleCheck = never_stale
     options: dict[str, dict] = field(default_factory=dict)
     outbound_groups: list[dict] = field(default_factory=list)
     return_groups: dict[str, dict] = field(default_factory=dict)
@@ -207,7 +228,7 @@ class OutboundProjection:
             except Exception:
                 logger.debug("Could not create one-way booking link", exc_info=True)
             self.options[flight_id] = {
-                **direction_dict(flight),
+                **_option_payload(flight, self.stale),
                 "booking_url": url,
                 timestamp_field: flight_timestamp(flight),
             }
@@ -223,12 +244,15 @@ class OutboundProjection:
 
         Each compatible return of a listed outbound becomes an entry in
         ``returns_by_outbound`` with the keys of the round trip of both
-        flights, its rank among the returns and the stay between them, so the
-        browser only sorts them (ADR 0010). The keys of the outbound take the
+        flights, its rank among the returns, the stay between them and the
+        older fetch time of both with its stale mark, so the browser only
+        sorts and shows them (ADR 0010). The keys of the outbound take the
         cheapest, the shortest and the most direct of those entries, each
-        chosen on its own; without a compatible return they are ``None``. The
-        rank is the order of the groups and their options, the order of the
-        search core.
+        chosen on its own; without a compatible return they are ``None``.
+        ``trip_fetched_at`` and ``trip_stale`` give the age of the round trip
+        whose price the keys name, the first cheapest entry; without one they
+        are ``None`` and ``False``. The rank is the order of the groups and
+        their options, the order of the search core.
         """
         listed = [flight_id for g in self.outbound_groups for flight_id in g["options"]]
         for rank, flight_id in enumerate(listed):
@@ -242,6 +266,9 @@ class OutboundProjection:
                         outbound["arrival_utc"], inbound["departure_utc"]
                     ):
                         continue
+                    fetched_at = older_fetch(
+                        self._flights[flight_id], self._flights[return_id]
+                    )
                     entries.append(
                         {
                             "id": return_id,
@@ -259,6 +286,8 @@ class OutboundProjection:
                             "stay_minutes": stay_minutes(
                                 self._flights[flight_id], self._flights[return_id]
                             ),
+                            "fetched_at": moment_json(fetched_at),
+                            "stale": self.stale(fetched_at),
                         }
                     )
             self.returns_by_outbound[flight_id] = entries
@@ -270,6 +299,11 @@ class OutboundProjection:
                 if entries
                 else None
             )
+            cheapest = min(
+                entries, key=lambda entry: entry["keys"]["price"], default=None
+            )
+            outbound["trip_fetched_at"] = cheapest["fetched_at"] if cheapest else None
+            outbound["trip_stale"] = cheapest["stale"] if cheapest else False
             outbound["rank"] = rank
 
     def booking_url(self, outbound_id: str, return_id: str) -> str | None:
@@ -286,10 +320,12 @@ class OutboundProjection:
         return None
 
 
-def project_outbound_choices(result: SearchResult) -> OutboundProjection:
+def project_outbound_choices(
+    result: SearchResult, stale: StaleCheck = never_stale
+) -> OutboundProjection:
     """Index each filtered flight once and connect valid city/date groups."""
     request = result.request
-    projection = OutboundProjection(request.settings)
+    projection = OutboundProjection(request.settings, stale)
     return_groups_by_out: dict[OptionKey, list[str]] = {}
     return_ids: dict[OptionKey, str] = {}
 

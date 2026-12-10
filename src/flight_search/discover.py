@@ -18,7 +18,6 @@ from threading import Event
 from time import monotonic
 
 from flight_search import fli_api
-from flight_search.cache import Cache
 from flight_search.combine import (
     FlightOption,
     filter_airlines,
@@ -33,12 +32,8 @@ from flight_search.leg_options import (
     SearchCancelled,
     fetch_leg_options,
 )
-from flight_search.windows import (
-    DepartureWindow,
-    HourBounds,
-    ReturnWindow,
-    restrictions_key,
-)
+from flight_search.store import FlightStore, LegQuery, StoreError
+from flight_search.windows import DepartureWindow, HourBounds, ReturnWindow
 
 logger = logging.getLogger(__name__)
 
@@ -105,35 +100,8 @@ def plan_batches(
     return batches, sorted(unique.intersection(explicit))
 
 
-# Version of the discovery batch cache key. Both phases also reject payloads
-# with missing required fields through options_from_cache.
-CACHE_FORMAT = 3
-
-
-def batch_key(
-    origins: tuple[str, ...],
-    batch: tuple[str, ...],
-    day: date,
-    direction: Direction,
-    settings: SearchSettings,
-    restrictions,
-) -> dict:
-    return {
-        "phase": "discover",
-        "format": CACHE_FORMAT,
-        # Keeps its name "home", so the entries already cached stay valid and
-        # save their requests (ADR 0005).
-        "home": list(origins),
-        "batch": list(batch),
-        "date": day.isoformat(),
-        "direction": direction,
-        "restrictions": restrictions_key(restrictions),
-        "settings": settings.cache_key(),
-    }
-
-
-DiscoveryJob = tuple[Direction, date, tuple[str, ...], dict]
-"""(direction, day, destination codes, cache key) of one discovery fetch."""
+DiscoveryJob = LegQuery
+"""One discovery fetch: its leg query carries direction, day and destinations."""
 
 
 def discovery_jobs(
@@ -146,7 +114,7 @@ def discovery_jobs(
     depart_window: DepartureWindow,
     return_window: ReturnWindow,
 ) -> list[DiscoveryJob]:
-    """Every discovery fetch with its cache key, for the run and the estimate.
+    """Every discovery fetch as its leg query, for the run and the estimate.
 
     The batches, then the single fetches, for every departure date and then
     every return date.
@@ -157,12 +125,7 @@ def discovery_jobs(
         *(("ret", day, return_window.restrictions()) for day in return_dates),
     ]
     return [
-        (
-            direction,
-            day,
-            group,
-            batch_key(origins, group, day, direction, settings, restrictions),
-        )
+        LegQuery.for_trip(origins, group, day, direction, restrictions, settings)
         for direction, day, restrictions in legs
         for group in groups
     ]
@@ -176,7 +139,7 @@ def run_discovery(
     depart_window: DepartureWindow,
     return_window: ReturnWindow,
     settings: SearchSettings,
-    cache: Cache,
+    cache: FlightStore,
     budget: RequestBudget,
     *,
     batch_size: int | None = None,
@@ -212,9 +175,6 @@ def run_discovery(
         return_window,
     )
 
-    out_restrictions = depart_window.restrictions()
-    ret_restrictions = return_window.restrictions()
-
     screens = {code: AirportScreen(code) for code in destinations}
     failures: list[str] = []
     failure_counts: Counter[str] = Counter()
@@ -234,10 +194,10 @@ def run_discovery(
     done = 0
     request_count = 0
 
-    def worker(direction: Direction, day: date, batch: tuple[str, ...], key: dict):
+    def worker(job: DiscoveryJob):
         nonlocal request_count
         started = monotonic()
-        restrictions = out_restrictions if direction == "out" else ret_restrictions
+        direction, day, batch = job.direction, job.day, job.trip_destinations
         source = "cache"
         error = None
         received = within_window = matched = 0
@@ -256,20 +216,14 @@ def run_discovery(
 
         try:
             options = fetch_leg_options(
-                key,
-                trip_origins=origins,
-                trip_destinations=batch,
-                day=day,
-                direction=direction,
-                restrictions=restrictions,
-                settings=settings,
-                cache=cache,
+                job,
+                store=cache,
                 budget=budget,
                 transport=transport,
                 cancel=cancel,
                 before_acquire=charge,
                 before_request=send,
-            )
+            ).options
             received = len(options)
             if len(batch) == 1 and batch[0] in explicit:
                 unfiltered = tuple(options)
@@ -293,7 +247,8 @@ def run_discovery(
                     origin_prices[route] = min(
                         origin_prices.get(route, option.price), option.price
                     )
-        except SearchCancelled:
+        except (SearchCancelled, StoreError):
+            # A failing cache ends the run with its cause (ADR 0017).
             raise
         except Exception as exc:  # noqa: BLE001 - one bad batch must not kill the run
             kind = (
@@ -375,7 +330,7 @@ def run_discovery(
 
     if concurrency <= 1:
         for job in all_jobs:
-            handle(worker(*job))
+            handle(worker(job))
             if failures and consecutive >= min_consecutive_failures:
                 aborted = True
                 break
@@ -384,7 +339,7 @@ def run_discovery(
             max_workers=concurrency, thread_name_prefix="discovery"
         ) as pool:
             try:
-                futures = {pool.submit(worker, *job): job for job in all_jobs}
+                futures = {pool.submit(worker, job): job for job in all_jobs}
                 for future in as_completed(futures):
                     handle(future.result())
                     if failures:

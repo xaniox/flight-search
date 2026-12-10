@@ -1,12 +1,14 @@
 import {
   arrivalTime,
   atCheapest,
+  cachedTime,
   dayLabel,
   daysLater,
   duration,
   flightNumbers,
   localTime,
   money,
+  priceAge,
   stayLabel,
 } from '../format.js';
 import { connectionMarks } from '../view-model.js';
@@ -190,15 +192,47 @@ export function airportsOf(option) {
   return `${option.legs[0].origin} → ${option.legs.at(-1).destination}`;
 }
 
+// The age of a stale price, `2 days ago`, with the time it was cached in its
+// title and accessible name; the server decides which price is stale
+// (ADR 0010).
+export const PriceAge = {
+  name: 'PriceAge',
+  props: { fetchedAt: String },
+  setup(props) {
+    const age = () => priceAge(props.fetchedAt, new Date());
+    const cached = () => cachedTime(props.fetchedAt);
+    return {
+      age,
+      title: () => `Price cached ${cached()} — may have changed`,
+      label: () => `Price from ${age()}, cached ${cached()}, may have changed`,
+    };
+  },
+  template: /* HTML */ `<span
+    class="price-age"
+    role="img"
+    :title="title()"
+    :aria-label="label()"
+    ><svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" /></svg
+    >{{ age() }}</span
+  >`,
+};
+
 // A price in large type and below it `cheapest` or the surcharge over the
-// cheapest, like `+€4`.
+// cheapest, like `+€4`. A stale price shows its age left of the price, or
+// with `age-in-marks` beside the mark below it.
 export const PriceBox = {
   name: 'PriceBox',
+  components: { PriceAge },
   props: {
     surcharge: Number,
     total: Number,
     currency: String,
     prefix: { type: String, default: '' },
+    stale: Boolean,
+    fetchedAt: String,
+    ageInMarks: Boolean,
   },
   setup(props) {
     return {
@@ -209,9 +243,17 @@ export const PriceBox = {
   },
   template: /* HTML */ `
     <span class="pricebox">
-      <span class="total">{{ sum() }}</span>
-      <span v-if="cheapest()" class="best">cheapest</span>
-      <span v-else class="delta">{{ delta() }}</span>
+      <span class="price-line"
+        ><price-age v-if="stale && !ageInMarks" :fetched-at="fetchedAt" /><span
+          class="total"
+          >{{ sum() }}</span
+        ></span
+      >
+      <span class="marks"
+        ><span v-if="cheapest()" class="best">cheapest</span
+        ><span v-else class="delta">{{ delta() }}</span
+        ><price-age v-if="stale && ageInMarks" :fetched-at="fetchedAt"
+      /></span>
     </span>
   `,
 };

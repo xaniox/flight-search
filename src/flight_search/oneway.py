@@ -8,6 +8,7 @@ grouped by destination city.
 from __future__ import annotations
 
 import threading
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -19,7 +20,6 @@ from flight_search.airports import (
     build_city_groups,
     load_airports,
 )
-from flight_search.cache import Cache
 from flight_search.combine import (
     FlightOption,
     filter_airlines,
@@ -38,7 +38,7 @@ from flight_search.destinations import (
     Selection,
     select_destinations,
 )
-from flight_search.discover import batch_key, plan_batches
+from flight_search.discover import plan_batches
 from flight_search.fli_api import (
     BudgetExceeded,
     RequestBudget,
@@ -51,6 +51,7 @@ from flight_search.leg_options import (
     SearchCancelled,
     cached_leg_options,
     fetch_leg_options,
+    missing_destinations,
 )
 from flight_search.search import SearchProgress
 from flight_search.search_setup import (
@@ -60,6 +61,7 @@ from flight_search.search_setup import (
     checked_clock,
     parse_airline_codes,
 )
+from flight_search.store import FlightStore, LegQuery, StoreError
 from flight_search.windows import DepartureWindow
 
 # Up to 13 distinct origins share every request, so at least
@@ -329,15 +331,14 @@ class _Tally:
 def fetch_oneway(
     plan: OnewayPlan,
     day: date,
-    codes: tuple[str, ...],
+    destinations: tuple[str, ...],
     *,
-    cache: Cache,
+    cache: FlightStore,
     budget: RequestBudget,
     transport: LegTransport | None = None,
     cancel: threading.Event | None = None,
 ) -> OnewayOutcome:
     """Fetch one day and destination set; a failure is recorded, not raised."""
-    restrictions = plan.window.restrictions()
     outcome = OnewayOutcome()
     if cancel is not None and cancel.is_set():
         outcome.skipped = True
@@ -348,43 +349,39 @@ def fetch_oneway(
 
     try:
         options = fetch_leg_options(
-            _key(plan, day, codes),
-            trip_origins=plan.origins,
-            trip_destinations=codes,
-            day=day,
-            direction="out",
-            restrictions=restrictions,
-            settings=plan.settings,
-            cache=cache,
+            _query(plan, day, destinations),
+            store=cache,
             budget=budget,
             transport=transport,
             cancel=cancel,
             before_request=sent,
-        )
+        ).options
     except SearchCancelled:
         outcome.skipped = True
         return outcome
+    except StoreError:
+        # A failing cache ends the run with its cause (ADR 0017).
+        raise
     except Exception as exc:  # noqa: BLE001 - one bad fetch must not kill the run
         message = (
             str(exc)
             if isinstance(exc, BudgetExceeded)
             else f"{type(exc).__name__}: {exc}"
         )
-        outcome.failure = OnewayFailure(day, codes, message)
+        outcome.failure = OnewayFailure(day, destinations, message)
         return outcome
-    outcome.flights = _flights(plan, day, codes, options)
+    outcome.flights = _flights(plan, day, destinations, options)
     return outcome
 
 
-def _key(plan: OnewayPlan, day: date, codes: tuple[str, ...]) -> dict:
-    # The cache key ignores the order in which the origins were given.
-    return batch_key(
-        tuple(sorted(plan.origins)),
-        codes,
+def _query(plan: OnewayPlan, day: date, destinations: tuple[str, ...]) -> LegQuery:
+    return LegQuery.for_trip(
+        plan.origins,
+        destinations,
         day,
         "out",
-        plan.settings,
         plan.window.restrictions(),
+        plan.settings,
     )
 
 
@@ -392,7 +389,7 @@ def _flights(
     plan: OnewayPlan,
     day: date,
     codes: tuple[str, ...],
-    options: list[FlightOption],
+    options: Sequence[FlightOption],
 ) -> list[OnewayFlight]:
     """The fetched options of a day and destination set that match the plan."""
     options = filter_departures(options, plan.window)
@@ -403,23 +400,22 @@ def _flights(
 
 
 def cached_oneway(
-    plan: OnewayPlan, day: date, codes: tuple[str, ...], cache: Cache
+    plan: OnewayPlan, day: date, destinations: tuple[str, ...], cache: FlightStore
 ) -> OnewayOutcome | None:
     """What ``fetch_oneway`` would bring from the cache, or None; sends no request.
 
     A missing entry is not counted as a cache miss, as nothing was fetched.
     """
-    key = _key(plan, day, codes)
-    options = cached_leg_options(key, cache) if cache.fresh(key) else None
+    options = cached_leg_options(_query(plan, day, destinations), cache)
     if options is None:
         return None
-    return OnewayOutcome(flights=_flights(plan, day, codes, options))
+    return OnewayOutcome(flights=_flights(plan, day, destinations, options))
 
 
 def run_oneway(
     plan: OnewayPlan,
     *,
-    cache: Cache,
+    cache: FlightStore,
     budget: RequestBudget,
     progress: SearchProgress | None = None,
     cancel: threading.Event | None = None,
@@ -444,15 +440,20 @@ def run_oneway(
     def fetch(day: date, codes: tuple[str, ...]) -> OnewayOutcome:
         if tally.aborted.is_set():
             return OnewayOutcome()
-        outcome = fetch_oneway(
-            plan,
-            day,
-            codes,
-            cache=cache,
-            budget=budget,
-            transport=transport,
-            cancel=cancel,
-        )
+        try:
+            outcome = fetch_oneway(
+                plan,
+                day,
+                codes,
+                cache=cache,
+                budget=budget,
+                transport=transport,
+                cancel=cancel,
+            )
+        except StoreError:
+            # A failing cache ends the run: no further fetch starts (ADR 0017).
+            tally.aborted.set()
+            raise
         tally.add(outcome)
         return outcome
 
@@ -464,12 +465,14 @@ def run_oneway(
         ) as pool:
             try:
                 futures = [pool.submit(fetch, day, codes) for day, codes in fetches]
-                for done, _ in enumerate(as_completed(futures), start=1):
+                for done, future in enumerate(as_completed(futures), start=1):
+                    # Raises a StoreError at once, so the queued fetches drop.
+                    future.result()
                     if update:
                         update(done)
             except BaseException:
-                # Ctrl-C, also while submitting: drop the queued fetches;
-                # running ones end on their own.
+                # Ctrl-C, also while submitting, or a failing cache: drop the
+                # queued fetches; running ones end on their own.
                 pool.shutdown(cancel_futures=True)
                 raise
         outcomes = [future.result() for future in futures]
@@ -511,7 +514,9 @@ def run_oneway(
     return load_cached(plan, result, cache)
 
 
-def load_cached(plan: OnewayPlan, result: OnewayResult, cache: Cache) -> OnewayResult:
+def load_cached(
+    plan: OnewayPlan, result: OnewayResult, cache: FlightStore
+) -> OnewayResult:
     """Add each single fetch of a city in the result that is fresh in the cache.
 
     A deep search fetches every airport of a city alone; a new search with the
@@ -533,9 +538,15 @@ def load_cached(plan: OnewayPlan, result: OnewayResult, cache: Cache) -> OnewayR
     return result
 
 
-def uncached_requests(plan: OnewayPlan, cache: Cache) -> int:
-    """The planned fetches whose answer is not fresh in the cache."""
-    return sum(not cache.fresh(_key(plan, day, codes)) for day, codes in plan.fetches)
+def uncached_requests(plan: OnewayPlan, cache: FlightStore) -> int:
+    """The planned fetches for which the cache leaves a destination open.
+
+    The same rule as the run, so estimate and run agree (ADR 0005).
+    """
+    return sum(
+        bool(missing_destinations(_query(plan, day, destinations), cache))
+        for day, destinations in plan.fetches
+    )
 
 
 def add_city_flights(

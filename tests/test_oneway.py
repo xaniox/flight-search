@@ -19,11 +19,11 @@ from airport_factory import airport
 from fake_flights import flight_leg, flight_option, use_provider
 from gated_pool import Gate
 
-from flight_search.cache import Cache
 from flight_search.combine import FlightOption
 from flight_search.config import SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.fli_api import RequestBudget
+from flight_search.store import open_store
 
 TODAY = date(2027, 4, 1)
 FRI, SAT, SUN, MON, TUE = (date(2027, 4, day) for day in range(16, 21))
@@ -161,7 +161,7 @@ class Transport:
 
 def _run(monkeypatch, tmp_path, plan, transport, *, cache=None, budget=None, **kw):
     use_provider(monkeypatch, transport)
-    cache = cache or Cache(directory=tmp_path / "cache", ttl=timedelta(0))
+    cache = cache or open_store(tmp_path / "cache", ttl=timedelta(0))
     budget = budget or RequestBudget(10_000)
     return _oneway().run_oneway(plan, cache=cache, budget=budget, **kw)
 
@@ -512,12 +512,14 @@ def test_every_request_holds_at_most_fourteen_airports(monkeypatch, tmp_path):
 
     assert transport.calls
     assert all(len(o) + len(d) <= 14 and len(d) <= 10 for o, d, _ in transport.calls)
-    assert all(o == ("LCA", "PFO", "FRA", "STR") for o, _, _ in transport.calls)
+    # The whole origin group in every request; the cache key sorts it.
+    group = sorted(("LCA", "PFO", "FRA", "STR"))
+    assert all(sorted(o) == group for o, _, _ in transport.calls)
 
 
 def test_warm_cache_sends_no_request(monkeypatch, tmp_path):
     plan = _prepare(destination=_greece(codes=("BEY",)))
-    cache = Cache(directory=tmp_path / "cache", ttl=timedelta(hours=1))
+    cache = open_store(tmp_path / "cache", ttl=timedelta(hours=1))
     cold = _run(monkeypatch, tmp_path, plan, Transport(), cache=cache)
     transport = Transport()
     budget = RequestBudget(10_000)
@@ -536,7 +538,7 @@ def test_warm_cache_sends_no_request(monkeypatch, tmp_path):
 
 
 def test_partly_warm_cache_sends_the_estimate_minus_its_hits(monkeypatch, tmp_path):
-    cache = Cache(directory=tmp_path / "cache", ttl=timedelta(hours=1))
+    cache = open_store(tmp_path / "cache", ttl=timedelta(hours=1))
     first = _prepare(destination=_greece(codes=("SKG",)), end="2027-04-17")
     _run(monkeypatch, tmp_path, first, Transport(), cache=cache)
     full = _prepare(destination=_greece(codes=("SKG",)))
@@ -710,7 +712,7 @@ def test_a_failure_share_above_a_tenth_aborts_after_twenty_fetches(
 
 
 def test_the_order_of_the_origins_shares_the_cache(monkeypatch, tmp_path):
-    cache = Cache(directory=tmp_path / "cache", ttl=timedelta(hours=1))
+    cache = open_store(tmp_path / "cache", ttl=timedelta(hours=1))
     _run(
         monkeypatch,
         tmp_path,

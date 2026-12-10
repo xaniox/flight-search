@@ -16,6 +16,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/33/75/36ee89db39bb3620d1e46fe1f6ec77d6000d30ff45345699e51b4c850e83/actionlint_py-1.7.12.25.tar.gz", hash = "sha256:83f83be4cd317c79b15cbb7022787513a6994f00bfb2dd8da02fa4e62b4f640d", size = 12438, upload-time = "2026-09-22T16:24:42.477Z" }
 
 [[package]]
+name = "aiosql"
+version = "16.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/de/f1/5521a86d6fbe6aa5dbc60201a3221234fe7d5784daa6e02978dbf95dcec1/aiosql-16.2.tar.gz", hash = "sha256:f5931331499f72c6f4869f34d8b5c59d365f2bb43e5007c6aaff4be465300615", size = 80358, upload-time = "2026-11-15T12:08:28.208Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/30/19/3081922f3e885916f88b129f7b419379a8e81cd5a35bf6ba6fb3ad818b22/aiosql-16.2-py3-none-any.whl", hash = "sha256:79c96175400b894ef61b5cd66aac337f06993ea1e70fd6dc220f57359eafb3ad", size = 26792, upload-time = "2026-11-15T12:08:26.49Z" },
+]
+
+[[package]]
 name = "airportsdata"
 version = "20261126"
 source = { registry = "https://pypi.org/simple" }
@@ -259,10 +268,12 @@ version = "0.1.0"
 source = { editable = "." }
 default-groups = ["dev", "e2e"]
 dependencies = [
+    { name = "aiosql" },
     { name = "airportsdata" },
     { name = "flask" },
     { name = "flights" },
     { name = "playwright" },
+    { name = "pydantic" },
     { name = "rich" },
     { name = "tzdata" },
     { name = "waitress" },
@@ -282,10 +293,12 @@ e2e = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiosql", specifier = ">=16.2" },
     { name = "airportsdata", specifier = ">=20261126" },
     { name = "flask", specifier = ">=3.1" },
     { name = "flights", specifier = "==0.11.1" },
     { name = "playwright", specifier = ">=1.65" },
+    { name = "pydantic", specifier = ">=2.14" },
     { name = "rich", specifier = ">=13.7" },
     { name = "tzdata", specifier = ">=2026.6" },
     { name = "waitress", specifier = ">=3.0" },

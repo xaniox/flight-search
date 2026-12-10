@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from itertools import product
 from typing import Any
+
+from pydantic import TypeAdapter
 
 from flight_search.windows import DepartureWindow, ReturnWindow
 
@@ -22,38 +24,15 @@ class LegInfo:
     arrival: str
     duration: int
     aircraft: str | None = None
-    overnight: bool = False
     operating_airline: str = ""
     """IATA code of the operating airline; the selling ``airline`` when empty."""
     operating_airline_reported: bool = False
     """Whether the provider reported an operator instead of falling back to the seller."""
+    overnight: bool = False
 
     def __post_init__(self) -> None:
         if not self.operating_airline:
             object.__setattr__(self, "operating_airline", self.airline)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "airline": self.airline,
-            "airline_name": self.airline_name,
-            "flight_number": self.flight_number,
-            "origin": self.origin,
-            "destination": self.destination,
-            "departure": self.departure,
-            "arrival": self.arrival,
-            "duration": self.duration,
-            "aircraft": self.aircraft,
-            "operating_airline": self.operating_airline,
-            "operating_airline_reported": self.operating_airline_reported,
-            "overnight": self.overnight,
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> LegInfo:
-        """Raises KeyError for a leg written before it carried its operator."""
-        if "operating_airline" not in data or "operating_airline_reported" not in data:
-            raise KeyError("operating_airline_reported")
-        return cls(**data)
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,8 +45,12 @@ class FlightOption:
     arrival: str
     stops: int
     duration: int
-    legs: tuple[LegInfo, ...] = field(default_factory=tuple)
     self_transfer: bool = False
+    legs: tuple[LegInfo, ...] = field(default_factory=tuple)
+    # When the price was fetched: set on a read from the store and on a fresh
+    # fetch, never stored in the payload (ADR 0017). Not part of the identity,
+    # so the same flight fetched twice stays one flight.
+    fetched_at: datetime | None = field(default=None, compare=False)
 
     @property
     def origin(self) -> str:
@@ -100,45 +83,40 @@ class FlightOption:
             for earlier, later in zip(self.legs, self.legs[1:])
         )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "price": self.price,
-            "currency": self.currency,
-            "departure": self.departure,
-            "arrival": self.arrival,
-            "stops": self.stops,
-            "duration": self.duration,
-            "self_transfer": self.self_transfer,
-            "legs": [leg.to_dict() for leg in self.legs],
-        }
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> FlightOption:
-        """Raise KeyError for missing self-transfer or operating airline data."""
-        return cls(
-            price=float(data["price"]),
-            currency=data["currency"],
-            departure=data["departure"],
-            arrival=data["arrival"],
-            stops=int(data["stops"]),
-            duration=int(data["duration"]),
-            legs=tuple(LegInfo.from_dict(leg) for leg in data.get("legs", [])),
-            self_transfer=bool(data["self_transfer"]),
-        )
+# Field order is the output order of every dict dumped through these adapters.
+LEG_ADAPTER = TypeAdapter(LegInfo)
+OPTION_ADAPTER = TypeAdapter(FlightOption)
+_MOMENT_ADAPTER = TypeAdapter(datetime | None)
 
 
-def options_from_cache(cached: Any) -> list[FlightOption] | None:
-    """The cached options, or None when the entry is absent or unreadable.
+def moment_json(moment: datetime | None) -> str | None:
+    """A fetch time as the output writes it, like ``2027-01-15T09:00:00Z``."""
+    return _MOMENT_ADAPTER.dump_python(moment, mode="json")
 
-    An entry written in an older shape is unreadable, so the caller fetches
-    afresh instead of using it.
+
+def older_fetch(*options: FlightOption) -> datetime | None:
+    """The oldest fetch time of ``options``; None when none is known."""
+    known = [option.fetched_at for option in options if option.fetched_at is not None]
+    return min(known, default=None)
+
+
+def is_stale(
+    fetched_at: datetime | None, *, now: datetime, stale_after: timedelta
+) -> bool:
+    """Whether a price fetched at ``fetched_at`` is older than ``stale_after``.
+
+    A price without a fetch time is never stale.
     """
-    if not isinstance(cached, list):
-        return None
-    try:
-        return [FlightOption.from_dict(item) for item in cached]
-    except (KeyError, TypeError, ValueError, AttributeError):
-        return None
+    return fetched_at is not None and now - fetched_at > stale_after
+
+
+StaleCheck = Callable[[datetime | None], bool]
+"""Whether a price of this fetch time counts as stale, at one fixed now."""
+
+
+def never_stale(_fetched_at: datetime | None) -> bool:
+    return False
 
 
 def filter_departures(
@@ -245,6 +223,11 @@ class Itinerary:
         )
 
     @property
+    def fetched_at(self) -> datetime | None:
+        """The older fetch time of the two flights."""
+        return older_fetch(self.out, self.ret)
+
+    @property
     def nights(self) -> int:
         return (self.return_date - self.depart_date).days
 
@@ -281,6 +264,7 @@ class Itinerary:
             "nights": self.nights,
             "total": round(self.total, 2),
             "currency": self.out.currency,
+            "fetched_at": moment_json(self.fetched_at),
             "open_jaw": {
                 "origin": self.open_jaw_origin,
                 "destination": self.open_jaw_destination,
@@ -300,9 +284,9 @@ def direction_dict(option: FlightOption) -> dict[str, Any]:
     """The option's dict plus its segment count and connections, before its legs.
 
     Both are derived here at output time, so the stored option format
-    (``FlightOption.to_dict``, also the cache payload) does not change for them.
+    (``OPTION_ADAPTER``, also the cache payload) does not change for them.
     """
-    data = option.to_dict()
+    data = OPTION_ADAPTER.dump_python(option, mode="json")
     legs = data.pop("legs")
     data["segments"] = len(option.legs)
     data["layovers"] = [

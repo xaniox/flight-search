@@ -3,14 +3,16 @@ from datetime import date, timedelta
 from typing import get_type_hints
 
 import pytest
+from cache_db import fetch_count
 from fake_flights import fake_detail_results
 
 from flight_search import fli_api
-from flight_search.cache import Cache
 from flight_search.config import SearchSettings
-from flight_search.detail import _detail_key, confirm_options, fetch_options
-from flight_search.discover import batch_key, run_discovery
+from flight_search.detail import confirm_options, fetch_options
+from flight_search.discover import run_discovery
 from flight_search.fli_api import BudgetExceeded, RequestBudget
+from flight_search.store import LegQuery, open_store
+from flight_search.windows import DepartureWindow, ReturnWindow
 
 
 def test_confirm_options_progress_hint_matches_run_discovery():
@@ -23,6 +25,14 @@ def test_confirm_options_progress_hint_matches_run_discovery():
 # Characterization of the cached fetch flow of fetch_options.
 
 DAY = date(2027, 3, 5)
+FRA_BCN = LegQuery(
+    origins=("FRA",),
+    destinations=("BCN",),
+    day=DAY,
+    direction="out",
+    restrictions=None,
+    settings=SearchSettings(),
+)
 
 
 def _counting_transport(monkeypatch, calls, *, error=None):
@@ -53,7 +63,7 @@ def test_fetch_options_cold_charges_once_and_warm_hit_skips_budget(
 ):
     calls = []
     _counting_transport(monkeypatch, calls)
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(10)
 
     cold = _fetch(cache, budget)
@@ -63,14 +73,15 @@ def test_fetch_options_cold_charges_once_and_warm_hit_skips_budget(
     assert budget.used == 1
     assert len(cold) == 2
     assert warm == cold
-    key = _detail_key(("FRA",), ("BCN",), DAY, "out", SearchSettings(), None)
-    assert cache.get(key) == [option.to_dict() for option in cold]
+    cached = cache.leg(FRA_BCN)
+    assert cached is not None
+    assert cached.options == tuple(cold)
 
 
 def test_fetch_options_without_cache_fetches_every_time(monkeypatch, tmp_path):
     calls = []
     _counting_transport(monkeypatch, calls)
-    cache = Cache(directory=tmp_path, ttl=timedelta(0))
+    cache = open_store(tmp_path, ttl=timedelta(0))
     budget = RequestBudget(10)
 
     _fetch(cache, budget)
@@ -83,30 +94,13 @@ def test_fetch_options_without_cache_fetches_every_time(monkeypatch, tmp_path):
 def test_fetch_options_cached_empty_list_is_a_hit(monkeypatch, tmp_path):
     calls = []
     _counting_transport(monkeypatch, calls)
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(10)
-    cache.put(_detail_key(("FRA",), ("BCN",), DAY, "out", SearchSettings(), None), [])
+    cache.put_leg(FRA_BCN, [])
 
     assert _fetch(cache, budget) == []
     assert calls == []
     assert budget.used == 0
-
-
-def test_fetch_options_undecodable_entry_is_refetched_and_replaced(
-    monkeypatch, tmp_path
-):
-    calls = []
-    _counting_transport(monkeypatch, calls)
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
-    budget = RequestBudget(10)
-    key = _detail_key(("FRA",), ("BCN",), DAY, "out", SearchSettings(), None)
-    cache.put(key, [{"price": 1}])
-
-    options = _fetch(cache, budget)
-
-    assert len(calls) == 1
-    assert budget.used == 1
-    assert cache.get(key) == [option.to_dict() for option in options]
 
 
 def test_fetch_options_budget_error_skips_transport_and_cache(
@@ -114,7 +108,7 @@ def test_fetch_options_budget_error_skips_transport_and_cache(
 ):
     calls = []
     _counting_transport(monkeypatch, calls)
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(0)
     caplog.set_level(logging.DEBUG, logger="flight_search.detail")
 
@@ -122,7 +116,7 @@ def test_fetch_options_budget_error_skips_transport_and_cache(
         _fetch(cache, budget)
 
     assert calls == []
-    assert list(tmp_path.glob("*.json")) == []
+    assert fetch_count(tmp_path) == 0
     # The fetch is announced before the budget is charged.
     assert [record.getMessage() for record in caplog.records] == [
         "Fetching outbound 2027-03-05 from Google · BCN"
@@ -134,7 +128,7 @@ def test_fetch_options_transport_error_charges_budget_and_caches_nothing(
 ):
     calls = []
     _counting_transport(monkeypatch, calls, error=RuntimeError("boom"))
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(10)
 
     with pytest.raises(RuntimeError, match="boom"):
@@ -142,13 +136,13 @@ def test_fetch_options_transport_error_charges_budget_and_caches_nothing(
 
     assert len(calls) == 1
     assert budget.used == 1
-    assert list(tmp_path.glob("*.json")) == []
+    assert fetch_count(tmp_path) == 0
 
 
 def test_fetch_options_logs_source_and_option_count(monkeypatch, tmp_path, caplog):
     calls = []
     _counting_transport(monkeypatch, calls)
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    cache = open_store(tmp_path, ttl=timedelta(hours=1))
     budget = RequestBudget(10)
     caplog.set_level(logging.DEBUG, logger="flight_search.detail")
 
@@ -164,23 +158,36 @@ def test_fetch_options_logs_source_and_option_count(monkeypatch, tmp_path, caplo
     assert messages[2].endswith(" ms · options: 2")
 
 
-def test_detail_and_discovery_cache_entries_stay_separate(monkeypatch, tmp_path):
+def test_a_new_run_confirms_an_explicit_airport_from_its_discovery_fetch(
+    monkeypatch, tmp_path
+):
+    # Discovery and confirmation share one cache key: the single fetch of an
+    # explicit airport answers the confirmation of a later run.
     calls = []
     _counting_transport(monkeypatch, calls)
-    cache = Cache(directory=tmp_path, ttl=timedelta(hours=1))
+    discovery_store = open_store(tmp_path, ttl=timedelta(hours=1))
+    run_discovery(
+        destinations=("BCN",),
+        origins=("FRA",),
+        depart_dates=[DAY],
+        return_dates=[],
+        depart_window=DepartureWindow(),
+        return_window=ReturnWindow(),
+        settings=SearchSettings(),
+        cache=discovery_store,
+        budget=RequestBudget(10),
+        explicit=frozenset({"BCN"}),
+        concurrency=1,
+    )
+    discovery_store.close()
+    assert len(calls) == 1
     budget = RequestBudget(10)
-    settings = SearchSettings()
-    discovery_key = batch_key(("FRA",), ("BCN",), DAY, "out", settings, None)
-    cache.put(discovery_key, [])
 
-    options = _fetch(cache, budget)
+    options = _fetch(open_store(tmp_path, ttl=timedelta(hours=1)), budget)
 
     assert len(calls) == 1
+    assert budget.used == 0
     assert len(options) == 2
-    assert cache.get(discovery_key) == []
-    assert _detail_key(("FRA",), ("BCN",), DAY, "out", settings, None) != (
-        discovery_key
-    )
 
 
 def test_cancel_after_first_confirmation_fetch(tmp_path):
@@ -211,7 +218,7 @@ def test_cancel_after_first_confirmation_fetch(tmp_path):
             [candidate],
             origins=("FRA",),
             settings=SearchSettings(),
-            cache=Cache(tmp_path, timedelta(0)),
+            cache=open_store(tmp_path, ttl=timedelta(0)),
             budget=RequestBudget(None),
             depart_window=DepartureWindow(),
             return_window=ReturnWindow(),

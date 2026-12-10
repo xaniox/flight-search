@@ -61,6 +61,7 @@
       "nights": 2,
       "total": 101.0,
       "currency": "EUR",
+      "fetched_at": "2027-01-15T09:00:00Z",
       "open_jaw": {
         "origin": false,
         "destination": true,
@@ -74,6 +75,7 @@
         "stops": 0,
         "duration": 108,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -101,6 +103,7 @@
         "stops": 0,
         "duration": 97,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -134,6 +137,7 @@
       "nights": 2,
       "total": 104.0,
       "currency": "EUR",
+      "fetched_at": "2027-01-15T09:00:00Z",
       "open_jaw": {
         "origin": false,
         "destination": false,
@@ -147,6 +151,7 @@
         "stops": 0,
         "duration": 97,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -174,6 +179,7 @@
         "stops": 0,
         "duration": 97,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -207,6 +213,7 @@
       "nights": 2,
       "total": 106.0,
       "currency": "EUR",
+      "fetched_at": "2027-01-15T09:00:00Z",
       "open_jaw": {
         "origin": false,
         "destination": false,
@@ -220,6 +227,7 @@
         "stops": 0,
         "duration": 122,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -247,6 +255,7 @@
         "stops": 0,
         "duration": 122,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -280,6 +289,7 @@
       "nights": 2,
       "total": 107.0,
       "currency": "EUR",
+      "fetched_at": "2027-01-15T09:00:00Z",
       "open_jaw": {
         "origin": true,
         "destination": true,
@@ -293,6 +303,7 @@
         "stops": 0,
         "duration": 108,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -320,6 +331,7 @@
         "stops": 0,
         "duration": 129,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -353,6 +365,7 @@
       "nights": 2,
       "total": 107.0,
       "currency": "EUR",
+      "fetched_at": "2027-01-15T09:00:00Z",
       "open_jaw": {
         "origin": true,
         "destination": true,
@@ -366,6 +379,7 @@
         "stops": 0,
         "duration": 140,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -393,6 +407,7 @@
         "stops": 0,
         "duration": 97,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -426,6 +441,7 @@
       "nights": 2,
       "total": 110.0,
       "currency": "EUR",
+      "fetched_at": "2027-01-15T09:00:00Z",
       "open_jaw": {
         "origin": true,
         "destination": false,
@@ -439,6 +455,7 @@
         "stops": 0,
         "duration": 97,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -466,6 +483,7 @@
         "stops": 0,
         "duration": 129,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -501,6 +519,7 @@
       "nights": 2,
       "total": 101.0,
       "currency": "EUR",
+      "fetched_at": "2027-01-15T09:00:00Z",
       "open_jaw": {
         "origin": false,
         "destination": true,
@@ -514,6 +533,7 @@
         "stops": 0,
         "duration": 108,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -541,6 +561,7 @@
         "stops": 0,
         "duration": 97,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -574,6 +595,7 @@
       "nights": 2,
       "total": 106.0,
       "currency": "EUR",
+      "fetched_at": "2027-01-15T09:00:00Z",
       "open_jaw": {
         "origin": false,
         "destination": false,
@@ -587,6 +609,7 @@
         "stops": 0,
         "duration": 122,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [
@@ -614,6 +637,7 @@
         "stops": 0,
         "duration": 122,
         "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
         "segments": 1,
         "layovers": [],
         "legs": [

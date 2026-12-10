@@ -28,8 +28,9 @@ before the run and the progress matches it during the run. The options
    also loads cached pairs, but only for cities it already has: round trip
    for cities with a discovery candidate, one-way for cities in its
    result. CLI and browser estimate the same way and count uncached
-   fetches: for one-way every planned fetch not fresh in the cache, for
-   round trip the uncached discovery fetches plus the confirmation
+   fetches: for one-way every planned fetch for which the cache, by the
+   same rule as the run, still has destinations open, for round trip such
+   discovery fetches plus the confirmation
    allowance as an upper bound, which stays even when the cache would
    answer it. The CLI checks `--max-requests` against this uncached
    estimate, which `--dry-run` also prints; with `--no-cache` the full
@@ -49,8 +50,9 @@ before the run and the progress matches it during the run. The options
 
 Any change to the fetch strategy must go through the shared planner, or
 estimate and run disagree. The estimate stays an approximation: it judges
-freshness by the cache file's time, so an entry counted as cached can
-still miss when read; it leaves out the round-trip fare comparison, and
+freshness in the cache database without reading the stored flights, so an
+entry counted as cached can still miss when its flights cannot be read
+(ADR 0017); it leaves out the round-trip fare comparison, and
 when every destination is named the refetch of failed single fetches
 (ADR 0004). The budget counts requests, not transport retries. In the
 browser a user can start an arbitrarily large search after the warning.

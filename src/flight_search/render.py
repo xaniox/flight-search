@@ -13,7 +13,13 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
-from flight_search.combine import FlightOption, Itinerary, direction_dict
+from flight_search.combine import (
+    FlightOption,
+    Itinerary,
+    StaleCheck,
+    direction_dict,
+    never_stale,
+)
 from flight_search.config import SearchSettings
 from flight_search.links import leg_url
 from flight_search.oneway import OnewayCity, OnewayFlight
@@ -24,6 +30,9 @@ _COLUMN_GAP = "  "
 _LABEL_WIDTH = 3
 
 FlightColumns = tuple[Text, Text, Text, Text]
+
+# Ends the head line of a result whose price is older than stale_after.
+STALE_MARK = " · stale price"
 
 SYMBOLS = {"EUR": "€", "USD": "$", "GBP": "£", "CHF": "CHF ", "JPY": "¥"}
 
@@ -239,6 +248,7 @@ def render_results(
     *,
     console: Console,
     query_lines: list[str],
+    stale: StaleCheck = never_stale,
     show_roundtrip: bool = False,
     verbose: bool = False,
 ) -> None:
@@ -309,6 +319,8 @@ def render_results(
                 sign = "+" if delta >= 0 else "−"
                 comparison = f"{sign}{fmt_money(abs(delta), itinerary.out.currency)}"
             head.append(f" · vs RT {comparison}", style="dim")
+        if stale(itinerary.fetched_at):
+            head.append(STALE_MARK, style=_AMBER)
         if not verbose and console.is_terminal and itinerary.booking_url:
             head.append(" · ", style="dim")
             head.append("open", style=Style(color="cyan", link=itinerary.booking_url))
@@ -412,6 +424,7 @@ def render_oneway(
     settings: SearchSettings,
     console: Console,
     query_lines: list[str],
+    stale: StaleCheck = never_stale,
     verbose: bool = False,
 ) -> None:
     """One block per city: its cheapest flight, with ``verbose`` the next ones too."""
@@ -477,6 +490,8 @@ def render_oneway(
         )
         if verbose and len(city.flights) > 1:
             head.append(f" · {_plural(len(city.flights), 'flight')}", style="dim")
+        if stale(best.fetched_at):
+            head.append(STALE_MARK, style=_AMBER)
         if not verbose and console.is_terminal:
             head.append(" · ", style="dim")
             head.append("open", style=Style(color="cyan", link=flight_urls[0]))
@@ -487,13 +502,14 @@ def render_oneway(
         ):
             if index:
                 option = flight.option
-                console.print(
-                    Text(
-                        f"{' ' * indent}{fmt_money(option.price, option.currency)}"
-                        f" · {_plural(len(option.legs), 'segment')}",
-                        style="dim",
-                    )
+                line = Text(
+                    f"{' ' * indent}{fmt_money(option.price, option.currency)}"
+                    f" · {_plural(len(option.legs), 'segment')}",
+                    style="dim",
                 )
+                if stale(option.fetched_at):
+                    line.append(STALE_MARK, style=_AMBER)
+                console.print(line)
             for row in rows:
                 if isinstance(row, Text):
                     console.print(Text(" " * indent).append(row))

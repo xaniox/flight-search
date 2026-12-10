@@ -94,7 +94,7 @@ Chrome requirement and the request cost are in
 ## On the command line
 
 Cheapest round trip across Europe, North Africa, Turkey and the Caucasus
-(about 2–4 minutes on a cold cache):
+(about 2–4 minutes on a cold cache, such as the first run):
 
 ```sh
 flight-search roundtrip --region europe \
@@ -168,8 +168,10 @@ airports = ["FAO", "TFS"]        # each fetched alone, like --add-dest
   miss the return, and Google may show another price for the combined link.
 - The search first estimates prices in bulk, then confirms a shortlist. The
   result is the best confirmed offer, not a proven global minimum.
-- Google throttles too many requests. Results are cached, so a repeated
-  search is fast and cheap.
+- Google throttles too many requests. Every answer is kept in a local SQLite
+  cache, shared by all search modes and reused for a set time, so a repeated
+  or overlapping search is fast and cheap; an older price is marked as stale
+  ([details](docs/behaviour.md#requests-failures-and-diagnostics)).
 
 Details on every view, option interplay, JSON fields and the airport data are
 in [docs/behaviour.md](docs/behaviour.md).

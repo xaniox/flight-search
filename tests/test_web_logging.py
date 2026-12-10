@@ -6,6 +6,8 @@ import re
 import sys
 
 import waitress
+from airport_factory import airport
+from cache_db import corrupt_payloads
 from fake_flights import fake_detail_results, use_provider
 from test_cli_golden import (
     AIRPORTS,
@@ -77,23 +79,32 @@ def test_web_search_logs_phases_and_actual_city_load_requests(
     write_config(home_airports="FRA", per_city=1, max_requests=10)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setattr(web, "date", FrozenDate)
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     create_app = web.create_app
+
+    # Porto has no flights, but it makes discovery a batch [LIS, OPO] whose
+    # cache key differs from the single Lisbon fetches of confirmation.
+    airports = (
+        *AIRPORTS,
+        airport("OPO", "PT", "EU", municipality="Porto", lat=41.24, lon=-8.68),
+    )
 
     def offline_app(*args, **kwargs):
         return create_app(
-            *args, airport_loader=lambda *, include_small: AIRPORTS, **kwargs
+            *args, airport_loader=lambda *, include_small: airports, **kwargs
         )
 
     monkeypatch.setattr(web, "create_app", offline_app)
     attempts = []
 
-    def offline_detail(*args, **kwargs):
+    def offline_detail(origins, destinations, *args, **kwargs):
         # Simulate one retry inside transport, below the request budget.
         for _ in range(2):
-            attempts.append(args[:3])
+            attempts.append((origins, destinations, *args[:1]))
             logging.getLogger("fli.search._tfs").debug(TRANSPORT_PROBE)
-        return fake_detail_results(*args, **kwargs)
+        origins = [code for code in origins if code != "OPO"]
+        destinations = [code for code in destinations if code != "OPO"]
+        return fake_detail_results(origins, destinations, *args, **kwargs)
 
     use_provider(monkeypatch, offline_detail)
     search_fields = {
@@ -146,9 +157,9 @@ def test_web_search_logs_phases_and_actual_city_load_requests(
         load(client, other_path, planned_requests, pairs=3)
         load(client, warm_path, 0, pairs=3)
 
-        # Make a real Cache diagnostic without writing to a user's cache.
-        for record in tmp_path.rglob("*.json"):
-            record.write_text("broken json", encoding="utf-8")
+        # Make a real Cache diagnostic without writing to a user's cache:
+        # stored options the option adapter rejects.
+        corrupt_payloads(tmp_path / "flight-search")
         search(client)
         search_logs.append(capsys.readouterr().err)
 

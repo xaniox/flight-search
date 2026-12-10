@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Event, Lock, Thread
 from time import monotonic
@@ -16,8 +16,9 @@ from flask import Flask, jsonify, redirect, request
 from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 
 from flight_search import fli_api, market_compare, oneway, roundtrip, search_setup
+from flight_search import store as flight_store
 from flight_search.airports import AirportDataError, load_airports
-from flight_search.cache import Cache
+from flight_search.combine import StaleCheck
 from flight_search.config import Region, SearchSettings
 from flight_search.deep_search import (
     DeepSearchError,
@@ -38,6 +39,15 @@ from flight_search.oneway import (
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import FetchFailed, SearchResult, run_search
+from flight_search.store import (
+    DEFAULT_CACHE_TTL,
+    DEFAULT_STALE_AFTER,
+    DurationError,
+    FlightStore,
+    StoreError,
+    parse_cache_ttl,
+    parse_stale_after,
+)
 from flight_search.web_results import (
     OutboundProjection,
     confirmed_pairs,
@@ -73,7 +83,6 @@ class _SearchRun:
 
     def __init__(
         self,
-        cache: Cache,
         plan: RoundtripPlan | OnewayPlan,
         search_type: str,
         per_city: int,
@@ -82,7 +91,6 @@ class _SearchRun:
         self._lock = Lock()
         self.loading = Lock()
         self.cancel = Event()
-        self.cache = cache
         self.plan = plan
         self.type = search_type
         self.per_city = per_city
@@ -263,6 +271,17 @@ class _SearchRun:
             self.comparison["checked_at"] = now
             self.comparison["finished_at"] = now
 
+    def settle_comparison(self) -> bool:
+        """Close the comparison to cancels; True when a cancel came first.
+
+        The end status is fixed here, so a cancel arriving later gets 409 and
+        browser and history show the same status.
+        """
+        with self._lock:
+            cancel = self._comparison_cancel
+            self._comparison_cancel = None
+            return cancel is not None and cancel.is_set()
+
     def cancel_comparison(self) -> bool:
         """Ask the running comparison to stop; False when none is running."""
         with self._lock:
@@ -340,15 +359,15 @@ def _oneway_warnings(result: OnewayResult) -> tuple[str, ...]:
     )
 
 
-def _result_payload(result, plan: RoundtripPlan):
+def _result_payload(result, plan: RoundtripPlan, stale: StaleCheck):
     """The browser payload of a search result and its booking projection."""
     settings, per_city = plan.request.settings, plan.request.per_city
     pairs = confirmed_pairs(result, settings)
-    payload = pair_payload(pairs)
+    payload = pair_payload(pairs, stale)
     outbound = (
-        project_outbound_choices(result)
+        project_outbound_choices(result, stale)
         if isinstance(result, SearchResult)
-        else OutboundProjection(settings)
+        else OutboundProjection(settings, stale)
     )
     payload["outbound_choices"] = outbound.payload()
     payload["per_city"] = per_city
@@ -377,6 +396,14 @@ _FORM_FIELD = {"origins": "origin"}
 
 def _plan_settings(plan: RoundtripPlan | OnewayPlan) -> SearchSettings:
     return plan.settings if isinstance(plan, OnewayPlan) else plan.request.settings
+
+
+def _close_quietly(store: FlightStore) -> None:
+    """Close a job's store where another error or state is the answer already."""
+    try:
+        store.close()
+    except Exception:
+        logger.exception("Closing the cache failed")
 
 
 def _estimated_seconds(vendor_requests: int) -> int:
@@ -512,6 +539,16 @@ def _oneway_query(query: RoundtripQuery) -> OnewayQuery:
     )
 
 
+def _checked_duration(
+    key: str, parse: Callable[[str], timedelta], value: str
+) -> timedelta:
+    """``parse(value)``; its DurationError names the config key."""
+    try:
+        return parse(value)
+    except DurationError as exc:
+        raise DurationError(f"{key} {value!r}: {exc}") from exc
+
+
 def create_app(
     defaults: RoundtripQuery,
     *,
@@ -519,11 +556,24 @@ def create_app(
     search_runner=run_search,
     airport_loader=load_airports,
     cache_dir: Path | None = None,
-    cache_ttl: str = "12h",
+    cache_ttl: str = DEFAULT_CACHE_TTL,
+    stale_after: str = DEFAULT_STALE_AFTER,
     cache_enabled: bool = True,
     rolling_dates: bool = False,
 ) -> Flask:
-    """Create the loopback application and its in-process search registry."""
+    """Create the loopback application and its in-process search registry.
+
+    An invalid ``cache_ttl`` or ``stale_after`` raises ``store.DurationError``
+    naming the key here, before any search.
+    """
+    # Each job parses cache_ttl again; checked here, a bad value stops the start.
+    _checked_duration("cache_ttl", parse_cache_ttl, cache_ttl)
+    stale_age = _checked_duration("stale_after", parse_stale_after, stale_after)
+
+    def stale() -> StaleCheck:
+        """The stale check of a result built now."""
+        return flight_store.stale_check(stale_age)
+
     app = Flask(__name__, static_folder="web_assets", static_url_path="/assets")
     app.config.update(
         MAX_CONTENT_LENGTH=16 * 1024, TRUSTED_HOSTS=["localhost", "127.0.0.1"]
@@ -593,6 +643,15 @@ def create_app(
             },
         )
 
+    def open_resources() -> tuple[FlightStore, RequestBudget]:
+        """The store and an unlimited budget of one job; each job opens its own."""
+        return search_setup.create_search_resources(
+            cache_dir=cache_dir,
+            cache_ttl=cache_ttl,
+            cache_enabled=cache_enabled,
+            request_limit=None,
+        )
+
     @app.post("/api/estimate")
     def estimate_search():
         return search_submission(estimate=True)
@@ -639,18 +698,16 @@ def create_app(
                     airline_source="airlines",
                 )
             )
-            cache, budget = search_setup.create_search_resources(
-                cache_dir=cache_dir,
-                cache_ttl=cache_ttl,
-                cache_enabled=cache_enabled,
-                request_limit=None,
-            )
+            cache, budget = open_resources()
             if estimate:
-                requests = (
-                    oneway.uncached_requests(plan, cache)
-                    if isinstance(plan, OnewayPlan)
-                    else roundtrip.uncached_requests(plan, cache)
-                )
+                try:
+                    requests = (
+                        oneway.uncached_requests(plan, cache)
+                        if isinstance(plan, OnewayPlan)
+                        else roundtrip.uncached_requests(plan, cache)
+                    )
+                finally:
+                    cache.close()
                 # The browser shows the warnings at the destination field
                 # before the search (ADR 0016, decision 5).
                 return jsonify(
@@ -660,12 +717,11 @@ def create_app(
                 )
         except ValueError as exc:
             return jsonify(_input_error(exc)), 400
-        except AirportDataError as exc:
+        except (AirportDataError, StoreError) as exc:
             return jsonify(error=str(exc)), 500
 
         search_id = uuid4().hex
         run = _SearchRun(
-            cache,
             plan,
             search_type,
             max(1, query.per_city),
@@ -676,17 +732,24 @@ def create_app(
 
         def execute() -> None:
             try:
-                if isinstance(plan, OnewayPlan):
-                    execute_oneway(plan)
-                else:
-                    execute_roundtrip(plan)
+                try:
+                    ending = (
+                        execute_oneway(plan)
+                        if isinstance(plan, OnewayPlan)
+                        else execute_roundtrip(plan)
+                    )
+                finally:
+                    # A kept run holds no connection (ADR 0009), so the store
+                    # closes before the run shows its end.
+                    cache.close()
+                run.finish(**ending)
             except SearchCancelled:
                 run.finish(status="cancelled")
             except Exception as exc:
                 logger.exception("Browser search failed")
                 run.finish(status="error", error=str(exc) or type(exc).__name__)
 
-        def execute_oneway(plan: OnewayPlan) -> None:
+        def execute_oneway(plan: OnewayPlan) -> dict[str, Any]:
             started = monotonic()
             logger.debug(
                 "One-way plan: %s · %s to %s · %d departure days, %d destinations · "
@@ -718,14 +781,16 @@ def create_app(
                 cache.stats.writes,
                 len(result.failures),
             )
-            run.finish(
-                status="done",
-                result=build_oneway_view(result, plan=plan, per_city=run.per_city),
-                result_source=result,
-                warnings=warnings,
-            )
+            return {
+                "status": "done",
+                "result": build_oneway_view(
+                    result, plan=plan, per_city=run.per_city, stale=stale()
+                ),
+                "result_source": result,
+                "warnings": warnings,
+            }
 
-        def execute_roundtrip(plan: RoundtripPlan) -> None:
+        def execute_roundtrip(plan: RoundtripPlan) -> dict[str, Any]:
             started = monotonic()
             search_request = plan.request
             logger.debug(
@@ -748,7 +813,7 @@ def create_app(
                 progress=run,
                 cancel=run.cancel,
             )
-            results, outbound = _result_payload(result, plan)
+            results, outbound = _result_payload(result, plan, stale())
             # The warnings of the plan went with the estimate (ADR 0016,
             # decision 5); the status keeps those of failed requests.
             failures = run.snapshot().get("discovery_failures", 0)
@@ -768,13 +833,13 @@ def create_app(
                 cache.stats.writes,
                 failures,
             )
-            run.finish(
-                status="done",
-                result=results,
-                outbound=outbound,
-                result_source=result if isinstance(result, SearchResult) else None,
-                warnings=warnings,
-            )
+            return {
+                "status": "done",
+                "result": results,
+                "outbound": outbound,
+                "result_source": result if isinstance(result, SearchResult) else None,
+                "warnings": warnings,
+            }
 
         Thread(target=execute, name=f"search-{search_id[:8]}", daemon=True).start()
         return jsonify(id=search_id), 202
@@ -901,26 +966,70 @@ def create_app(
         with comparison_lock:
             if comparison_owner is not None:
                 return jsonify(error="A market comparison is already running."), 409
-            cancel = run.begin_comparison(
-                target.summary(),
-                len(markets),
-                plan.requests,
-                vendor_requests,
-                estimated_seconds,
-                passes=plan.passes,
-                currency=settings.currency,
-            )
-            if cancel is None:
-                return jsonify(error="A market comparison is already running."), 409
             comparison_owner = search_id
 
-        def execute() -> None:
+        def release_slot() -> None:
             nonlocal comparison_owner
+            with comparison_lock:
+                if comparison_owner == search_id:
+                    comparison_owner = None
+
+        # The comparison's own store for its history, opened before 202 like
+        # every job's (ADR 0017); an unusable cache refuses the start.
+        try:
+            history, _ = open_resources()
+        except StoreError as exc:
+            release_slot()
+            return jsonify(error=str(exc)), 500
+        cancel = run.begin_comparison(
+            target.summary(),
+            len(markets),
+            plan.requests,
+            vendor_requests,
+            estimated_seconds,
+            passes=plan.passes,
+            currency=settings.currency,
+        )
+        if cancel is None:
+            _close_quietly(history)
+            release_slot()
+            return jsonify(error="A market comparison is already running."), 409
+        attempt_id = uuid4()
+        started_at = datetime.now(UTC)
+
+        def save_history(
+            results: Sequence[market_compare.MarketResult],
+            status: str,
+            finished_at: datetime,
+            errors: dict[str, str | None],
+        ) -> bool:
+            """Append the comparison once; False when that failed (logged)."""
+            if not results:
+                return True
             try:
-                streamed: dict[str, market_compare.MarketResult] = {}
+                history.put_market_comparison(
+                    market_compare.history_record(
+                        target,
+                        results,
+                        settings,
+                        attempt_id=attempt_id,
+                        status=status,
+                        thorough=thorough,
+                        started_at=started_at,
+                        finished_at=finished_at,
+                        planned_markets=len(markets),
+                        errors=errors,
+                    )
+                )
+            except Exception:
+                logger.exception("Market comparison not saved to history")
+                return False
+            return True
+
+        def execute() -> None:
+            try:
 
                 def progress(result: market_compare.MarketResult) -> None:
-                    streamed[result.code] = result
                     run.comparison_update(
                         market_compare.market_payload(result, target, settings)
                     )
@@ -945,7 +1054,7 @@ def create_app(
                         progress=progress,
                         on_phase=run.comparison_phase,
                     )
-                    if cancel.is_set():
+                    if run.settle_comparison():
                         status = "cancelled"
                     elif results and all(
                         result.status == "failed" for result in results
@@ -954,17 +1063,21 @@ def create_app(
                         error = "No market could be compared."
                 except Exception as exc:
                     logger.exception("Market comparison failed")
+                    run.settle_comparison()
                     status = "error"
                     error = str(exc) or type(exc).__name__
-                    results = list(streamed.values())
+                    # The job owns its results: what it accepted before the
+                    # error, a confirmed outbound of an unfinished market too.
+                    results = list(job.observed_results()) if job else []
                 finally:
                     if job is not None:
                         vendor_error = job.vendor_error
                         shopping_error = job.shopping_error
+                finished_at = datetime.now(UTC)
 
                 try:
                     live = run.snapshot().get("comparison") or {}
-                    payload = market_compare.comparison_payload(
+                    payload: dict[str, Any] = market_compare.comparison_payload(
                         target,
                         results,
                         settings,
@@ -981,26 +1094,62 @@ def create_app(
                     )
                 except Exception as exc:
                     logger.exception("Market comparison finalisation failed")
+                    # Browser and history both end as error.
+                    status = "error"
+                    error = str(exc) or type(exc).__name__
                     payload = {
                         "status": "error",
                         "phase": "done",
-                        "error": str(exc) or type(exc).__name__,
+                        "error": error,
                         "winner": None,
                         "current": settings.country,
                         "checked_at": datetime.now(UTC).isoformat(),
                     }
 
+                if history.active:
+                    saved = save_history(
+                        results,
+                        status,
+                        finished_at,
+                        {
+                            "error": error,
+                            "shopping_error": shopping_error,
+                            "vendor_error": vendor_error,
+                        },
+                    )
+                    payload["history_save_failed"] = not saved
+                # A finished job holds no connection (ADR 0009), so the store
+                # closes before the comparison shows its end. A failing close
+                # is only logged: the browser keeps the status of the stored
+                # head.
+                _close_quietly(history)
                 run.comparison_finish(payload)
             finally:
-                with comparison_lock:
-                    if comparison_owner == search_id:
-                        comparison_owner = None
+                # Closed already unless the job broke off before its end.
+                _close_quietly(history)
+                release_slot()
 
-        Thread(
-            target=execute,
-            name=f"market-compare-{search_id[:8]}",
-            daemon=True,
-        ).start()
+        try:
+            Thread(
+                target=execute,
+                name=f"market-compare-{search_id[:8]}",
+                daemon=True,
+            ).start()
+        except Exception as exc:
+            logger.exception("Market comparison could not start")
+            _close_quietly(history)
+            run.settle_comparison()
+            run.comparison_finish(
+                {
+                    "status": "error",
+                    "phase": "done",
+                    "error": str(exc) or type(exc).__name__,
+                    "winner": None,
+                    "current": settings.country,
+                }
+            )
+            release_slot()
+            return jsonify(error="The market comparison could not start."), 500
         return jsonify(
             status="running",
             target=target.summary(),
@@ -1077,12 +1226,17 @@ def create_app(
             return jsonify(error="City not found."), 404
         except DeepSearchError as exc:
             return jsonify(error=str(exc)), 400
+        try:
+            # Its own store: the run's store closed when the run ended.
+            cache, budget = open_resources()
+        except StoreError as exc:
+            return jsonify(error=str(exc)), 500
         cancel = run.begin_action(city_key, job.requests)
         if cancel is None:
+            cache.close()
             return jsonify(error="A deep search of this city is running."), 409
 
         def execute() -> None:
-            budget = RequestBudget(None)
             done = 0
             error = None
 
@@ -1095,7 +1249,7 @@ def create_app(
                 try:
                     fetched = job.run(
                         run.result,
-                        cache=run.cache,
+                        cache=cache,
                         budget=budget,
                         cancel=cancel,
                         progress=progress,
@@ -1106,6 +1260,17 @@ def create_app(
                     fetched = exc.options
                     cause = exc.__cause__
                     error = str(cause) or type(cause).__name__
+                finally:
+                    # A finished job holds no connection (ADR 0009), so the
+                    # store closes before the deep search shows its end.
+                    try:
+                        cache.close()
+                    except Exception as exc:
+                        # What it fetched is kept (ADR 0009) and an earlier
+                        # error stays the answer.
+                        logger.exception("Closing the cache failed")
+                        if error is None:
+                            error = str(exc) or type(exc).__name__
                 with run.loading:
                     merged = job.merge(run.result, fetched)
                     warnings = None
@@ -1113,12 +1278,12 @@ def create_app(
                         # a one-way plan plans a one-way deep search
                         assert isinstance(merged, OnewayResult)
                         payload = build_oneway_view(
-                            merged, plan=run.plan, per_city=run.per_city
+                            merged, plan=run.plan, per_city=run.per_city, stale=stale()
                         )
                         outbound = None
                         warnings = _oneway_warnings(merged)
                     else:
-                        payload, outbound = _result_payload(merged, run.plan)
+                        payload, outbound = _result_payload(merged, run.plan, stale())
                     logger.debug(
                         "Deep search %s for %s loaded · requests: %d",
                         fields["kind"],

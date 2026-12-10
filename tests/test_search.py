@@ -18,11 +18,11 @@ from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
 
 from flight_search import fli_api
-from flight_search.cache import Cache
 from flight_search.combine import FlightOption, LegInfo
 from flight_search.config import SearchSettings
 from flight_search.dates import DatePair
 from flight_search.fli_api import RequestBudget
+from flight_search.store import open_store
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 ORIGINS = ("FRA", "STR")
@@ -68,7 +68,7 @@ def _run(monkeypatch, tmp_path, **changes):
     request = _request(**changes)
     # ttl 0: the cache is off, so every fetch costs one request.
     result = run_search(
-        request, cache=Cache(directory=tmp_path, ttl=timedelta(0)), budget=budget
+        request, cache=open_store(tmp_path, ttl=timedelta(0)), budget=budget
     )
     return request, result, budget
 
@@ -473,7 +473,7 @@ def test_cancel_during_last_discovery_fetch_never_starts_confirmation(tmp_path):
     with pytest.raises(SearchCancelled):
         run_search(
             _request(batch_size=10),
-            cache=Cache(tmp_path, timedelta(0)),
+            cache=open_store(tmp_path, ttl=timedelta(0)),
             budget=RequestBudget(None),
             progress=progress,
             cancel=cancel,
@@ -508,7 +508,7 @@ def test_cancel_with_two_workers_leaves_the_other_discovery_fetches_queued(tmp_p
     with pytest.raises(SearchCancelled):
         run_search(
             _request(concurrency=2),
-            cache=Cache(tmp_path, timedelta(0)),
+            cache=open_store(tmp_path, ttl=timedelta(0)),
             budget=RequestBudget(None),
             cancel=cancel,
             transport=transport,
