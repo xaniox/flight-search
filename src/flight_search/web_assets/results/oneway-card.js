@@ -1,10 +1,11 @@
 import FlightCard from './flight-card.js';
 import { openMarketCompare, useStore } from '../store.js';
 import { countLabel, dateLabel, money } from '../format.js';
+import { PriceAge } from './trip-parts.js';
 
 export default {
   name: 'OnewayCard',
-  components: { FlightCard },
+  components: { FlightCard, PriceAge },
   props: { row: Object },
   setup(props) {
     const store = useStore();
@@ -24,6 +25,10 @@ export default {
       <template #heading>
         <strong>{{ dateLabel(row.date) }}</strong>
         <small>{{ countLabel(row.keys.stops, 'stop', 'stops') }}</small>
+        <price-age
+          v-if="row.option.stale"
+          :fetched-at="row.option.fetched_at"
+        />
         <strong class="price">
           {{ money(row.keys.price, row.option.currency) }}
         </strong>

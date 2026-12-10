@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 
 from flight_search.airports import CityGroup, build_city_groups
+from flight_search.combine import StaleCheck, never_stale
 from flight_search.coverage import cell_state
 from flight_search.dates import DatePair
 from flight_search.oneway import OnewayPlan, OnewayResult
@@ -34,6 +35,7 @@ def build_oneway_view(
     *,
     plan: OnewayPlan,
     per_city: int,
+    stale: StaleCheck = never_stale,
 ) -> dict:
     """Combine the one-way list with prices and coverage by origin and day.
 
@@ -75,7 +77,7 @@ def build_oneway_view(
             rows[city.key] = cells
         matrix[origin] = rows
 
-    view = oneway_results(result, plan.settings)
+    view = oneway_results(result, plan.settings, stale)
     visible_cities = {city["key"] for city in view["cities"]}
     for city in destinations:
         if city.key not in visible_cities:

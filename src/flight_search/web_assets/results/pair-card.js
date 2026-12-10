@@ -159,6 +159,8 @@ export default {
           :total="chosen.keys.price"
           :surcharge="chosen.keys.price - minimum"
           :currency="currency"
+          :stale="chosen.stale"
+          :fetched-at="chosen.fetched_at"
         />
         <button class="outline compare-btn" type="button" @click.stop="compare">
           Compare markets

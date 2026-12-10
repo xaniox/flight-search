@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import _thread
 import json
+import re
 import time
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 from airport_factory import airport
-from cache_db import fetch_count
+from cache_db import age, fetch_count
 from fake_flights import (
     empty_detail_results,
     fake_detail_results,
@@ -32,7 +33,7 @@ from fake_flights import (
 )
 from test_cli_golden import AIRPORTS as ROUNDTRIP_AIRPORTS
 from test_cli_golden import BASE_ARGS as ROUNDTRIP_BASE
-from test_cli_golden import FrozenDate, _check_golden
+from test_cli_golden import FrozenDate, _check_golden, freeze_clock
 
 from flight_search import cli
 
@@ -384,18 +385,86 @@ def test_output_below_a_regular_file_reports_an_error(
 ROUNDTRIP = ("roundtrip", *BASE[1:])
 
 
-@pytest.mark.parametrize("base", [BASE, ROUNDTRIP], ids=["oneway", "roundtrip"])
-@pytest.mark.parametrize("dry_run", [(), ("--dry-run",)], ids=["run", "dry-run"])
-@pytest.mark.parametrize("ttl", ["1e100h", "bogus", "-1h", "800000d"])
-def test_invalid_cache_ttl_reports_an_error(
-    cache_dir, capsys, transport, base, dry_run, ttl
+INVALID_DURATIONS = [
+    *(("--cache-ttl", value) for value in ("1e100h", "bogus", "-1h", "800000d")),
+    # Only a positive age marks prices; 0, off and none turn nothing off.
+    *(("--stale-after", value) for value in ("bogus", "0", "off", "none")),
+]
+
+
+# Every value on the run of oneway; one value per option on each other command
+# and mode, since each command parses both options at its own call site.
+@pytest.mark.parametrize(
+    ("command", "mode", "option", "value"),
+    [
+        *(("oneway", "run", option, value) for option, value in INVALID_DURATIONS),
+        *(
+            (command, mode, option, "bogus")
+            for option in ("--cache-ttl", "--stale-after")
+            for command, mode in (
+                ("oneway", "dry-run"),
+                ("roundtrip", "run"),
+                ("roundtrip", "dry-run"),
+            )
+        ),
+    ],
+)
+def test_an_invalid_duration_reports_an_error(
+    cache_dir, capsys, transport, command, mode, option, value
 ):
-    code = _run(cache_dir, "--dest", "PMI", f"--cache-ttl={ttl}", *dry_run, base=base)
+    base = {"oneway": BASE, "roundtrip": ROUNDTRIP}[command]
+    dry_run = ("--dry-run",) if mode == "dry-run" else ()
+    code = _run(cache_dir, "--dest", "PMI", f"{option}={value}", *dry_run, base=base)
 
     assert code == 2
     err = capsys.readouterr().err
-    assert f"Error: --cache-ttl '{ttl}'" in err
+    assert f"Error: {option} '{value}'" in err
     assert transport.calls == []
+
+
+@pytest.mark.parametrize(
+    ("base", "extra", "aged_day"),
+    [
+        (BASE, ("--countries", "IT", "--verbose"), SAT),
+        (ROUNDTRIP, ("--countries", "IT"), None),
+    ],
+    ids=["oneway-verbose", "roundtrip"],
+)
+@pytest.mark.parametrize("stale_after", ["1h", "48h"])
+def test_a_price_older_than_stale_after_is_marked(
+    cache_dir, capsys, base, extra, aged_day, stale_after
+):
+    """The fetches of ``aged_day``, or all of them for None, lie two hours back.
+    Each result's head line, in one-way ``--verbose`` also each further flight
+    of a city, ends with the mark exactly when its own flights include an aged
+    one and ``--stale-after`` is shorter. The round trip's mixed table is the
+    golden ``stale.txt``."""
+    assert _run(cache_dir, *extra, base=base) == 0
+    capsys.readouterr()
+    if aged_day is None:
+        age(cache_dir, by=timedelta(hours=2))
+    else:
+        age(cache_dir, "day = ?", (aged_day.isoformat(),), by=timedelta(hours=2))
+
+    assert _run(cache_dir, *extra, f"--stale-after={stale_after}", base=base) == 0
+
+    # Each price line with the flight rows below it, up to the next price line.
+    blocks: list[tuple[str, list[str]]] = []
+    for line in capsys.readouterr().out.splitlines():
+        if re.match(r"\s*(\d+\s+)?€\d", line):
+            blocks.append((line, []))
+        elif blocks:
+            blocks[-1][1].append(line)
+    assert len(blocks) > 1
+    shown_day = aged_day and f"{aged_day:%a %d.%m.}"
+    expected = [
+        stale_after == "1h"
+        and (shown_day is None or any(shown_day in row for row in rows))
+        for _, rows in blocks
+    ]
+    assert [line.endswith(" · stale price") for line, _ in blocks] == expected
+    mixed = stale_after == "1h" and aged_day is not None
+    assert set(expected) == ({True, False} if mixed else {stale_after == "1h"})
 
 
 def test_the_cheapest_flight_of_each_city_is_shown_with_local_times(cache_dir, capsys):
@@ -674,6 +743,7 @@ def test_named_config_region_is_chosen_by_name(cache_dir, transport, xdg_config_
 MARKET_AND_CACHE_CONFIG = """
 cache_dir = "{cache}"
 cache_ttl = "2d"
+stale_after = "6h"
 cache = false
 currency = "USD"
 country = "US"
@@ -696,6 +766,7 @@ def test_config_gives_the_cache_and_market_keys(tmp_path, xdg_config_home):
 
     assert args.cache_dir == cache
     assert args.cache_ttl == "2d"
+    assert args.stale_after == "6h"
     assert args.cache is False
     assert (args.currency, args.country, args.language) == ("USD", "US", "en")
 
@@ -709,11 +780,13 @@ def test_command_line_beats_the_cache_and_market_keys_of_the_config(
 
     args = _parsed_oneway(
         *("--cache-dir", str(tmp_path / "flag"), "--cache-ttl", "1h", "--cache"),
+        *("--stale-after", "2h"),
         *("--currency", "CHF", "--country", "CH", "--language", "fr"),
     )
 
     assert args.cache_dir == tmp_path / "flag"
     assert args.cache_ttl == "1h"
+    assert args.stale_after == "2h"
     assert args.cache is True
     assert (args.currency, args.country, args.language) == ("CHF", "CH", "fr")
 
@@ -824,7 +897,8 @@ GOLDEN_CASES = {
 
 
 @pytest.mark.parametrize("case", sorted(GOLDEN_CASES))
-def test_oneway_output_matches_golden(case, cache_dir, capsys):
+def test_oneway_output_matches_golden(case, cache_dir, capsys, monkeypatch):
+    freeze_clock(monkeypatch)
     code = cli.main([*BASE, "--cache-dir", str(cache_dir), *GOLDEN_CASES[case]])
 
     captured = capsys.readouterr()

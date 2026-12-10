@@ -20,7 +20,8 @@ kept nothing.
    airports, day, direction, time window and search settings, without a
    search phase, so all search modes share it.
 3. **Nothing is deleted.** Every successful fetch, also an empty one, is
-   appended. `cache_ttl` limits how old an answer may be to be reused.
+   appended. `cache_ttl` limits how old an answer may be to be reused, and
+   `stale_after` when a price is shown as stale.
    Without a cache (`--no-cache`, a TTL of 0) nothing is read or written.
 4. **The flight dataclasses are the schema**, validated and serialised by
    pydantic for the cache and every output. A stored answer this code can
