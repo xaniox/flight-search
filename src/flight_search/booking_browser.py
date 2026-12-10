@@ -16,7 +16,8 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import dataclass, replace
-from typing import Any, Protocol
+from datetime import UTC, datetime
+from typing import Any, Literal, Protocol
 
 from flight_search import fli_api, links
 from flight_search.combine import FlightOption
@@ -50,8 +51,28 @@ class BookingItem:
 
 
 @dataclass(frozen=True, slots=True)
+class BookingPageObservation:
+    """One evaluated load of a booking page, kept for the market history.
+
+    ``page_no`` counts the loads of one leg from 1; ``offers`` are all parsed
+    vendor rows of this load in page order. ``outcome`` is ``parsed`` (also
+    without an offer), ``no_response`` or ``failed`` with ``error``.
+    """
+
+    page_no: int
+    finished_at: datetime
+    outcome: Literal["parsed", "no_response", "failed"]
+    offers: tuple[fli_api.VendorOffer, ...]
+    error: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class BrowserBooking:
-    """The cheapest bookable vendor found for one leg."""
+    """The cheapest bookable vendor found for one leg.
+
+    ``pages`` holds every load, ``chosen`` the (page_no, position) of the
+    offer behind the price; the first of equally cheap offers wins.
+    """
 
     status: str  # "full" | "partial" | "failed"
     price: float | None = None
@@ -61,6 +82,8 @@ class BrowserBooking:
     fare_name: str | None = None
     booking_url: str | None = None
     error: str | None = None
+    pages: tuple[BookingPageObservation, ...] = ()
+    chosen: tuple[int, int] | None = None
 
 
 class Cancellation(Protocol):
@@ -103,14 +126,10 @@ def choose_vendor(
     Options in another currency or without a price cannot be compared, so they
     are skipped. A page with no usable option still loaded, hence ``partial``.
     """
-    usable = [
-        option
-        for option in options
-        if option.price is not None and option.currency == currency
-    ]
-    if not usable:
+    index = _cheapest(options, currency)
+    if index is None:
         return BrowserBooking("partial")
-    best = min(usable, key=lambda option: option.price)
+    best = options[index]
     return BrowserBooking(
         "full",
         price=best.price,
@@ -119,6 +138,33 @@ def choose_vendor(
         airline_direct=best.airline_direct,
         fare_name=best.fare_name,
         booking_url=best.booking_url,
+    )
+
+
+def _cheapest(options: Sequence[fli_api.VendorOffer], currency: str) -> int | None:
+    """The index of the first cheapest priced option in ``currency``."""
+    usable = [
+        index
+        for index, option in enumerate(options)
+        if option.price is not None and option.currency == currency
+    ]
+    if not usable:
+        return None
+    return min(usable, key=lambda index: options[index].price)
+
+
+def _observation(
+    page_no: int,
+    outcome: Literal["parsed", "no_response", "failed"],
+    offers: tuple[fli_api.VendorOffer, ...],
+    error: str | None,
+) -> BookingPageObservation:
+    return BookingPageObservation(
+        page_no=page_no,
+        finished_at=datetime.now(UTC),
+        outcome=outcome,
+        offers=offers,
+        error=error,
     )
 
 
@@ -301,12 +347,16 @@ class BookingBrowser:
         self, browser: Any, item: BookingItem, cancel: Cancellation
     ) -> BrowserBooking:
         options: list[fli_api.VendorOffer] = []
+        # Where each merged option came from: (page_no, position on its page).
+        located: list[tuple[int, int]] = []
+        pages: list[BookingPageObservation] = []
         saw_body = False
         last_error: str | None = None
         booking = BrowserBooking("failed", error="no booking response")
         for attempt in range(1 + self.reloads):
             if cancel.is_set():
                 break
+            page_no = attempt + 1
             try:
                 context = await browser.new_context(
                     locale=self._locale,
@@ -316,6 +366,7 @@ class BookingBrowser:
             except Exception as exc:  # noqa: BLE001 - a later load keeps earlier rows
                 logger.debug("Could not open booking context: %s", exc)
                 last_error = f"{type(exc).__name__}: {exc}"
+                pages.append(_observation(page_no, "failed", (), last_error))
                 continue
             try:
                 socs = fli_api.socs_cookie()
@@ -333,21 +384,42 @@ class BookingBrowser:
                 page = await context.new_page()
                 body = await self.loader(page, item, self.timeout)
                 saw_body = saw_body or bool(body)
-                options.extend(parse_booking_options(body))
-                booking = choose_vendor(options, self.settings.currency)
+                offers = tuple(parse_booking_options(body))
+                outcome = "parsed" if body else "no_response"
+                pages.append(_observation(page_no, outcome, offers, None))
+                located.extend((page_no, position) for position in range(len(offers)))
+                options.extend(offers)
+                booking = self._choose(options, located)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - a later load keeps earlier rows
                 logger.debug("Booking load %d failed: %s", attempt + 1, exc)
                 last_error = f"{type(exc).__name__}: {exc}"
+                pages.append(_observation(page_no, "failed", (), last_error))
             finally:
                 with suppress(Exception):
                     await context.close()
             if not self._needs_reload(booking, options):
                 break
         if not saw_body:
-            return BrowserBooking("failed", error=last_error or "no booking response")
-        return booking
+            return BrowserBooking(
+                "failed",
+                error=last_error or "no booking response",
+                pages=tuple(pages),
+            )
+        return replace(booking, pages=tuple(pages))
+
+    def _choose(
+        self,
+        options: Sequence[fli_api.VendorOffer],
+        located: Sequence[tuple[int, int]],
+    ) -> BrowserBooking:
+        """The vendor choice over all loads so far, with the offer's place."""
+        booking = choose_vendor(options, self.settings.currency)
+        index = _cheapest(options, self.settings.currency)
+        if index is None:
+            return booking
+        return replace(booking, chosen=located[index])
 
     def _needs_reload(
         self, booking: BrowserBooking, options: Sequence[fli_api.VendorOffer]

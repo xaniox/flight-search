@@ -24,11 +24,13 @@ only airline-direct rows, and reloading can reveal more or cheaper vendors.
   positioned offscreen. Headless is not supported.
 - Keep the existing shopping search for exact physical-itinerary matching and
   market availability. The browser phase only fetches vendor prices.
-- The shopping phase calls `fli_api.detail_results` directly and deliberately
-  **bypasses the disk cache** (ADR 0005): fresh prices are the purpose of the
+- The shopping phase calls `fli_api.detail_results` directly and **never
+  reads the cache** (ADR 0005): fresh prices are the purpose of the
   comparison, so a restart inside the cache TTL sends the shopping requests
   again. The estimate names that cost; a comparison still starts above
-  `max_requests`, because the user asked for it explicitly.
+  `max_requests`, because the user asked for it explicitly. With the cache on,
+  each comparison with at least one finished market is appended to the
+  history (ADR 0017).
 - For every vendor-eligible market leg, load the exact booking URL through
   `links.leg_url`, capture **all** `GetBookingResults` responses, and parse
   them in `fli_api.py` (the only module importing `fli`).
