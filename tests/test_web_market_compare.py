@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from time import monotonic, sleep
 
 import pytest
@@ -10,7 +11,8 @@ from test_web import start_search, wait_for_final_state
 from test_web_deep_search import browser_client
 
 from flight_search import market_compare
-from flight_search.booking_browser import BrowserBooking
+from flight_search.booking_browser import BookingPageObservation, BrowserBooking
+from flight_search.fli_api import VendorOffer
 from flight_search.markets import Market
 
 MARKET_DE = Market("DE", "Germany")
@@ -21,16 +23,29 @@ class FakeBookingBrowser:
     def __init__(self, settings, **kwargs):
         self.settings = settings
 
+    def booking(self):
+        """A full confirmation: one parsed page whose only offer was chosen."""
+        page = BookingPageObservation(
+            page_no=1,
+            finished_at=datetime.now(UTC),
+            outcome="parsed",
+            offers=(VendorOffer("Test OTA", 80.0, "EUR", False),),
+            error=None,
+        )
+        return BrowserBooking(
+            "full",
+            price=80.0,
+            currency="EUR",
+            vendor="Test OTA",
+            airline_direct=False,
+            pages=(page,),
+            chosen=(1, 0),
+        )
+
     def price_many(self, items, *, cancel, progress):
         bookings = []
         for item in items:
-            booking = BrowserBooking(
-                "full",
-                price=80.0,
-                currency="EUR",
-                vendor="Test OTA",
-                airline_direct=False,
-            )
+            booking = self.booking()
             bookings.append(booking)
             progress(item, booking)
         return bookings

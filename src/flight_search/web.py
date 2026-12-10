@@ -261,6 +261,17 @@ class _SearchRun:
             self.comparison["checked_at"] = now
             self.comparison["finished_at"] = now
 
+    def settle_comparison(self) -> bool:
+        """Close the comparison to cancels; True when a cancel came first.
+
+        The end status is fixed here, so a cancel arriving later gets 409 and
+        browser and history show the same status.
+        """
+        with self._lock:
+            cancel = self._comparison_cancel
+            self._comparison_cancel = None
+            return cancel is not None and cancel.is_set()
+
     def cancel_comparison(self) -> bool:
         """Ask the running comparison to stop; False when none is running."""
         with self._lock:
@@ -375,6 +386,14 @@ _FORM_FIELD = {"origins": "origin"}
 
 def _plan_settings(plan: RoundtripPlan | OnewayPlan) -> SearchSettings:
     return plan.settings if isinstance(plan, OnewayPlan) else plan.request.settings
+
+
+def _close_quietly(store: FlightStore) -> None:
+    """Close a job's store where another error or state is the answer already."""
+    try:
+        store.close()
+    except Exception:
+        logger.exception("Closing the cache failed")
 
 
 def _estimated_seconds(vendor_requests: int) -> int:
@@ -912,26 +931,70 @@ def create_app(
         with comparison_lock:
             if comparison_owner is not None:
                 return jsonify(error="A market comparison is already running."), 409
-            cancel = run.begin_comparison(
-                target.summary(),
-                len(markets),
-                plan.requests,
-                vendor_requests,
-                estimated_seconds,
-                passes=plan.passes,
-                currency=settings.currency,
-            )
-            if cancel is None:
-                return jsonify(error="A market comparison is already running."), 409
             comparison_owner = search_id
 
-        def execute() -> None:
+        def release_slot() -> None:
             nonlocal comparison_owner
+            with comparison_lock:
+                if comparison_owner == search_id:
+                    comparison_owner = None
+
+        # The comparison's own store for its history, opened before 202 like
+        # every job's (ADR 0017); an unusable cache refuses the start.
+        try:
+            history, _ = open_resources()
+        except StoreError as exc:
+            release_slot()
+            return jsonify(error=str(exc)), 500
+        cancel = run.begin_comparison(
+            target.summary(),
+            len(markets),
+            plan.requests,
+            vendor_requests,
+            estimated_seconds,
+            passes=plan.passes,
+            currency=settings.currency,
+        )
+        if cancel is None:
+            _close_quietly(history)
+            release_slot()
+            return jsonify(error="A market comparison is already running."), 409
+        attempt_id = uuid4()
+        started_at = datetime.now(UTC)
+
+        def save_history(
+            results: Sequence[market_compare.MarketResult],
+            status: str,
+            finished_at: datetime,
+            errors: dict[str, str | None],
+        ) -> bool:
+            """Append the comparison once; False when that failed (logged)."""
+            if not results:
+                return True
             try:
-                streamed: dict[str, market_compare.MarketResult] = {}
+                history.put_market_comparison(
+                    market_compare.history_record(
+                        target,
+                        results,
+                        settings,
+                        attempt_id=attempt_id,
+                        status=status,
+                        thorough=thorough,
+                        started_at=started_at,
+                        finished_at=finished_at,
+                        planned_markets=len(markets),
+                        errors=errors,
+                    )
+                )
+            except Exception:
+                logger.exception("Market comparison not saved to history")
+                return False
+            return True
+
+        def execute() -> None:
+            try:
 
                 def progress(result: market_compare.MarketResult) -> None:
-                    streamed[result.code] = result
                     run.comparison_update(
                         market_compare.market_payload(result, target, settings)
                     )
@@ -956,7 +1019,7 @@ def create_app(
                         progress=progress,
                         on_phase=run.comparison_phase,
                     )
-                    if cancel.is_set():
+                    if run.settle_comparison():
                         status = "cancelled"
                     elif results and all(
                         result.status == "failed" for result in results
@@ -965,17 +1028,21 @@ def create_app(
                         error = "No market could be compared."
                 except Exception as exc:
                     logger.exception("Market comparison failed")
+                    run.settle_comparison()
                     status = "error"
                     error = str(exc) or type(exc).__name__
-                    results = list(streamed.values())
+                    # The job owns its results: what it accepted before the
+                    # error, a confirmed outbound of an unfinished market too.
+                    results = list(job.observed_results()) if job else []
                 finally:
                     if job is not None:
                         vendor_error = job.vendor_error
                         shopping_error = job.shopping_error
+                finished_at = datetime.now(UTC)
 
                 try:
                     live = run.snapshot().get("comparison") or {}
-                    payload = market_compare.comparison_payload(
+                    payload: dict[str, Any] = market_compare.comparison_payload(
                         target,
                         results,
                         settings,
@@ -992,26 +1059,62 @@ def create_app(
                     )
                 except Exception as exc:
                     logger.exception("Market comparison finalisation failed")
+                    # Browser and history both end as error.
+                    status = "error"
+                    error = str(exc) or type(exc).__name__
                     payload = {
                         "status": "error",
                         "phase": "done",
-                        "error": str(exc) or type(exc).__name__,
+                        "error": error,
                         "winner": None,
                         "current": settings.country,
                         "checked_at": datetime.now(UTC).isoformat(),
                     }
 
+                if history.active:
+                    saved = save_history(
+                        results,
+                        status,
+                        finished_at,
+                        {
+                            "error": error,
+                            "shopping_error": shopping_error,
+                            "vendor_error": vendor_error,
+                        },
+                    )
+                    payload["history_save_failed"] = not saved
+                # A finished job holds no connection (ADR 0009), so the store
+                # closes before the comparison shows its end. A failing close
+                # is only logged: the browser keeps the status of the stored
+                # head.
+                _close_quietly(history)
                 run.comparison_finish(payload)
             finally:
-                with comparison_lock:
-                    if comparison_owner == search_id:
-                        comparison_owner = None
+                # Closed already unless the job broke off before its end.
+                _close_quietly(history)
+                release_slot()
 
-        Thread(
-            target=execute,
-            name=f"market-compare-{search_id[:8]}",
-            daemon=True,
-        ).start()
+        try:
+            Thread(
+                target=execute,
+                name=f"market-compare-{search_id[:8]}",
+                daemon=True,
+            ).start()
+        except Exception as exc:
+            logger.exception("Market comparison could not start")
+            _close_quietly(history)
+            run.settle_comparison()
+            run.comparison_finish(
+                {
+                    "status": "error",
+                    "phase": "done",
+                    "error": str(exc) or type(exc).__name__,
+                    "winner": None,
+                    "current": settings.country,
+                }
+            )
+            release_slot()
+            return jsonify(error="The market comparison could not start."), 500
         return jsonify(
             status="running",
             target=target.summary(),

@@ -194,6 +194,10 @@ def exercise(directory: Path, clock: Clock) -> None:
         assert flight_store.roundtrip(FARE) == (False, None)
         flight_store.put_roundtrip(FARE, 120.0)
         assert flight_store.roundtrip(FARE) == (True, 120.0)
+        # Imported here: the record types belong to the market history.
+        from market_records import comparison
+
+        flight_store.put_market_comparison(comparison())
     finally:
         flight_store.close()
 

@@ -3,7 +3,7 @@
 The statements live in ``sql/queries/*.sql`` and are called through aiosql
 only from this module; the schema steps in ``sql/migrations/*.sql`` run here
 too. A store belongs to one job: the command line opens one per run, the
-browser server one per run, estimate and deep search.
+browser server one per run, estimate, deep search and market comparison.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 import aiosql
 from pydantic import ValidationError
@@ -203,10 +204,241 @@ class CachedLeg:
     from_batch: bool
 
 
-def _option_row(fetch_id: int, position: int, option: FlightOption) -> dict:
+# --- market history records (ADR 0017) ----------------------------------------
+
+ComparisonKind = Literal["pair", "combination", "oneway"]
+ComparisonStatus = Literal["done", "cancelled", "error"]
+ShoppingStatus = Literal["priced", "not_seen", "currency_mismatch", "failed"]
+ConfirmationStatus = Literal["full", "partial", "none"]
+ShoppingFetchState = Literal["not_requested", "request_failed", "received"]
+VendorStatus = Literal["full", "partial", "failed"]
+PageOutcome = Literal["parsed", "no_response", "failed"]
+
+
+@dataclass(frozen=True, slots=True)
+class MarketVendorOfferRecord:
+    """One vendor offer of a booking page; vendor links are not kept."""
+
+    vendor: str | None
+    price: float
+    currency: str | None
+    airline_direct: bool
+    fare_name: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class MarketVendorPageRecord:
+    """One evaluated load of a booking page; ``page_no`` counts from 1."""
+
+    page_no: int
+    finished_at: datetime
+    outcome: PageOutcome
+    offers: tuple[MarketVendorOfferRecord, ...]
+    error: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class MarketLegRecord:
+    """One direction of a market: the shopping answer and the vendor check.
+
+    ``selected_position`` points into ``options``; ``chosen`` is the
+    (page_no, position) of the offer the comparison took.
+    """
+
+    direction: Direction
+    departure_hour: int | None
+    shopping_fetch_state: ShoppingFetchState
+    shopping_finished_at: datetime | None
+    shopping_status: ShoppingStatus
+    shopping_error: str | None
+    options: tuple[FlightOption, ...]
+    selected_position: int | None
+    vendor_status: VendorStatus | None
+    vendor_error: str | None
+    pages: tuple[MarketVendorPageRecord, ...]
+    chosen: tuple[int, int] | None
+
+
+@dataclass(frozen=True, slots=True)
+class MarketResultRecord:
+    """One market of a comparison as the result showed it at the end."""
+
+    market: str
+    name: str
+    status: ShoppingStatus
+    shopping_total: float | None
+    confirmed_total: float | None
+    ranking_total: float | None
+    confirmation_status: ConfirmationStatus
+    vendor_eligible: bool
+    legs: tuple[MarketLegRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MarketComparisonRecord:
+    """One market comparison with every market that finished."""
+
+    attempt_id: UUID
+    kind: ComparisonKind
+    status: ComparisonStatus
+    thorough: bool
+    started_at: datetime
+    finished_at: datetime
+    planned_markets: int
+    settings: SearchSettings
+    out_day: date
+    ret_day: date | None
+    target_out: FlightOption
+    target_ret: FlightOption | None
+    markets: tuple[MarketResultRecord, ...]
+    error: str | None
+    shopping_error: str | None
+    vendor_error: str | None
+
+
+def _seconds(moment: datetime) -> int:
+    return int(moment.timestamp())
+
+
+def _check_leg(market: str, leg: MarketLegRecord) -> None:
+    """The rules across the leg's tables that a SQLite CHECK cannot see."""
+    where = f"market {market} {leg.direction}"
+    if leg.shopping_fetch_state != "received" and leg.options:
+        raise ValueError(f"{where}: options without a received answer")
+    selectable = leg.shopping_status in ("priced", "currency_mismatch")
+    if selectable != (leg.selected_position is not None):
+        raise ValueError(f"{where}: a selected option only for a matched flight")
+    if leg.selected_position is not None and not (
+        0 <= leg.selected_position < len(leg.options)
+    ):
+        raise ValueError(f"{where}: no option at {leg.selected_position}")
+    pages = {page.page_no: page for page in leg.pages}
+    if len(pages) != len(leg.pages):
+        raise ValueError(f"{where}: a page number twice")
+    for page in leg.pages:
+        if page.offers and page.outcome != "parsed":
+            raise ValueError(f"{where}: offers on a page that was not parsed")
+    if (leg.vendor_status == "full") != (leg.chosen is not None):
+        raise ValueError(f"{where}: a chosen offer only for a full vendor check")
+    if leg.chosen is not None:
+        page_no, position = leg.chosen
+        page = pages.get(page_no)
+        if page is None or not 0 <= position < len(page.offers):
+            raise ValueError(f"{where}: no offer at {leg.chosen}")
+
+
+def _check_comparison(record: MarketComparisonRecord) -> None:
+    oneway = record.kind == "oneway"
+    if oneway != (record.target_ret is None) or oneway != (record.ret_day is None):
+        raise ValueError("a return target exactly for a pair or a combination")
+    directions = ["out"] if oneway else ["out", "ret"]
+    codes = [market.market for market in record.markets]
+    if len(set(codes)) != len(codes):
+        raise ValueError("a market twice")
+    for market in record.markets:
+        if sorted(leg.direction for leg in market.legs) != directions:
+            raise ValueError(f"market {market.market}: legs are not {directions}")
+        for leg in market.legs:
+            _check_leg(market.market, leg)
+
+
+def _comparison_rows(record: MarketComparisonRecord) -> tuple[dict, list[list[dict]]]:
+    """The head row and the rows of the five child tables, without the id."""
+    head = {
+        "attempt_id": str(record.attempt_id),
+        "kind": record.kind,
+        "status": record.status,
+        "thorough": int(record.thorough),
+        "started_at": _seconds(record.started_at),
+        "finished_at": _seconds(record.finished_at),
+        "planned_markets": record.planned_markets,
+        "settings": _canonical_json(record.settings.cache_key()),
+        "option_format": OPTION_FORMAT,
+        "origin": record.target_out.origin,
+        "destination": record.target_out.destination,
+        "out_day": record.out_day.isoformat(),
+        "ret_day": record.ret_day.isoformat() if record.ret_day else None,
+        "target_out": _payload(record.target_out),
+        "target_ret": _payload(record.target_ret) if record.target_ret else None,
+        "error": record.error,
+        "shopping_error": record.shopping_error,
+        "vendor_error": record.vendor_error,
+    }
+    results, legs, options, pages, offers = [], [], [], [], []
+    for market in record.markets:
+        results.append(
+            {
+                "market": market.market,
+                "name": market.name,
+                "status": market.status,
+                "shopping_total": market.shopping_total,
+                "confirmed_total": market.confirmed_total,
+                "ranking_total": market.ranking_total,
+                "confirmation_status": market.confirmation_status,
+                "vendor_eligible": int(market.vendor_eligible),
+            }
+        )
+        for leg in market.legs:
+            key = {"market": market.market, "direction": leg.direction}
+            legs.append(
+                {
+                    **key,
+                    "departure_hour": leg.departure_hour,
+                    "shopping_fetch_state": leg.shopping_fetch_state,
+                    "shopping_finished_at": (
+                        _seconds(leg.shopping_finished_at)
+                        if leg.shopping_finished_at
+                        else None
+                    ),
+                    "shopping_status": leg.shopping_status,
+                    "shopping_error": leg.shopping_error,
+                    "vendor_status": leg.vendor_status,
+                    "vendor_error": leg.vendor_error,
+                }
+            )
+            for position, option in enumerate(leg.options):
+                options.append(
+                    {
+                        **key,
+                        "position": position,
+                        **_option_columns(option),
+                        "selected": int(position == leg.selected_position),
+                    }
+                )
+            for page in leg.pages:
+                pages.append(
+                    {
+                        **key,
+                        "page_no": page.page_no,
+                        "finished_at": _seconds(page.finished_at),
+                        "outcome": page.outcome,
+                        "error": page.error,
+                    }
+                )
+                for position, offer in enumerate(page.offers):
+                    offers.append(
+                        {
+                            **key,
+                            "page_no": page.page_no,
+                            "position": position,
+                            "vendor": offer.vendor,
+                            "price": float(offer.price),
+                            "currency": offer.currency,
+                            "airline_direct": int(offer.airline_direct),
+                            "fare_name": offer.fare_name,
+                            "chosen": int((page.page_no, position) == leg.chosen),
+                        }
+                    )
+    return head, [results, legs, options, pages, offers]
+
+
+def _payload(option: FlightOption) -> str:
+    return OPTION_ADAPTER.dump_json(option).decode()
+
+
+def _option_columns(option: FlightOption) -> dict:
+    """The columns both option tables share."""
     return {
-        "fetch_id": fetch_id,
-        "position": position,
         "origin": option.origin,
         "destination": option.destination,
         "departure": option.departure,
@@ -215,8 +447,16 @@ def _option_row(fetch_id: int, position: int, option: FlightOption) -> dict:
         "currency": option.currency,
         "stops": option.stops,
         "duration": option.duration,
+        "payload": _payload(option),
+    }
+
+
+def _option_row(fetch_id: int, position: int, option: FlightOption) -> dict:
+    return {
+        "fetch_id": fetch_id,
+        "position": position,
+        **_option_columns(option),
         "airlines": ",".join(leg.airline for leg in option.legs),
-        "payload": OPTION_ADAPTER.dump_json(option).decode(),
     }
 
 
@@ -394,6 +634,40 @@ class FlightStore:
                     **query._identity(),
                 )
             self.stats.writes += 1
+
+    # --- market history ---------------------------------------------------------
+
+    def put_market_comparison(self, record: MarketComparisonRecord) -> None:
+        """Append one market comparison in one transaction; never read back.
+
+        An invalid record raises ``ValueError`` before anything is written; a
+        duplicate ``attempt_id`` or a failed insert raises ``StoreError`` and
+        rolls the whole comparison back. Inactive, the store writes nothing.
+        """
+        if self._connection is None:
+            return
+        _check_comparison(record)
+        # Serialised before the lock: a full comparison is thousands of rows.
+        head, children = _comparison_rows(record)
+        with self._lock:
+            connection = self._connection
+            if connection is None:
+                return
+            with self._errors(), self._transaction(connection):
+                comparison_id = QUERIES.insert_market_comparison(connection, **head)
+                inserts = (
+                    QUERIES.insert_market_results,
+                    QUERIES.insert_market_legs,
+                    QUERIES.insert_market_shopping_options,
+                    QUERIES.insert_market_vendor_pages,
+                    QUERIES.insert_market_vendor_offers,
+                )
+                for insert, rows in zip(inserts, children, strict=True):
+                    if rows:
+                        insert(
+                            connection,
+                            [{**row, "comparison_id": comparison_id} for row in rows],
+                        )
 
     def close(self) -> None:
         with self._lock:

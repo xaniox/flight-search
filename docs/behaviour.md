@@ -188,9 +188,9 @@ These apply to `roundtrip` and `oneway` on the command line.
 
 `flight-search web` serves the app at `http://127.0.0.1:8765` (`--port` picks
 another port). It uses the search defaults, configuration and cache of
-the command line. Each search, estimate and deep search opens the cache on
-its own; if the cache cannot be used, the browser shows the message with
-the file and its cause and nothing starts.
+the command line. Each search, estimate, deep search and market comparison
+opens the cache on its own; if the cache cannot be used, the browser shows the
+message with the file and its cause and nothing starts.
 
 ### Form and link
 
@@ -341,14 +341,19 @@ loads every eligible page a second time and merges both lists; it roughly
 doubles the time. The estimate names the shopping requests, the vendor pages
 (up to twice that many in the normal mode) and the time; it also says when the
 shopping requests exceed `max_requests`, but the comparison still starts, because
-the user asked for it explicitly. The comparison does not read or write the
-disk cache: every market is searched afresh, so a restart does not reuse the
-previous answers.
+the user asked for it explicitly. The comparison never reads the cache: every
+market is searched afresh, so a restart does not reuse the previous answers.
+With the cache on, each comparison that finished at least one market is added
+to the history once it ends, also a cancelled or failed one, with every
+market's shopping answer and the vendor offers of every booking page loaded;
+if that write fails, the result stays and the dialog says **Not saved to
+history**.
 
 The comparison runs in the background with progress and cancel; a notice at the
 edge of the screen keeps a running or finished comparison reachable with
 **show** and **Cancel**. It keeps completed rows on cancel or failure, and is
-limited to one at a time across all search runs. A new search in the same mode
+limited to one at a time across all search runs. A cancel that arrives after the
+comparison has finished its work is refused. A new search in the same mode
 cancels a comparison still running for the result it replaces. The market check
 stops after eight failed markets in a row, or more than a tenth after 20; the
 vendor phase after eight failed pages in a row, or more than a quarter. A stopped

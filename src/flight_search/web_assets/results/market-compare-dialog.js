@@ -233,6 +233,9 @@ export default {
           Market check incomplete: {{ comparison.shopping_error }}. Markets not
           checked are missing from the table.
         </p>
+        <p v-if="comparison.history_save_failed" class="error" role="alert">
+          Not saved to history.
+        </p>
 
         <p
           v-if="comparison.status === 'done' && comparison.winner"

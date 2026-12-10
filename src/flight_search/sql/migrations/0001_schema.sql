@@ -104,3 +104,158 @@ SELECT o.*,
 FROM flight_option o
 JOIN leg_fetch f ON f.id = o.fetch_id
 JOIN leg_query q ON q.id = f.query_id;
+
+-- The market history (ADR 0017): every market comparison with at least one
+-- finished market, appended once at its end. No search read knows these
+-- tables, so a market answer never becomes a search hit (ADR 0015). Times
+-- are Unix seconds, UTC, as in leg_fetch; days ISO dates; prices in the
+-- currency named beside them.
+
+-- One market comparison: its target, settings and end state.
+CREATE TABLE market_comparison (
+  id              INTEGER PRIMARY KEY,
+  -- A UUID per accepted start; a comparison is written at most once.
+  attempt_id      TEXT    NOT NULL UNIQUE,
+  kind            TEXT    NOT NULL CHECK (kind IN ('pair', 'combination', 'oneway')),
+  status          TEXT    NOT NULL CHECK (status IN ('done', 'cancelled', 'error')),
+  -- 1: every booking page was loaded a second time.
+  thorough        INTEGER NOT NULL CHECK (thorough IN (0, 1)),
+  started_at      INTEGER NOT NULL,
+  finished_at     INTEGER NOT NULL,
+  -- The markets the comparison set out to check; market_result holds the
+  -- ones that finished.
+  planned_markets INTEGER NOT NULL CHECK (planned_markets >= 0),
+  -- Search settings as canonical JSON: $.country is the own market,
+  -- $.currency the reference currency.
+  settings        TEXT    NOT NULL CHECK (json_valid(settings)),
+  -- The payload format (store.OPTION_FORMAT) of target_* and the options.
+  option_format   INTEGER NOT NULL,
+  -- First departure and last arrival airport of the outbound target.
+  origin          TEXT    NOT NULL,
+  destination     TEXT    NOT NULL,
+  out_day         TEXT    NOT NULL,
+  -- NULL for a one-way comparison.
+  ret_day         TEXT,
+  -- The compared flights as JSON (store.OPTION_ADAPTER); target_ret NULL
+  -- for a one-way comparison.
+  target_out      TEXT    NOT NULL CHECK (json_valid(target_out)),
+  target_ret      TEXT    CHECK (target_ret IS NULL OR json_valid(target_ret)),
+  -- The job's error, the reason the market check or the vendor phase stopped.
+  error           TEXT,
+  shopping_error  TEXT,
+  vendor_error    TEXT
+) STRICT;
+CREATE INDEX market_comparison_route ON market_comparison (origin, destination, out_day);
+
+-- One market of a comparison, as the result showed it at the end.
+CREATE TABLE market_result (
+  comparison_id       INTEGER NOT NULL REFERENCES market_comparison (id) ON DELETE CASCADE,
+  -- The Google Flights market (gl), for example DE.
+  market              TEXT    NOT NULL,
+  name                TEXT    NOT NULL,
+  status              TEXT    NOT NULL
+    CHECK (status IN ('priced', 'not_seen', 'currency_mismatch', 'failed')),
+  -- Sum of the shopping prices; NULL unless every leg was priced.
+  shopping_total      REAL    CHECK (shopping_total IS NULL OR shopping_total >= 0),
+  -- Vendor prices where confirmed, shopping prices for the other legs.
+  confirmed_total     REAL    CHECK (confirmed_total IS NULL OR confirmed_total >= 0),
+  -- The total the comparison ranked by, unrounded.
+  ranking_total       REAL    CHECK (ranking_total IS NULL OR ranking_total >= 0),
+  confirmation_status TEXT    NOT NULL CHECK (confirmation_status IN ('full', 'partial', 'none')),
+  -- 1: every leg kept a flight to book, so the vendor phase checked it.
+  vendor_eligible     INTEGER NOT NULL CHECK (vendor_eligible IN (0, 1)),
+  PRIMARY KEY (comparison_id, market)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX market_result_market ON market_result (market, comparison_id);
+
+-- One direction of a market: its shopping request and its vendor check.
+CREATE TABLE market_leg (
+  comparison_id        INTEGER NOT NULL,
+  market               TEXT    NOT NULL,
+  direction            TEXT    NOT NULL CHECK (direction IN ('out', 'ret')),
+  -- The departure hour sent as the window; NULL for none.
+  departure_hour       INTEGER CHECK (departure_hour IS NULL OR departure_hour BETWEEN 0 AND 23),
+  -- not_requested: never sent (cancelled); request_failed: no answer;
+  -- received: the answer is in market_shopping_option.
+  shopping_fetch_state TEXT    NOT NULL
+    CHECK (shopping_fetch_state IN ('not_requested', 'request_failed', 'received')),
+  -- NULL when the request was never sent.
+  shopping_finished_at INTEGER,
+  shopping_status      TEXT    NOT NULL
+    CHECK (shopping_status IN ('priced', 'not_seen', 'currency_mismatch', 'failed')),
+  shopping_error       TEXT,
+  -- NULL: not checked; else how many vendor prices the booking page gave.
+  vendor_status        TEXT    CHECK (vendor_status IS NULL OR vendor_status IN ('full', 'partial', 'failed')),
+  vendor_error         TEXT,
+  PRIMARY KEY (comparison_id, market, direction),
+  FOREIGN KEY (comparison_id, market)
+    REFERENCES market_result (comparison_id, market) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+
+-- Every option of a shopping answer, in the order Google sent them.
+CREATE TABLE market_shopping_option (
+  comparison_id INTEGER NOT NULL,
+  market        TEXT    NOT NULL,
+  direction     TEXT    NOT NULL,
+  position      INTEGER NOT NULL CHECK (position >= 0),
+  -- First departure and last arrival airport, local ISO times.
+  origin        TEXT    NOT NULL,
+  destination   TEXT    NOT NULL,
+  departure     TEXT    NOT NULL,
+  arrival       TEXT    NOT NULL,
+  price         REAL    NOT NULL CHECK (price >= 0),
+  currency      TEXT    NOT NULL,
+  stops         INTEGER NOT NULL CHECK (stops >= 0),
+  -- Minutes.
+  duration      INTEGER NOT NULL CHECK (duration >= 0),
+  -- The whole option as JSON (store.OPTION_ADAPTER).
+  payload       TEXT    NOT NULL CHECK (json_valid(payload)),
+  -- 1: the flight the comparison matched to its target.
+  selected      INTEGER NOT NULL CHECK (selected IN (0, 1)),
+  PRIMARY KEY (comparison_id, market, direction, position),
+  FOREIGN KEY (comparison_id, market, direction)
+    REFERENCES market_leg (comparison_id, market, direction) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+-- At most one matched option per leg.
+CREATE UNIQUE INDEX market_shopping_option_selected
+  ON market_shopping_option (comparison_id, market, direction) WHERE selected = 1;
+
+-- Every evaluated load of a booking page, a reload included; page_no from 1.
+CREATE TABLE market_vendor_page (
+  comparison_id INTEGER NOT NULL,
+  market        TEXT    NOT NULL,
+  direction     TEXT    NOT NULL,
+  page_no       INTEGER NOT NULL CHECK (page_no >= 1),
+  finished_at   INTEGER NOT NULL,
+  -- parsed: the booking response was read (perhaps without an offer);
+  -- no_response: none came; failed: the load broke, see error.
+  outcome       TEXT    NOT NULL CHECK (outcome IN ('parsed', 'no_response', 'failed')),
+  error         TEXT,
+  PRIMARY KEY (comparison_id, market, direction, page_no),
+  FOREIGN KEY (comparison_id, market, direction)
+    REFERENCES market_leg (comparison_id, market, direction) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+
+-- Every vendor offer of a parsed page, in page order; no vendor links.
+CREATE TABLE market_vendor_offer (
+  comparison_id  INTEGER NOT NULL,
+  market         TEXT    NOT NULL,
+  direction      TEXT    NOT NULL,
+  page_no        INTEGER NOT NULL,
+  position       INTEGER NOT NULL CHECK (position >= 0),
+  vendor         TEXT,
+  price          REAL    NOT NULL CHECK (price >= 0),
+  -- May be missing; only offers in the reference currency can be chosen.
+  currency       TEXT,
+  -- 1: sold by the airline itself.
+  airline_direct INTEGER NOT NULL CHECK (airline_direct IN (0, 1)),
+  fare_name      TEXT,
+  -- 1: the offer the comparison took for this leg.
+  chosen         INTEGER NOT NULL CHECK (chosen IN (0, 1)),
+  PRIMARY KEY (comparison_id, market, direction, page_no, position),
+  FOREIGN KEY (comparison_id, market, direction, page_no)
+    REFERENCES market_vendor_page (comparison_id, market, direction, page_no) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+-- At most one chosen offer per leg.
+CREATE UNIQUE INDEX market_vendor_offer_chosen
+  ON market_vendor_offer (comparison_id, market, direction) WHERE chosen = 1;
