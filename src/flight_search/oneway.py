@@ -8,6 +8,7 @@ grouped by destination city.
 from __future__ import annotations
 
 import threading
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -50,6 +51,7 @@ from flight_search.leg_options import (
     SearchCancelled,
     cached_leg_options,
     fetch_leg_options,
+    missing_destinations,
 )
 from flight_search.search import SearchProgress
 from flight_search.search_setup import (
@@ -353,7 +355,7 @@ def fetch_oneway(
             transport=transport,
             cancel=cancel,
             before_request=sent,
-        )
+        ).options
     except SearchCancelled:
         outcome.skipped = True
         return outcome
@@ -387,7 +389,7 @@ def _flights(
     plan: OnewayPlan,
     day: date,
     codes: tuple[str, ...],
-    options: list[FlightOption],
+    options: Sequence[FlightOption],
 ) -> list[OnewayFlight]:
     """The fetched options of a day and destination set that match the plan."""
     options = filter_departures(options, plan.window)
@@ -537,9 +539,12 @@ def load_cached(
 
 
 def uncached_requests(plan: OnewayPlan, cache: FlightStore) -> int:
-    """The planned fetches whose answer is not fresh in the cache."""
+    """The planned fetches for which the cache leaves a destination open.
+
+    The same rule as the run, so estimate and run agree (ADR 0005).
+    """
     return sum(
-        not cache.fresh(_query(plan, day, destinations))
+        bool(missing_destinations(_query(plan, day, destinations), cache))
         for day, destinations in plan.fetches
     )
 

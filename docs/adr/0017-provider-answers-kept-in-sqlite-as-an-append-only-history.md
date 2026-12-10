@@ -25,16 +25,19 @@ kept nothing.
 4. **The flight dataclasses are the schema**, validated and serialised by
    pydantic for the cache and every output. A stored answer this code can
    no longer read is a miss, never a crash.
-5. **The market comparison appends, never reads.** Its results, vendor
+5. **One rule decides what a search fetch still needs**, for run, lookups
+   and estimate; the estimate applies it without reading the stored
+   flights.
+6. **The market comparison appends, never reads.** Its results, vendor
    offers and raw answers go to tables of their own, so a market answer
    never becomes a search hit; it keeps asking every market afresh.
-6. **The schema migrates in numbered steps.** An enabled but unusable
+7. **The schema migrates in numbered steps.** An enabled but unusable
    cache stops a run, an estimate or a comparison before its first
    request, and the file is never replaced automatically.
 
 Why: the history and its queries need a database; the phase split cost
-requests without a recorded reason; a run that silently lost its cache
-would send more requests.
+requests without a recorded reason; one rule keeps estimate and run
+equal; a run that silently lost its cache would send more requests.
 
 ## Considered options
 

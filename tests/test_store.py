@@ -191,6 +191,12 @@ def exercise(directory: Path, clock: Clock) -> None:
         assert batch.options == ()
         assert flight_store.fresh(SINGLE) is True
         assert flight_store.fresh_destinations(BATCH) == frozenset({"BCN"})
+        # Only the single fetch of BCN is an own entry, not the batch.
+        singles = flight_store.singles(BATCH, ("fli",))
+        assert set(singles) == {"BCN"}
+        assert set(singles["BCN"]) == {"fli"}
+        assert singles["BCN"]["fli"].options == (DIRECT, CONNECTING)
+        assert singles["BCN"]["fli"].from_batch is False
         assert flight_store.roundtrip(FARE) == (False, None)
         flight_store.put_roundtrip(FARE, 120.0)
         assert flight_store.roundtrip(FARE) == (True, 120.0)

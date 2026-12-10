@@ -166,7 +166,11 @@ These apply to `roundtrip` and `oneway` on the command line.
   12 hours by default (`--cache-ttl`); `--no-cache` or a TTL of `0` neither
   reads nor writes it and creates no file. A request is cached once for every
   search mode: a one-way search, a round trip and a deep search that ask the
-  same airports, day, time window and settings share the answer. The JSON
+  same airports, day, time window and settings share the answer. A batch
+  also uses the airports fetched alone: without a cached batch it asks only
+  for the airports that have no answer of their own, in one request, and an
+  answer of an airport's own replaces the batch's flights of that airport
+  when it has flights and is not older. The JSON
   files of older versions in `~/.cache/flight-search` are ignored, so the
   first run after the update starts cold. Nothing is ever deleted; to clean
   up, run SQL on the file yourself, with `PRAGMA foreign_keys = ON` before a

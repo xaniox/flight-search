@@ -34,9 +34,10 @@ from flight_search.airports import build_city_groups
 from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
 from flight_search.deep_search import deep_search_choices, plan_deep_search
 from flight_search.destinations import DestinationChoice
+from flight_search.discover import run_discovery
 from flight_search.fli_api import RequestBudget
 from flight_search.roundtrip import RoundtripQuery, prepare_roundtrip
-from flight_search.search import run_search
+from flight_search.search import load_known, run_search
 from flight_search.store import LegQuery, open_store
 from flight_search.web import create_app
 
@@ -100,7 +101,7 @@ def test_cached_leg_options_answers_from_the_cache_only(monkeypatch, tmp_path):
 
     assert leg_options.cached_leg_options(query, cache) is None
     fetched = leg_options.fetch_leg_options(query, store=cache, budget=RequestBudget(1))
-    assert leg_options.cached_leg_options(query, cache) == fetched
+    assert leg_options.cached_leg_options(query, cache) == list(fetched.options)
     assert len(recorder.calls) == 1
 
     expire(tmp_path)
@@ -238,20 +239,20 @@ def test_a_city_without_a_phase_one_candidate_gets_nothing_from_the_cache(
 ):
     first, cache = searched(monkeypatch, tmp_path)
     deep_search(first, LISBON, "all", cache=cache, budget=RequestBudget(1000))
-    # Batches of two put Lisbon with Palma: (BCN, GRO), (LIS, PMI), (REU). They
-    # miss the cached discovery batches of three and the single Lisbon fetches
-    # of the deep search, so Lisbon now has no price.
+    # A search on a cache of its own, so discovery cannot read the single
+    # Lisbon fetches of the deep search: Lisbon has no price there.
     recording(monkeypatch, without_lisbon)
-
     again = run_search(
         _request(per_city=1, pairs=SHARED_PAIRS, batch_size=2),
-        cache=cache,
+        cache=open_store(tmp_path / "other", ttl=HOUR),
         budget=RequestBudget(1000),
     )
-
     assert not any(c.city.key == LISBON for c in again.candidates)
-    assert city_pairs(again, LISBON) == []
-    assert [key for key in again.options if key[0] == LISBON] == []
+
+    loaded = load_known(again, cache)
+
+    assert city_pairs(loaded, LISBON) == []
+    assert [key for key in loaded.options if key[0] == LISBON] == []
 
 
 def test_a_city_of_explicit_airports_only_confirms_every_pair_without_a_fetch(
@@ -308,14 +309,18 @@ def test_a_oneway_city_missing_from_the_result_is_not_loaded(monkeypatch, tmp_pa
     cache = open_store(tmp_path / "cache", ttl=HOUR)
     first = _run(monkeypatch, tmp_path, plan, Transport(), cache=cache)
     deep_oneway(first, plan, city_key(plan, "Rhodes"), cache)
-    # Smaller batches miss the cached discovery; Rhodes has no rows now.
+    # A search on a cache of its own, so discovery cannot read the single
+    # Rhodes fetches of the deep search: Rhodes has no rows there.
     smaller = _prepare(concurrency=1, batch_size=2)
     no_rhodes = Transport(rows={("RHO", day): () for day in plan.days})
-
-    again = _run(monkeypatch, tmp_path, smaller, no_rhodes, cache=cache)
-
+    other = open_store(tmp_path / "other", ttl=HOUR)
+    again = _run(monkeypatch, tmp_path, smaller, no_rhodes, cache=other)
     assert "Rhodes" not in [entry.city.display for entry in again.cities]
-    assert not any(code == "RHO" for _, code in again.alone)
+
+    loaded = _oneway().load_cached(smaller, again, cache)
+
+    assert "Rhodes" not in [entry.city.display for entry in loaded.cities]
+    assert not any(code == "RHO" for _, code in loaded.alone)
 
 
 def test_oneway_estimate_counts_only_uncached_fetches(monkeypatch, tmp_path):
@@ -336,6 +341,37 @@ def test_oneway_estimate_counts_only_uncached_fetches(monkeypatch, tmp_path):
     expire(directory, "day = ?", (FRI.isoformat(),))
     # Friday's batch and Friday's single fetch of SKG.
     assert oneway.uncached_requests(plan, cache) == 2
+
+
+def test_oneway_estimate_equals_the_requests_of_the_run(monkeypatch, tmp_path):
+    oneway = _oneway()
+    plan = _prepare(destination=_greece(codes=("SKG",)), concurrency=1)
+    assert plan.batches == (("ATH", "HER", "RHO"),)
+    sat, sun = plan.days[1], plan.days[2]
+    cache = open_store(tmp_path / "cache", ttl=HOUR)
+    window = plan.window.restrictions()
+
+    def own(code, day, options=()):
+        query = LegQuery.for_trip(
+            plan.origins, (code,), day, "out", window, plan.settings
+        )
+        cache.put_leg(query, list(options))
+
+    # Friday's batch has an own entry for each destination, one of them empty;
+    # Saturday's batch keeps a rest of two; Sunday's single SKG is cached.
+    flight = fake_detail_results(["LCA"], ["ATH"], FRI, None, plan.settings)
+    own("ATH", FRI, flight)
+    own("HER", FRI, flight)
+    own("RHO", FRI)
+    own("ATH", sat, flight)
+    own("SKG", sun)
+    transport = Transport()
+
+    estimated = oneway.uncached_requests(plan, cache)
+    result = _run(monkeypatch, tmp_path, plan, transport, cache=cache)
+
+    assert estimated == len(transport.calls) == result.requests
+    assert estimated == plan.estimated_requests - 2
 
 
 # --- K10: the round-trip estimate ------------------------------------------
@@ -391,6 +427,62 @@ def test_roundtrip_estimate_counts_only_uncached_discovery_fetches(
     # The discovery batch of that day, not the confirmations.
     expire(tmp_path, "day = ? AND direction = 'out' AND single = 0", (first_day,))
     assert roundtrip.uncached_requests(plan, cache) == confirmations + per_day
+
+
+def test_roundtrip_estimate_equals_the_discovery_requests_of_the_run(
+    monkeypatch, tmp_path
+):
+    plan = prepare_roundtrip(
+        roundtrip_query(date(2027, 3, 5)),
+        today=date(2027, 1, 15),
+        airport_loader=lambda *, include_small: AIRPORTS,
+    )
+    request = plan.request
+    cache = open_store(tmp_path, ttl=HOUR)
+    first_out, first_ret = plan.depart_dates[0], plan.return_dates[0]
+
+    def own(code, day, direction, window):
+        query = LegQuery.for_trip(
+            request.origins,
+            (code,),
+            day,
+            direction,
+            window.restrictions(),
+            request.settings,
+        )
+        origins, destinations = query.origins, query.destinations
+        cache.put_leg(
+            query, fake_detail_results(origins, destinations, day, None, None)
+        )
+
+    # The first outbound batch has an own entry for each destination; the
+    # first return batch keeps a rest of two.
+    for code in ("BCN", "LIS", "PMI"):
+        own(code, first_out, "out", request.depart_window)
+    own("BCN", first_ret, "ret", request.return_window)
+    confirmations = request.max_candidates * 2
+    days = len(plan.depart_dates) + len(plan.return_dates)
+    assert plan.estimated_requests == confirmations + days
+    recorder = recording(monkeypatch)
+
+    estimated = roundtrip.uncached_requests(plan, cache)
+    discovery = run_discovery(
+        destinations=tuple(a.iata for a in request.destinations),
+        origins=request.origins,
+        depart_dates=list(plan.depart_dates),
+        return_dates=list(plan.return_dates),
+        depart_window=request.depart_window,
+        return_window=request.return_window,
+        settings=request.settings,
+        cache=cache,
+        budget=RequestBudget(1000),
+        batch_size=request.batch_size,
+        concurrency=1,
+        explicit=request.explicit,
+    )
+
+    assert estimated - confirmations == len(recorder.calls) == discovery.requests
+    assert len(recorder.calls) == days - 1
 
 
 # --- K11: the browser server ------------------------------------------------

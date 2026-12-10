@@ -13,9 +13,9 @@ import logging
 import os
 import sqlite3
 import threading
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Collection, Generator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -157,6 +157,24 @@ class LegQuery:
     def single(self) -> bool:
         """Whether the query has exactly one trip destination."""
         return len(self.trip_destinations) == 1
+
+    def for_destination(self, code: str) -> LegQuery:
+        """The same query for the trip destination ``code`` alone."""
+        return self._with_trip_destinations((code,))
+
+    def without_destinations(self, codes: Collection[str]) -> LegQuery:
+        """The same query without the trip destinations ``codes``.
+
+        The home side stays whole, so the rest of a batch never exceeds it.
+        """
+        return self._with_trip_destinations(
+            tuple(c for c in self.trip_destinations if c not in codes)
+        )
+
+    def _with_trip_destinations(self, codes: tuple[str, ...]) -> LegQuery:
+        if self.direction == "out":
+            return replace(self, destinations=codes)
+        return replace(self, origins=codes)
 
     def _identity(self) -> dict[str, object]:
         bounds = restrictions_key(self.restrictions)
@@ -432,6 +450,26 @@ def _comparison_rows(record: MarketComparisonRecord) -> tuple[dict, list[list[di
     return head, [results, legs, options, pages, offers]
 
 
+def _options(
+    query: LegQuery, payloads: Sequence[str]
+) -> tuple[FlightOption, ...] | None:
+    """The options of one fetch, or None when a payload cannot be read."""
+    try:
+        return tuple(OPTION_ADAPTER.validate_json(p) for p in payloads)
+    except ValidationError as exc:
+        # A payload this code cannot read is a miss; the run fetches it
+        # again (ADR 0017).
+        logger.debug(
+            "Ignoring an unreadable cache entry (%d errors) · %s %s %s → %s",
+            exc.error_count(),
+            query.direction,
+            query.day,
+            ",".join(query.origins),
+            ",".join(query.destinations),
+        )
+        return None
+
+
 def _payload(option: FlightOption) -> str:
     return OPTION_ADAPTER.dump_json(option).decode()
 
@@ -503,15 +541,28 @@ class FlightStore:
 
     # --- legs ---------------------------------------------------------------
 
-    def leg(self, query: LegQuery) -> CachedLeg | None:
-        """The newest readable fetch within the TTL, or None (counted as a miss)."""
+    def leg(self, query: LegQuery, *, counted: bool = True) -> CachedLeg | None:
+        """The newest readable fetch within the TTL, or None (counted as a miss).
+
+        ``counted=False`` reads without touching the statistics, for a caller
+        that counts its whole answer once (``count``).
+        """
         with self._lock:
             cached = self._read_leg(query)
-            if cached is None:
-                self.stats.misses += 1
-            else:
-                self.stats.hits += 1
+            if counted:
+                self._count(hit=cached is not None)
             return cached
+
+    def count(self, *, hit: bool) -> None:
+        """Count one answer as a hit or a miss."""
+        with self._lock:
+            self._count(hit=hit)
+
+    def _count(self, *, hit: bool) -> None:
+        if hit:
+            self.stats.hits += 1
+        else:
+            self.stats.misses += 1
 
     def _read_leg(self, query: LegQuery) -> CachedLeg | None:
         if self._connection is None:
@@ -525,19 +576,8 @@ class FlightStore:
                 row["payload"]
                 for row in QUERIES.option_payloads(connection, fetch_id=fetch["id"])
             ]
-            try:
-                options = tuple(OPTION_ADAPTER.validate_json(p) for p in payloads)
-            except ValidationError as exc:
-                # A payload this code cannot read is a miss; the run fetches
-                # it again (ADR 0017).
-                logger.debug(
-                    "Ignoring an unreadable cache entry (%d errors) · %s %s %s → %s",
-                    exc.error_count(),
-                    query.direction,
-                    query.day,
-                    ",".join(query.origins),
-                    ",".join(query.destinations),
-                )
+            options = _options(query, payloads)
+            if options is None:
                 return None
             return CachedLeg(
                 options=options,
@@ -584,24 +624,49 @@ class FlightStore:
 
     def fresh_destinations(self, query: LegQuery) -> frozenset[str]:
         """The trip destinations with a fresh fli entry of their own; SQL only."""
-        identity = query._identity()
-        home = query.origins if query.direction == "out" else query.destinations
         with self._lock:
             if self._connection is None:
                 return frozenset()
             with self._errors():
                 rows = QUERIES.fresh_single_destinations(
-                    self._connection,
-                    home=",".join(home),
-                    trip_destinations=json.dumps(query.trip_destinations),
-                    day=identity["day"],
-                    direction=identity["direction"],
-                    restrictions=identity["restrictions"],
-                    settings=identity["settings"],
-                    oldest=self._oldest(),
-                    min_format=MIN_READABLE_FORMAT,
+                    self._connection, **self._single_parameters(query)
                 )
                 return frozenset(row["destination"] for row in rows)
+
+    def singles(
+        self, query: LegQuery, providers: Sequence[Provider]
+    ) -> dict[str, dict[Provider, CachedLeg]]:
+        """The own entry of each trip destination of ``query`` per provider.
+
+        Each is the newest readable fetch within the TTL, also an empty one;
+        one whose payload cannot be read is left out. Not counted.
+        """
+        with self._lock:
+            if self._connection is None:
+                return {}
+            with self._errors():
+                rows = QUERIES.single_fetches(
+                    self._connection,
+                    providers=json.dumps(list(providers)),
+                    **self._single_parameters(query),
+                )
+                fetches: dict[tuple[str, Provider], tuple[int, list[str]]] = {}
+                for row in rows:
+                    key = (row["destination"], row["provider"])
+                    _, payloads = fetches.setdefault(key, (row["fetched_at"], []))
+                    if row["payload"] is not None:
+                        payloads.append(row["payload"])
+        found: dict[str, dict[Provider, CachedLeg]] = {}
+        for (code, provider), (fetched_at, payloads) in fetches.items():
+            single = query.for_destination(code)
+            options = _options(replace(single, provider=provider), payloads)
+            if options is not None:
+                found.setdefault(code, {})[provider] = CachedLeg(
+                    options=options,
+                    fetched_at=datetime.fromtimestamp(fetched_at, UTC),
+                    from_batch=False,
+                )
+        return found
 
     # --- round-trip fares -----------------------------------------------------
 
@@ -682,6 +747,21 @@ class FlightStore:
 
     def _oldest(self) -> int:
         return int((self._clock() - self._ttl).timestamp())
+
+    def _single_parameters(self, query: LegQuery) -> dict[str, object]:
+        """The parameters that find the own entries of a query's trip destinations."""
+        identity = query._identity()
+        home = query.origins if query.direction == "out" else query.destinations
+        return {
+            "home": ",".join(home),
+            "trip_destinations": json.dumps(query.trip_destinations),
+            "day": identity["day"],
+            "direction": identity["direction"],
+            "restrictions": identity["restrictions"],
+            "settings": identity["settings"],
+            "oldest": self._oldest(),
+            "min_format": MIN_READABLE_FORMAT,
+        }
 
     def _latest_fetch(
         self, connection: sqlite3.Connection, query: LegQuery

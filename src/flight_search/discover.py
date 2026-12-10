@@ -223,7 +223,7 @@ def run_discovery(
                 cancel=cancel,
                 before_acquire=charge,
                 before_request=send,
-            )
+            ).options
             received = len(options)
             if len(batch) == 1 and batch[0] in explicit:
                 unfiltered = tuple(options)

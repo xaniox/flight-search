@@ -28,7 +28,7 @@ from market_records import (
     with_leg,
 )
 
-from flight_search import store
+from flight_search import leg_options, store
 from flight_search.combine import OPTION_ADAPTER
 from flight_search.store import LegQuery, open_store
 from flight_search.windows import HourBounds
@@ -271,6 +271,9 @@ def test_a_comparison_in_the_own_market_is_no_hit_for_the_same_leg_query(
     for leg_query in queries:
         assert flight_store.leg(leg_query) is None
         assert flight_store.fresh_destinations(leg_query) == frozenset()
+        everything = leg_query.trip_destinations
+        assert leg_options.resolve(leg_query, flight_store).rest == everything
+        assert leg_options.missing_destinations(leg_query, flight_store) == everything
     assert count(tmp_path, "leg_query") == 0
 
 

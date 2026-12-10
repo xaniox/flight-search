@@ -23,6 +23,7 @@ from flight_search.destinations import (
 )
 from flight_search.discover import discovery_jobs, plan_batches
 from flight_search.fli_api import destination_batch_size, resolve_airport
+from flight_search.leg_options import missing_destinations
 from flight_search.search import SearchRequest
 from flight_search.search_setup import (
     AirportLoader,
@@ -267,7 +268,9 @@ def prepare_roundtrip(
 
 
 def uncached_requests(plan: RoundtripPlan, cache: FlightStore) -> int:
-    """The estimate with only the discovery fetches not fresh in the cache.
+    """The estimate with only the discovery fetches the cache leaves open.
+
+    The cache answers a fetch by the same rule as the run (ADR 0005).
 
     The confirmations stay an upper bound: which of them the cache answers
     depends on the outcome of discovery.
@@ -287,5 +290,5 @@ def uncached_requests(plan: RoundtripPlan, cache: FlightStore) -> int:
         request.depart_window,
         request.return_window,
     )
-    discovery = sum(not cache.fresh(job) for job in jobs)
+    discovery = sum(bool(missing_destinations(job, cache)) for job in jobs)
     return discovery + (request.max_candidates * 2 if batches else 0)
