@@ -318,6 +318,25 @@ def test_a_cache_file_renamed_between_two_browser_runs_is_created_anew(
     assert fetch_count(tmp_path) == fetch_count(first)
 
 
+@pytest.mark.parametrize("kind", ["roundtrip", "oneway"])
+def test_a_failing_close_after_a_browser_run_keeps_its_result(
+    kind, monkeypatch, tmp_path, caplog
+):
+    recording(monkeypatch)
+    failing_close(monkeypatch)
+    client, start = cached_client(tmp_path)
+    fields = {"type": kind}
+    if kind == "oneway":
+        fields["end"] = (start + timedelta(days=3)).isoformat()
+
+    state = wait_for_final_state(client, start_search(client, **fields))
+
+    # The run spent its requests; a failing close after it is only logged.
+    assert state["status"] == "done", state
+    assert state["result"]
+    assert "Closing the cache failed" in caplog.text
+
+
 def test_two_parallel_browser_runs_log_their_own_cache_statistics(
     monkeypatch, tmp_path, caplog
 ):
