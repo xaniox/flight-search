@@ -10,6 +10,7 @@
   --blue: #76def0;
   --green: #72dc91;
   --amber: #f1bd66;
+  --amber-tint: #3a2c12;
   --red: #ff8f87;
   --primary-text: #09232b;
   --hover: #1b2a38;
@@ -42,6 +43,7 @@
   --blue: #006775;
   --green: #196137;
   --amber: #815000;
+  --amber-tint: #fdf1dc;
   --red: #b3261e;
   --primary-text: #fff;
   --hover: #e0edf0;
@@ -1500,6 +1502,53 @@ label.check input:checked::before,
   font-size: 0.72rem;
   font-weight: 700;
   color: var(--green);
+}
+
+/* A price and the mark below it, each on one line with the age of a stale
+   price beside it. */
+.price-line,
+.marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The age of a stale price: shaped like `cheapest`, in the warning colour. */
+.price-age {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid var(--amber);
+  border-radius: 999px;
+  background: var(--amber-tint);
+  color: var(--amber);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 0.864rem;
+  white-space: nowrap;
+}
+
+.price-age svg {
+  width: 0.8rem;
+  height: 0.8rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.marks .price-age {
+  margin-top: 2px;
+}
+
+/* On a one-way card the age goes right before the price, both at the end. */
+.trip-heading > .price-age {
+  margin-left: auto;
+}
+
+.trip-heading > .price-age + .price {
+  margin-left: 0;
 }
 
 /* One column as wide as the section, never as its content: in WebKit an auto

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Event, Lock, Thread
 from time import monotonic
@@ -16,7 +16,9 @@ from flask import Flask, jsonify, redirect, request
 from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 
 from flight_search import fli_api, market_compare, oneway, roundtrip, search_setup
+from flight_search import store as flight_store
 from flight_search.airports import AirportDataError, load_airports
+from flight_search.combine import StaleCheck
 from flight_search.config import Region, SearchSettings
 from flight_search.deep_search import (
     DeepSearchError,
@@ -37,7 +39,15 @@ from flight_search.oneway import (
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import FetchFailed, SearchResult, run_search
-from flight_search.store import FlightStore, StoreError
+from flight_search.store import (
+    DEFAULT_CACHE_TTL,
+    DEFAULT_STALE_AFTER,
+    DurationError,
+    FlightStore,
+    StoreError,
+    parse_cache_ttl,
+    parse_stale_after,
+)
 from flight_search.web_results import (
     OutboundProjection,
     confirmed_pairs,
@@ -349,15 +359,15 @@ def _oneway_warnings(result: OnewayResult) -> tuple[str, ...]:
     )
 
 
-def _result_payload(result, plan: RoundtripPlan):
+def _result_payload(result, plan: RoundtripPlan, stale: StaleCheck):
     """The browser payload of a search result and its booking projection."""
     settings, per_city = plan.request.settings, plan.request.per_city
     pairs = confirmed_pairs(result, settings)
-    payload = pair_payload(pairs)
+    payload = pair_payload(pairs, stale)
     outbound = (
-        project_outbound_choices(result)
+        project_outbound_choices(result, stale)
         if isinstance(result, SearchResult)
-        else OutboundProjection(settings)
+        else OutboundProjection(settings, stale)
     )
     payload["outbound_choices"] = outbound.payload()
     payload["per_city"] = per_city
@@ -529,6 +539,16 @@ def _oneway_query(query: RoundtripQuery) -> OnewayQuery:
     )
 
 
+def _checked_duration(
+    key: str, parse: Callable[[str], timedelta], value: str
+) -> timedelta:
+    """``parse(value)``; its DurationError names the config key."""
+    try:
+        return parse(value)
+    except DurationError as exc:
+        raise DurationError(f"{key} {value!r}: {exc}") from exc
+
+
 def create_app(
     defaults: RoundtripQuery,
     *,
@@ -536,11 +556,24 @@ def create_app(
     search_runner=run_search,
     airport_loader=load_airports,
     cache_dir: Path | None = None,
-    cache_ttl: str = "12h",
+    cache_ttl: str = DEFAULT_CACHE_TTL,
+    stale_after: str = DEFAULT_STALE_AFTER,
     cache_enabled: bool = True,
     rolling_dates: bool = False,
 ) -> Flask:
-    """Create the loopback application and its in-process search registry."""
+    """Create the loopback application and its in-process search registry.
+
+    An invalid ``cache_ttl`` or ``stale_after`` raises ``store.DurationError``
+    naming the key here, before any search.
+    """
+    # Each job parses cache_ttl again; checked here, a bad value stops the start.
+    _checked_duration("cache_ttl", parse_cache_ttl, cache_ttl)
+    stale_age = _checked_duration("stale_after", parse_stale_after, stale_after)
+
+    def stale() -> StaleCheck:
+        """The stale check of a result built now."""
+        return flight_store.stale_check(stale_age)
+
     app = Flask(__name__, static_folder="web_assets", static_url_path="/assets")
     app.config.update(
         MAX_CONTENT_LENGTH=16 * 1024, TRUSTED_HOSTS=["localhost", "127.0.0.1"]
@@ -750,7 +783,9 @@ def create_app(
             )
             return {
                 "status": "done",
-                "result": build_oneway_view(result, plan=plan, per_city=run.per_city),
+                "result": build_oneway_view(
+                    result, plan=plan, per_city=run.per_city, stale=stale()
+                ),
                 "result_source": result,
                 "warnings": warnings,
             }
@@ -778,7 +813,7 @@ def create_app(
                 progress=run,
                 cancel=run.cancel,
             )
-            results, outbound = _result_payload(result, plan)
+            results, outbound = _result_payload(result, plan, stale())
             # The warnings of the plan went with the estimate (ADR 0016,
             # decision 5); the status keeps those of failed requests.
             failures = run.snapshot().get("discovery_failures", 0)
@@ -1243,12 +1278,12 @@ def create_app(
                         # a one-way plan plans a one-way deep search
                         assert isinstance(merged, OnewayResult)
                         payload = build_oneway_view(
-                            merged, plan=run.plan, per_city=run.per_city
+                            merged, plan=run.plan, per_city=run.per_city, stale=stale()
                         )
                         outbound = None
                         warnings = _oneway_warnings(merged)
                     else:
-                        payload, outbound = _result_payload(merged, run.plan)
+                        payload, outbound = _result_payload(merged, run.plan, stale())
                     logger.debug(
                         "Deep search %s for %s loaded · requests: %d",
                         fields["kind"],

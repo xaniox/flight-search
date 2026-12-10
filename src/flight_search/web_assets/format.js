@@ -132,3 +132,40 @@ export const flightNumbers = (option) =>
 export function countLabel(size, single, plural) {
   return `${size} ${size === 1 ? single : plural}`;
 }
+
+const ageUnits = [
+  ['day', 86_400],
+  ['hour', 3600],
+  ['minute', 60],
+];
+
+// How long ago a price was fetched, in its largest whole unit: `2 days ago`,
+// `1 hour ago`; under a minute, or a time after `now`, is `just now`.
+export function priceAge(fetchedAt, now) {
+  const seconds = Math.floor((now - new Date(fetchedAt)) / 1000);
+  for (const [unit, size] of ageUnits) {
+    if (seconds >= size)
+      return `${countLabel(Math.floor(seconds / size), unit, `${unit}s`)} ago`;
+  }
+  return 'just now';
+}
+
+// The time a price was cached, with day, month and 24-hour clock in
+// `timeZone`, the browser's own by default: `8 Dec 14:32`.
+export function cachedTime(fetchedAt, timeZone) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat(locale, {
+      timeZone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(fetchedAt))
+      .map(({ type, value }) => [type, value]),
+  );
+  const month = months[Number(parts.month) - 1];
+  return `${Number(parts.day)} ${month} ${parts.hour}:${parts.minute}`;
+}

@@ -1,0 +1,27 @@
+
+One-way flights from FRA, STR
+Fri 05 Mar 2027 – Sun 07 Mar 2027 · depart every day
+Any departure time
+6 destination airports in 4 cities · 3 departure days · up to ~0 requests, 6 planned, the rest cached (3 days × (1 batch
++ 1 single airport))
+
+
+6 airports · 4 cities · 0 requests · cache 6 hits
+
+1  €32  Rome (IT)      · 1 segment
+        Fri 05.03.  FRA → CIA  07:10 – 08:47  VY
+
+2  €33  Palma (ES)     · 1 segment
+        Fri 05.03.  FRA → PMI  07:10 – 09:12  LH
+
+3  €52  Lisbon (PT)    · 1 segment · stale price
+        Fri 05.03.  FRA → LIS  07:10 – 09:14  VY
+
+4  €55  Barcelona (ES) · 1 segment
+        Fri 05.03.  FRA → BCN  07:10 – 08:53  VY
+
+Google Flights links:
+1. https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDQ0lBKgJWWTIDNTIyagcIARIDRlJBcgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
+2. https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDUE1JKgJMSDIDNTQ3agcIARIDRlJBcgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
+3. https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDTElTKgJWWTIDNTQ5agcIARIDRlJBcgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
+4. https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDQkNOKgJWWTIDNTI4agcIARIDRlJBcgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE

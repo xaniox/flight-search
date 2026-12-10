@@ -26,6 +26,7 @@ from rich.progress import (
 from rich.table import Table
 from rich.text import Text
 
+from flight_search import store
 from flight_search.airports import (
     AirportDataError,
     build_city_groups,
@@ -89,7 +90,13 @@ from flight_search.settings_file import (
     apply_defaults,
     load,
 )
-from flight_search.store import StoreError
+from flight_search.store import (
+    DEFAULT_CACHE_TTL,
+    DEFAULT_STALE_AFTER,
+    DurationError,
+    StoreError,
+    parse_stale_after,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -435,11 +442,19 @@ def _add_output_and_cache_options(
     )
     parser.add_argument(
         "--cache-ttl",
-        default="12h",
+        default=DEFAULT_CACHE_TTL,
+        # Short metavars keep each help on the line of its option.
+        metavar="TTL",
         help=(
             "How old a cached answer may be to be reused, e.g. 30m, 12h, 2d or 0"
             " to disable (default: %(default)s)."
         ),
+    )
+    parser.add_argument(
+        "--stale-after",
+        default=DEFAULT_STALE_AFTER,
+        metavar="AGE",
+        help="Mark prices older than this as stale, e.g. 6h or 2d (default: %(default)s).",
     )
     parser.add_argument(
         "--cache",
@@ -505,6 +520,7 @@ ONEWAY_CONFIG_KEYS = (
     "max_requests",
     "cache_dir",
     "cache_ttl",
+    "stale_after",
     "cache",
     "currency",
     "country",
@@ -905,6 +921,9 @@ def _roundtrip_run(
     settings = request.settings
     airlines = request.airlines
     batch_size = request.batch_size
+    stale_after = _stale_after(args.stale_after, error_console)
+    if stale_after is None:
+        return 2
     try:
         cache, budget = create_search_resources(
             cache_dir=args.cache_dir,
@@ -1139,6 +1158,7 @@ def _roundtrip_run(
             displayed,
             console=console,
             query_lines=query_lines,
+            stale=store.stale_check(stale_after),
             show_roundtrip=args.compare_roundtrip,
             verbose=args.verbose,
         )
@@ -1241,6 +1261,19 @@ def _print_cache_ttl_error(cache_ttl, exc: Exception, error_console: Console) ->
     )
 
 
+def _stale_after(value: str, error_console: Console) -> timedelta | None:
+    """The parsed ``--stale-after``, or None after printing its error."""
+    try:
+        return parse_stale_after(value)
+    except DurationError as exc:
+        error_console.print(
+            f"[bold red]Error:[/bold red] --stale-after {escape(repr(value))}: "
+            f"{escape(str(exc))}",
+            soft_wrap=True,
+        )
+        return None
+
+
 def _print_store_error(exc: StoreError, error_console: Console) -> None:
     # The message names the cache file; soft wrap keeps the path whole.
     error_console.print(
@@ -1282,6 +1315,9 @@ def _oneway_run(
         error_console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         return 2
 
+    stale_after = _stale_after(args.stale_after, error_console)
+    if stale_after is None:
+        return 2
     try:
         cache, budget = create_search_resources(
             cache_dir=args.cache_dir,
@@ -1434,6 +1470,7 @@ def _oneway_run(
                     f"{stats['requests']} requests · cache {stats['cache_hits']} hits"
                 )
             ],
+            stale=store.stale_check(stale_after),
             verbose=args.verbose,
         )
 
@@ -1529,14 +1566,19 @@ def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
         query = _roundtrip_query(defaults)
     except UnknownRegionError as exc:
         parser.error(_region_error(defaults, exc))
-    app = create_app(
-        query,
-        known_regions=defaults.regions,
-        cache_dir=defaults.cache_dir,
-        cache_ttl=defaults.cache_ttl,
-        cache_enabled=defaults.cache,
-        rolling_dates=True,
-    )
+    try:
+        app = create_app(
+            query,
+            known_regions=defaults.regions,
+            cache_dir=defaults.cache_dir,
+            cache_ttl=defaults.cache_ttl,
+            stale_after=defaults.stale_after,
+            cache_enabled=defaults.cache,
+            rolling_dates=True,
+        )
+    except DurationError as exc:
+        # The message names the config key, the only way into the server.
+        parser.error(str(exc))
     Console().print(f"Open http://127.0.0.1:{port} in your browser.")
     # Loopback only: a personal tool with the user's config and cache (ADR 0009).
     serve(app, host="127.0.0.1", port=port)

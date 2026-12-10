@@ -66,6 +66,8 @@ function datePairCombinations(
             date: entry.date,
             keys: entry.keys,
             stay_minutes: entry.stay_minutes,
+            fetched_at: entry.fetched_at,
+            stale: entry.stale,
           })),
       ),
     );
@@ -84,6 +86,8 @@ function pairCombination(pair) {
     date: pair.return_date,
     keys: pair.keys,
     stay_minutes: pair.stay_minutes,
+    fetched_at: pair.fetched_at,
+    stale: pair.stale,
   };
 }
 
@@ -163,6 +167,9 @@ export function outboundRows({
           date: group.date,
           price: outbound.keys.price,
           keys: outbound.keys,
+          // The age of the round trip whose price the row shows.
+          fetched_at: outbound.trip_fetched_at,
+          stale: outbound.trip_stale,
           rank: outbound.rank,
         },
       ];

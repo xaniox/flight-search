@@ -153,6 +153,8 @@ export default {
               :currency="currency"
               prefix="from "
               ticket="outbound"
+              :stale="row.stale"
+              :fetched-at="row.fetched_at"
               :pressed="row.id === store.view.selectedOutbound"
               @select="select(row, $event)"
             />

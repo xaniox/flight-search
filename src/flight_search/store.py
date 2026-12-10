@@ -17,6 +17,7 @@ from collections.abc import Callable, Collection, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -24,7 +25,7 @@ from uuid import UUID
 import aiosql
 from pydantic import ValidationError
 
-from flight_search.combine import OPTION_ADAPTER, FlightOption
+from flight_search.combine import OPTION_ADAPTER, FlightOption, StaleCheck, is_stale
 from flight_search.config import SearchSettings
 from flight_search.leg_options import Direction, flight_airports
 from flight_search.windows import HourBounds, restrictions_key
@@ -41,6 +42,11 @@ MIGRATIONS: tuple[Path, ...] = tuple(sorted((_SQL / "migrations").glob("*.sql"))
 Provider = Literal["fli", "serpapi", "searchapi"]
 
 BUSY_TIMEOUT = timedelta(seconds=10)
+
+# How old a hit may be to be reused, and from what age its price is shown as
+# stale; the defaults of --cache-ttl and --stale-after (ADR 0017).
+DEFAULT_CACHE_TTL = "30d"
+DEFAULT_STALE_AFTER = "24h"
 
 # The payload format of the stored options. A new field whose default is right
 # for older fetches changes nothing. A new field whose default would be wrong
@@ -75,10 +81,15 @@ def default_data_dir() -> Path:
     return root / "flight-search"
 
 
+class DurationError(ValueError):
+    """A duration option or config value is invalid."""
+
+
 def parse_duration(value: str) -> timedelta:
     """Parse ``12h``, ``30m``, ``45s`` or ``0`` into a timedelta.
 
-    A negative duration is a ValueError.
+    A value that is no duration, too long for a timedelta, or negative is a
+    DurationError.
     """
     text = value.strip().lower()
     if text in {"0", "off", "none"}:
@@ -91,15 +102,36 @@ def parse_duration(value: str) -> timedelta:
         number, unit = text, 3600
     try:
         duration = timedelta(seconds=float(number) * unit)
-    except ValueError as exc:
-        raise ValueError(f"Invalid duration {value!r}") from exc
+    except (ValueError, OverflowError) as exc:
+        raise DurationError(f"Invalid duration {value!r}") from exc
     if duration < timedelta(0):
-        raise ValueError(f"Negative duration {value!r}")
+        raise DurationError(f"Negative duration {value!r}")
+    return duration
+
+
+def parse_stale_after(value: str) -> timedelta:
+    """``--stale-after`` or ``stale_after``: a positive duration, else a
+    DurationError; ``0``, ``off`` and ``none`` turn nothing off here."""
+    duration = parse_duration(value)
+    if duration <= timedelta(0):
+        raise DurationError(f"{value!r} is not a positive duration")
     return duration
 
 
 def now_utc() -> datetime:
     return datetime.now(UTC)
+
+
+def _current_time() -> datetime:
+    # Looks ``now_utc`` up at call time, so a test can fix the clock of every
+    # store and of the stale check at once.
+    return now_utc()
+
+
+def stale_check(stale_after: timedelta) -> StaleCheck:
+    """Whether a price counts as stale, measured from the current time."""
+    now = now_utc()
+    return partial(is_stale, now=now, stale_after=stale_after)
 
 
 def _airports(codes: Sequence[str]) -> tuple[str, ...]:
@@ -451,11 +483,15 @@ def _comparison_rows(record: MarketComparisonRecord) -> tuple[dict, list[list[di
 
 
 def _options(
-    query: LegQuery, payloads: Sequence[str]
+    query: LegQuery, payloads: Sequence[str], fetched_at: datetime
 ) -> tuple[FlightOption, ...] | None:
-    """The options of one fetch, or None when a payload cannot be read."""
+    """The options of one fetch dated ``fetched_at``, or None when a payload
+    cannot be read."""
     try:
-        return tuple(OPTION_ADAPTER.validate_json(p) for p in payloads)
+        return tuple(
+            replace(OPTION_ADAPTER.validate_json(p), fetched_at=fetched_at)
+            for p in payloads
+        )
     except ValidationError as exc:
         # A payload this code cannot read is a miss; the run fetches it
         # again (ADR 0017).
@@ -471,7 +507,8 @@ def _options(
 
 
 def _payload(option: FlightOption) -> str:
-    return OPTION_ADAPTER.dump_json(option).decode()
+    # The fetch time lives in the fetch's row, not in each option.
+    return OPTION_ADAPTER.dump_json(option, exclude={"fetched_at"}).decode()
 
 
 def _option_columns(option: FlightOption) -> dict:
@@ -576,21 +613,30 @@ class FlightStore:
                 row["payload"]
                 for row in QUERIES.option_payloads(connection, fetch_id=fetch["id"])
             ]
-            options = _options(query, payloads)
+            fetched_at = datetime.fromtimestamp(fetch["fetched_at"], UTC)
+            options = _options(query, payloads, fetched_at)
             if options is None:
                 return None
             return CachedLeg(
-                options=options,
-                fetched_at=datetime.fromtimestamp(fetch["fetched_at"], UTC),
-                from_batch=not query.single,
+                options=options, fetched_at=fetched_at, from_batch=not query.single
             )
 
-    def put_leg(self, query: LegQuery, options: Sequence[FlightOption]) -> None:
-        """Append a fetch, also an empty one, in one transaction."""
+    def put_leg(
+        self,
+        query: LegQuery,
+        options: Sequence[FlightOption],
+        *,
+        fetched_at: datetime | None = None,
+    ) -> None:
+        """Append a fetch, also an empty one, in one transaction.
+
+        It is dated ``fetched_at``, by default the store's current time.
+        """
         with self._lock:
             connection = self._connection
             if connection is None:
                 return
+            moment = self._now() if fetched_at is None else _seconds(fetched_at)
             with self._errors(), self._transaction(connection):
                 query_id = QUERIES.upsert_leg_query(
                     connection, single=int(query.single), **query._identity()
@@ -598,7 +644,7 @@ class FlightStore:
                 fetch_id = QUERIES.insert_leg_fetch(
                     connection,
                     query_id=query_id,
-                    fetched_at=self._now(),
+                    fetched_at=moment,
                     format=OPTION_FORMAT,
                     option_count=len(options),
                 )
@@ -657,14 +703,13 @@ class FlightStore:
                     if row["payload"] is not None:
                         payloads.append(row["payload"])
         found: dict[str, dict[Provider, CachedLeg]] = {}
-        for (code, provider), (fetched_at, payloads) in fetches.items():
+        for (code, provider), (seconds, payloads) in fetches.items():
             single = query.for_destination(code)
-            options = _options(replace(single, provider=provider), payloads)
+            fetched_at = datetime.fromtimestamp(seconds, UTC)
+            options = _options(replace(single, provider=provider), payloads, fetched_at)
             if options is not None:
                 found.setdefault(code, {})[provider] = CachedLeg(
-                    options=options,
-                    fetched_at=datetime.fromtimestamp(fetched_at, UTC),
-                    from_batch=False,
+                    options=options, fetched_at=fetched_at, from_batch=False
                 )
         return found
 
@@ -739,6 +784,10 @@ class FlightStore:
             if self._connection is not None:
                 self._connection.close()
                 self._connection = None
+
+    def now(self) -> datetime:
+        """The store's current time in whole seconds, as a fetch is dated."""
+        return datetime.fromtimestamp(self._now(), UTC)
 
     # --- internals ------------------------------------------------------------
 
@@ -857,14 +906,14 @@ def _unavailable(path: Path, cause: str, *, corrupt: bool = False) -> StoreUnava
 
 
 def parse_cache_ttl(value: str) -> timedelta:
-    """``--cache-ttl`` or ``cache_ttl``: ``parse_duration``, and a ValueError
+    """``--cache-ttl`` or ``cache_ttl``: ``parse_duration``, and a DurationError
     for a lifetime the store cannot subtract from now to find the oldest
     usable fetch (``_oldest``)."""
     ttl = parse_duration(value)
     try:
         now_utc() - ttl
     except OverflowError as exc:
-        raise ValueError(f"Duration {value!r} is too long") from exc
+        raise DurationError(f"Duration {value!r} is too long") from exc
     return ttl
 
 
@@ -873,7 +922,7 @@ def open_store(
     *,
     ttl: timedelta,
     enabled: bool = True,
-    clock: Callable[[], datetime] = now_utc,
+    clock: Callable[[], datetime] = _current_time,
     busy_timeout: timedelta = BUSY_TIMEOUT,
 ) -> FlightStore:
     """Open, migrate and check the cache of one job.

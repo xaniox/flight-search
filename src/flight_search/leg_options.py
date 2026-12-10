@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from threading import Event
 from typing import TYPE_CHECKING, Literal
@@ -178,8 +178,11 @@ def fetch_leg_options(
     if before_request:
         before_request()
     fetch = transport if transport is not None else fli_api.fetch_leg
-    options = fetch(
+    fetched = fetch(
         asked.origins, asked.destinations, asked.day, asked.restrictions, asked.settings
     )
-    store.put_leg(asked, options)
+    # Dated by the store's clock also with the cache off, like a read.
+    fetched_at = store.now()
+    options = [replace(option, fetched_at=fetched_at) for option in fetched]
+    store.put_leg(asked, options, fetched_at=fetched_at)
     return LegResolution((*resolution.options, *options), ())

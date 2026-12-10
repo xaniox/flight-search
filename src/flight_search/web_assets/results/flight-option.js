@@ -24,6 +24,9 @@ export default {
     // `outbound` or `return`
     ticket: String,
     pressed: Boolean,
+    // The age of the round trip whose price `total` is, from the view model.
+    stale: Boolean,
+    fetchedAt: String,
   },
   emits: ['select'],
   setup(props) {
@@ -56,6 +59,9 @@ export default {
           :total="total"
           :currency="currency"
           :prefix="prefix"
+          :stale="stale"
+          :fetched-at="fetchedAt"
+          age-in-marks
         />
       </span>
       <route-line :option="option" />

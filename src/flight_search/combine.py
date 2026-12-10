@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from itertools import product
 from typing import Any
 
@@ -47,6 +47,10 @@ class FlightOption:
     duration: int
     self_transfer: bool = False
     legs: tuple[LegInfo, ...] = field(default_factory=tuple)
+    # When the price was fetched: set on a read from the store and on a fresh
+    # fetch, never stored in the payload (ADR 0017). Not part of the identity,
+    # so the same flight fetched twice stays one flight.
+    fetched_at: datetime | None = field(default=None, compare=False)
 
     @property
     def origin(self) -> str:
@@ -83,6 +87,36 @@ class FlightOption:
 # Field order is the output order of every dict dumped through these adapters.
 LEG_ADAPTER = TypeAdapter(LegInfo)
 OPTION_ADAPTER = TypeAdapter(FlightOption)
+_MOMENT_ADAPTER = TypeAdapter(datetime | None)
+
+
+def moment_json(moment: datetime | None) -> str | None:
+    """A fetch time as the output writes it, like ``2027-01-15T09:00:00Z``."""
+    return _MOMENT_ADAPTER.dump_python(moment, mode="json")
+
+
+def older_fetch(*options: FlightOption) -> datetime | None:
+    """The oldest fetch time of ``options``; None when none is known."""
+    known = [option.fetched_at for option in options if option.fetched_at is not None]
+    return min(known, default=None)
+
+
+def is_stale(
+    fetched_at: datetime | None, *, now: datetime, stale_after: timedelta
+) -> bool:
+    """Whether a price fetched at ``fetched_at`` is older than ``stale_after``.
+
+    A price without a fetch time is never stale.
+    """
+    return fetched_at is not None and now - fetched_at > stale_after
+
+
+StaleCheck = Callable[[datetime | None], bool]
+"""Whether a price of this fetch time counts as stale, at one fixed now."""
+
+
+def never_stale(_fetched_at: datetime | None) -> bool:
+    return False
 
 
 def filter_departures(
@@ -189,6 +223,11 @@ class Itinerary:
         )
 
     @property
+    def fetched_at(self) -> datetime | None:
+        """The older fetch time of the two flights."""
+        return older_fetch(self.out, self.ret)
+
+    @property
     def nights(self) -> int:
         return (self.return_date - self.depart_date).days
 
@@ -225,6 +264,7 @@ class Itinerary:
             "nights": self.nights,
             "total": round(self.total, 2),
             "currency": self.out.currency,
+            "fetched_at": moment_json(self.fetched_at),
             "open_jaw": {
                 "origin": self.open_jaw_origin,
                 "destination": self.open_jaw_destination,
