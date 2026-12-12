@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   destinationHint,
   fieldErrors,
-  unknownDestinations,
+  unknownChoices,
   validityText,
 } from '../../src/flight_search/web_assets/form/field-errors.js';
 
@@ -125,7 +125,8 @@ test('each field shows its first finding', () => {
 test('a chosen unknown destination code is a finding of the destination field', () => {
   const messages = { countries: 'Country {code}', dest: 'Airport {code}' };
   const unknown = new Set(['countries:UK', 'dest:ZZD', 'countries:XX']);
-  const findings = unknownDestinations(
+  const findings = unknownChoices(
+    'destination',
     ['region:europe', 'countries:UK', 'countries:PT', 'dest:ZZD'],
     unknown,
     messages,
@@ -136,14 +137,32 @@ test('a chosen unknown destination code is a finding of the destination field', 
   });
   assert.equal(form, null);
   assert.deepEqual(
-    fieldErrors(unknownDestinations(['dest:ZZD'], unknown, messages), null)
-      .byField,
+    fieldErrors(
+      unknownChoices('destination', ['dest:ZZD'], unknown, messages),
+      null,
+    ).byField,
     { destination: 'Airport ZZD. Remove it to search.' },
   );
   assert.deepEqual(
-    unknownDestinations(['countries:PT'], unknown, messages),
+    unknownChoices('destination', ['countries:PT'], unknown, messages),
     [],
   );
+});
+
+// An airline chip the catalogue does not know, from the config, a link or a
+// saved form, can be removed in place like a destination chip, so it is an
+// error at the Airlines field that holds the search back (ADR 0016,
+// decision 5). Airline values carry no field prefix; the template is the
+// core's for the form field `airlines` (ADR 0012).
+test('a chosen unknown airline code is a finding of the Airlines field', () => {
+  const messages = { airlines: 'Unknown airline code: {code}' };
+  const unknown = new Set(['XX', 'QQ']);
+  const findings = unknownChoices('airlines', ['LH', 'XX'], unknown, messages);
+  assert.deepEqual(fieldErrors(findings, null), {
+    byField: { airlines: 'Unknown airline code: XX. Remove it to search.' },
+    form: null,
+  });
+  assert.deepEqual(unknownChoices('airlines', ['LH'], unknown, messages), []);
 });
 
 // The warnings of the live estimate, such as an unknown country code of an

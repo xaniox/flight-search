@@ -117,7 +117,7 @@ function unreadSaved(mode) {
 // The picker fields whose saved codes stay even when the catalogs do not
 // know them, so the form names them as an error at their field (ADR 0016
 // decision 5). They restore upper-cased, as server and CLI read them.
-const keptUnknown = new Set(['origin', 'countries', 'dest']);
+const keptUnknown = new Set(['origin', 'countries', 'dest', 'airlines']);
 
 function restoredForm(mode, defaults, choices, saved, source) {
   const form = emptyForm();
@@ -154,8 +154,8 @@ function restoredForm(mode, defaults, choices, saved, source) {
 }
 
 // Restore the current mode from the given entries, by default the saved form,
-// and fill missing fields from defaults. Drop a region or airline that the
-// catalogs no longer offer. Without entries, the form of the other mode
+// and fill missing fields from defaults. Drop a region that the catalogs no
+// longer offer. Without entries, the form of the other mode
 // supplies shared fields and one-way defaults to all seven days.
 export function restoreForm(
   store,

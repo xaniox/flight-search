@@ -15,7 +15,16 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import pytest
 from attributes import attribute
 from geometry import bounds
-from picker_controls import choose, combobox, field, unchoose
+from picker_controls import (
+    chip_remove,
+    choose,
+    combobox,
+    field,
+    listbox,
+    option,
+    options,
+    unchoose,
+)
 from playwright.sync_api import Locator, Page, Route, expect
 
 
@@ -290,13 +299,15 @@ def test_warnings_of_the_estimate_are_a_hint_at_the_destination_field(
 def test_unknown_codes_of_a_link_are_errors_that_hold_the_search_back(
     page: Page, app_url: str
 ):
-    # A link keeps the codes the catalogs do not know; the user can remove
-    # each chip in place, so it is an error at its field, not a warning
-    # (ADR 0016, decision 5). The origin's comes from the server.
+    # A link keeps the codes the catalogs do not know, in any case; the user
+    # can remove each chip in place, so it is an error at its field, not a
+    # warning (ADR 0016, decision 5). The origin's comes from the server.
     open_form(page, app_url)
     query = parse_qs(urlparse(page.url).query)
     query["origin"] = [f"{query['origin'][0]},XXX"]
     query["countries"] = ["UK"]
+    # XX is in no airline catalogue of the provider.
+    query["airlines"] = ["xx"]
     searches = watch_search_requests(page)
     page.goto(f"{app_url}/?{urlencode(query, doseq=True)}")
 
@@ -308,9 +319,28 @@ def test_unknown_codes_of_a_link_are_errors_that_hold_the_search_back(
     submit_button(page).click()
     expect(box).to_be_focused()
 
-    unchoose(page, "Destinations", "UK")
+    chip_remove(page, "Destinations", "UK").click()
 
     expect(error).to_have_count(0)
+    airline_error = page.locator("#error-airlines")
+    expect(airline_error).to_have_text("Unknown airline code: XX. Remove it to search.")
+    airlines = combobox(page, "Airlines")
+    expect(airlines).to_have_attribute("aria-invalid", "true")
+    expect(page.locator(".request-estimate")).to_have_text("No estimate")
+    submit_button(page).click()
+    expect(airlines).to_be_focused()
+
+    chip_remove(page, "Airlines", "XX").click()
+    # A removed unknown code is no longer offered.
+    airlines.click()
+    expect(listbox(page, "Airlines")).to_be_visible()
+    expect(options(page, "Airlines").first).to_be_visible()
+    expect(option(page, "Airlines", "XX")).to_have_count(0)
+    # The open list covers the search button.
+    airlines.press("Escape")
+    expect(listbox(page, "Airlines")).to_be_hidden()
+
+    expect(airline_error).to_have_count(0)
     expect(page.locator("#error-origin")).to_have_text(
         "Unknown origin airport code XXX."
     )
@@ -318,7 +348,7 @@ def test_unknown_codes_of_a_link_are_errors_that_hold_the_search_back(
     submit_button(page).click()
     assert not searches
 
-    unchoose(page, "Origins", "XXX")
+    chip_remove(page, "Origins", "XXX").click()
 
     expect(page.locator("#error-origin")).to_have_count(0)
     expect(page.locator(".request-estimate")).to_have_text(re.compile(r"≈ \d+"))

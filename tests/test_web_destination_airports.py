@@ -237,13 +237,19 @@ def test_the_catalogs_carry_the_words_of_the_core_for_an_unknown_code(monkeypatc
     use_provider(monkeypatch, Mock(side_effect=fake_detail_results))
     client = client_for(Mock())
     templates = client.get("/api/catalogs").get_json()["unknown_code_messages"]
-    fields = {"type": "roundtrip", "region": [], "countries": ["UK", "PT"]}
+    fields = {
+        "type": "roundtrip",
+        "region": [],
+        "countries": ["UK", "PT"],
+        "airlines": ["LH", "XX"],
+    }
 
     estimate = client.post("/api/estimate", json={**fields, "dest": ["ZZD"]})
 
     assert estimate.status_code == 200, estimate.get_json()
     assert sorted(estimate.get_json()["warnings"]) == sorted(
         [
+            templates["airlines"].replace("{code}", "XX"),
             templates["countries"].replace("{code}", "UK"),
             templates["dest"].replace("{code}", "ZZD"),
         ]
