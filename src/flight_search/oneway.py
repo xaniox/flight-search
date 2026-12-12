@@ -43,6 +43,7 @@ from flight_search.fli_api import (
     BudgetExceeded,
     RequestBudget,
     destination_batch_size,
+    known_airlines,
     resolve_airport,
 )
 from flight_search.leg_options import (
@@ -56,6 +57,7 @@ from flight_search.search import SearchProgress
 from flight_search.search_setup import (
     AirportLoader,
     SearchInputError,
+    check_known_airline,
     checked,
     checked_clock,
     parse_airline_codes,
@@ -243,19 +245,23 @@ def prepare_oneway(
         before=checked_clock(OnewayError, "depart_before", query.depart_before),
     )
     try:
-        airlines = parse_airline_codes(query.airline_codes, source=airline_source)
+        airlines, airline_warnings = parse_airline_codes(
+            query.airline_codes, source=airline_source, known=known_airlines()
+        )
     except SearchInputError as exc:
         raise OnewayError(str(exc), field=exc.field) from exc
     origins = _origins(query.origins)
 
     catalogue = airport_loader(include_small=True)
     selection = _destinations(query, origins, catalogue)
+    warnings = (*airline_warnings, *selection.warnings)
     if not selection.destinations:
         raise OnewayError(
             "No destination airports selected.",
-            warnings=selection.warnings,
+            warnings=warnings,
             field="destination",
         )
+    check_known_airline(OnewayError, airlines, airline_warnings, warnings)
 
     size = destination_batch_size(len(origins), query.batch_size)
     batches, _ = plan_batches(
@@ -272,7 +278,7 @@ def prepare_oneway(
         explicit=explicit,
         batches=tuple(batches),
         estimated_requests=len(days) * (len(batches) + len(explicit)),
-        warnings=selection.warnings,
+        warnings=warnings,
         window=window,
         airlines=airlines,
         allow_codeshare=query.allow_codeshare,

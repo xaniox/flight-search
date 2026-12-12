@@ -100,6 +100,15 @@ only, and a leg without a reported operator counts as operated by its seller.
 The price is the cheapest matching flight Google returned in a batch, so
 cheaper matching flights or whole destinations can be missing.
 
+An entry that is not two letters or digits, such as `LUFT`, stops the run
+with exit code 2. A well-formed code missing from the airline list of the
+flight library, whether from the command line or the config file, gives a
+warning such as `Unknown airline code: XX` on every run; the known codes
+filter. When no given code is known, the run stops with exit code 2 and
+`No known airline selected.` before any request. The airline warnings come
+before those about unknown destination codes; an empty destination choice
+ends with `No destination airports selected.` instead.
+
 ### Terminal output
 
 `out` and `in` show departure and arrival in local time. `segments` counts the

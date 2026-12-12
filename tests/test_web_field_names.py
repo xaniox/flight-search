@@ -78,17 +78,35 @@ def test_catalog_defaults_are_a_valid_request_body():
 
 
 @pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
-def test_invalid_airline_code_is_reported_under_the_api_field_name(fetch, mode):
+@pytest.mark.parametrize(
+    ("airlines", "sentences"),
+    [
+        (
+            ["XYZ"],
+            ["airlines entry 'XYZ' is not an airline code (two letters or digits)."],
+        ),
+        # XX is in no airline catalogue of the provider. The client shows only
+        # the text, so every warning joins it: the airline's first, then those
+        # of the configured destinations.
+        (["XX"], ["No known airline selected.", "Unknown airline code: XX."]),
+    ],
+    ids=["malformed", "none-known"],
+)
+def test_invalid_airline_code_is_reported_under_the_api_field_name(
+    fetch, mode, airlines, sentences
+):
     """An invalid airline code names the field ``airlines`` of the API."""
     runner = Mock()
     client = app_for(runner).test_client()
+    if len(sentences) > 1:
+        plain = client.post("/api/estimate", json={"type": mode}).get_json()
+        sentences = [*sentences, *(f"{w}." for w in plain["warnings"])]
 
-    answer = rejected(client, {"type": mode, "airlines": ["XYZ"]})
+    answer = rejected(client, {"type": mode, "airlines": airlines})
 
-    assert answer["error"] == (
-        "airlines entry 'XYZ' is not an airline code (two letters or digits)."
-    )
+    assert answer == {"error": " ".join(sentences), "field": "airlines"}
     runner.assert_not_called()
+    fetch.assert_not_called()
 
 
 @pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
