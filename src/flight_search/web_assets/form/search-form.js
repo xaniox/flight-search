@@ -3,6 +3,7 @@ import {
   nextTick,
   onBeforeUnmount,
   ref,
+  shallowRef,
   watch,
 } from '../vendor/vue.esm-browser.prod.js';
 import { json } from '../api.js';
@@ -30,7 +31,7 @@ import { fromCatalogs, withChosen } from './catalog-options.js';
 import {
   destinationHint,
   fieldErrors,
-  unknownDestinations,
+  unknownChoices,
 } from './field-errors.js';
 import RequestEstimate from './request-estimate.js';
 import TimeField from './time-field.js';
@@ -106,13 +107,23 @@ export default {
       get: () => destinationPick(form.value),
       set: (values) => Object.assign(form.value, pickedDestination(values)),
     });
-    const groups = ref({});
-    // The destination values no catalog knows, kept from the config, a link
-    // or a saved form.
+    // The options of the catalogs, and with them the codes the form chooses
+    // that no catalog knows, marked unknown, so their chips show; a removed
+    // unknown code is no longer offered.
+    const catalogGroups = shallowRef(null);
+    const groups = computed(() =>
+      catalogGroups.value ? withChosen(catalogGroups.value, form.value) : {},
+    );
+    // The destination and airline values no catalog knows, kept from the
+    // config, a link or a saved form. Only destination values carry a
+    // prefix, so the two pickers' values cannot meet.
     const unknown = computed(
       () =>
         new Set(
-          (groups.value.destination ?? [])
+          [
+            ...(groups.value.destination ?? []),
+            ...(groups.value.airlines ?? []),
+          ]
             .flatMap(({ options }) => options)
             .filter((option) => option.unknown)
             .map(({ value }) => value),
@@ -138,8 +149,15 @@ export default {
         if (!fields.value || !formElement.value) return;
         const findings = [
           ...browserFindings(formElement.value),
-          ...unknownDestinations(
+          ...unknownChoices(
+            'destination',
             destination.value,
+            unknown.value,
+            catalogForm.unknownMessages,
+          ),
+          ...unknownChoices(
+            'airlines',
+            form.value.airlines,
             unknown.value,
             catalogForm.unknownMessages,
           ),
@@ -217,6 +235,7 @@ export default {
     async function initialize() {
       const data = await json('/api/catalogs');
       catalogForm = fromCatalogs(data);
+      catalogGroups.value = catalogForm.groups;
       // An opened link wins over the saved form of its mode and becomes the
       // saved form; it fills the form, the search waits for a click. The
       // address this page mirrored itself, kept by a reload, gives only its
@@ -261,12 +280,8 @@ export default {
       );
     }
 
-    // A restored form may choose codes no catalog knows; they join the
-    // options, marked unknown, so their chips show.
     function selectMode(mode) {
       switchMode(store, mode, catalogForm.formDefaults, catalogForm.choices);
-      catalogForm.groups = withChosen(catalogForm.groups, store.forms[mode]);
-      groups.value = catalogForm.groups;
     }
 
     initialize().catch((error) =>
@@ -405,9 +420,11 @@ export default {
         <picker-field
           v-model="form.airlines"
           class="airline-field"
+          name="airlines"
           label="Airlines"
           placeholder="All airlines"
           :options="groups.airlines"
+          :error="errors.byField.airlines"
           @update:model-value="onPick()"
         />
       </div>

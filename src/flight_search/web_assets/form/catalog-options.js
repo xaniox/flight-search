@@ -56,9 +56,6 @@ export function fromCatalogs(data) {
     label: countryName(code),
     code,
   }));
-  // A configured airline the catalogs do not know stays a choice under its
-  // code, marked unknown, so it survives a reload.
-  const knownAirlines = withUnknown(airlines, defaults.airlines);
   // Each group names the kind of its options in the singular, shown beside
   // a match while typing, so a match says what it is.
   const groups = {
@@ -79,9 +76,7 @@ export function fromCatalogs(data) {
       },
       { heading: 'Airports', kind: 'Airport', options: destinationAirports },
     ],
-    airlines: [
-      { heading: 'Airlines', kind: 'Airline', options: knownAirlines },
-    ],
+    airlines: [{ heading: 'Airlines', kind: 'Airline', options: airlines }],
   };
   const values = (list) =>
     list.flatMap(({ options }) => options.map(({ value }) => value));
@@ -99,10 +94,10 @@ export function fromCatalogs(data) {
 }
 
 // `groups` with the chosen codes of `form` the catalogs do not know, from
-// the config, a link or a saved form: an origin, a country or a destination
-// airport stays a choice under its code, marked unknown, so its chip shows
-// and the form names it as an error at its field (ADR 0016 decision 5).
-// `groups` itself when they know every chosen code.
+// the config, a link or a saved form: an origin, a country, a destination
+// airport or an airline stays a choice under its code, marked unknown, so its
+// chip shows and the form names it as an error at its field (ADR 0016
+// decision 5). `groups` itself when they know every chosen code.
 export function withChosen(groups, form) {
   const kept = (group, codes, valueOf) => {
     const options = withUnknown(group.options, codes, valueOf);
@@ -110,6 +105,7 @@ export function withChosen(groups, form) {
   };
   const [regions, countries, airports] = groups.destination;
   const origin = groups.origin.map((group) => kept(group, form.origin));
+  const airlines = groups.airlines.map((group) => kept(group, form.airlines));
   const destination = [
     regions,
     kept(countries, form.countries, (code) =>
@@ -118,7 +114,8 @@ export function withChosen(groups, form) {
     kept(airports, form.dest, (code) => destinationValue('dest', code)),
   ];
   return origin[0] === groups.origin[0] &&
+    airlines[0] === groups.airlines[0] &&
     destination.every((group, index) => group === groups.destination[index])
     ? groups
-    : { ...groups, origin, destination };
+    : { ...groups, origin, destination, airlines };
 }

@@ -7,8 +7,7 @@ import {
 
 // A chosen code the catalogs do not know, from the config, a link or a saved
 // form, stays a choice of the form, marked unknown, so its chip shows and
-// the form can show it as an error (ADR 0016 decision 5). A configured
-// airline the catalogs do not know survives a reload the same way.
+// the form can show it as an error (ADR 0016 decision 5).
 
 const catalogs = {
   airports: [
@@ -22,7 +21,7 @@ const catalogs = {
     region: [],
     countries: [],
     dest: [],
-    airlines: ['ZZ'],
+    airlines: [],
   },
 };
 const chosen = {
@@ -30,7 +29,7 @@ const chosen = {
   region: ['europe'],
   countries: ['UK', 'DE'],
   dest: ['ZZD'],
-  airlines: [],
+  airlines: ['XX', 'LH'],
 };
 
 function unknownOption(groups, value) {
@@ -44,6 +43,7 @@ for (const [field, group, value] of [
   ['origin', 'origin', 'ZZO'],
   ['countries', 'destination', 'countries:UK'],
   ['dest', 'destination', 'dest:ZZD'],
+  ['airlines', 'airlines', 'XX'],
 ]) {
   test(`a chosen unknown ${field} code is offered under its code, marked unknown`, () => {
     const { groups } = fromCatalogs(catalogs);
@@ -59,16 +59,13 @@ for (const [field, group, value] of [
 test('the options stay as they are while the catalogs know every chosen code', () => {
   const { groups } = fromCatalogs(catalogs);
   assert.equal(
-    withChosen(groups, { ...chosen, origin: ['FRA'], countries: [], dest: [] }),
+    withChosen(groups, {
+      ...chosen,
+      origin: ['FRA'],
+      countries: [],
+      dest: [],
+      airlines: ['LH'],
+    }),
     groups,
   );
-});
-
-test('a configured unknown airline is offered under its code, marked unknown', () => {
-  const { groups, choices } = fromCatalogs(catalogs);
-  assert.ok(choices.airlines.includes('ZZ'));
-  assert.deepEqual(unknownOption(groups.airlines, 'ZZ'), {
-    label: 'ZZ',
-    unknown: true,
-  });
 });

@@ -30,21 +30,25 @@ export function validityText(type, validity) {
   return '';
 }
 
-// The finding of the destination picker: its chosen `values` that are in
+// The finding of the picker `name`: its chosen `values` that are in
 // `unknown`, the values no catalog knows. Each stands as its own chip the
 // user can remove in place, so it is an error at the field that holds the
 // search back, not a warning (ADR 0016, decision 5). Its words are the
 // core's: `messages` holds a template per form field with a `{code}`
-// placeholder, from /api/catalogs (ADR 0012).
-export function unknownDestinations(values, unknown, messages) {
+// placeholder, from /api/catalogs (ADR 0012). A value `field:code` of the
+// destination picker takes the template of its form field, a bare code the
+// one of `name`.
+export function unknownChoices(name, values, unknown, messages) {
   const texts = values
     .filter((value) => unknown.has(value))
     .map((value) => {
-      const [field, code] = value.split(':');
+      const [field, code] = value.includes(':')
+        ? value.split(':')
+        : [name, value];
       return messages[field].replace('{code}', code);
     });
   return texts.length
-    ? [{ name: 'destination', type: 'choice', validity: { unknown: texts } }]
+    ? [{ name, type: 'choice', validity: { unknown: texts } }]
     : [];
 }
 

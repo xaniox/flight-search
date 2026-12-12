@@ -109,6 +109,11 @@ filter. When no given code is known, the run stops with exit code 2 and
 before those about unknown destination codes; an empty destination choice
 ends with `No destination airports selected.` instead.
 
+In the browser, an unknown airline, configured or from a link or saved
+form, stands as its own chip and is an error at the **Airlines** field, e.g.
+`Unknown airline code: XX. Remove it to search.`; the search and its
+request estimate wait until the chip is removed.
+
 ### Terminal output
 
 `out` and `in` show departure and arrival in local time. `segments` counts the
@@ -222,15 +227,16 @@ the command line.
   `countries`, `dest`, `airlines`, …), separates lists with commas and leaves
   out empty fields; allowed codeshares are `allow_codeshare=true`. A region the
   link or saved form names that the config file no longer defines, such as
-  `region=configured`, is dropped, and so is an unknown airline; an unknown
-  origin, country or destination airport stays and is an error at its
-  field, e.g. `Unknown origin airport code XXX.` Origin, country and airport
-  codes are read in any case, `countries=gr` as `GR`, and without the spaces
-  around them, `countries=DE, IT` as DE and IT. An opened link fills the
-  form of its mode but does not search. A field the link leaves out opens
-  empty, not with your configured default; unknown parameters are ignored;
-  a past date stays in the form and gets an error at its field when you
-  search. A reload keeps the mode the address names.
+  `region=configured`, is dropped; an unknown origin, country, destination
+  airport or airline stays and is an error at its field, e.g.
+  `Unknown origin airport code XXX.` Any unknown code, configured or from a
+  link, is no longer offered once its chip is removed. Origin, country,
+  airport and airline codes are read in any case, `countries=gr` as `GR`,
+  and without the spaces around them, `countries=DE, IT` as DE and IT. An
+  opened link fills the form of its mode but does not search. A field the
+  link leaves out opens empty, not with your configured default; unknown
+  parameters are ignored; a past date stays in the form and gets an error at
+  its field when you search. A reload keeps the mode the address names.
 - After you edit a form with results, **Form changed – search again** tells
   you to run the search again for the new inputs.
 - Next to **Search flights** the form predicts the requests of the search

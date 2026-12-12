@@ -123,12 +123,12 @@ test('restoreForm takes the given entries instead of the saved form', () => {
 // A code the catalogs do not know, from a link or a saved form, stays in
 // its field, so the form can name it as an error there instead of
 // searching the rest unseen (ADR 0016 decision 5): an origin, a country, a
-// destination airport. These codes restore upper-cased and trimmed, as
-// server and CLI read them. An unknown region or airline drops.
-test('restoreForm keeps unknown codes but drops unknown regions and airlines', () => {
+// destination airport, an airline. These codes restore upper-cased and
+// trimmed, as server and CLI read them. An unknown region drops.
+test('restoreForm keeps unknown codes upper-cased but drops unknown regions', () => {
   const query =
     'mode=oneway&origin=XXX,fra&region=europe,nowhere&countries=ZZ, it' +
-    '&dest=qqq&airlines=ZZ,LH&allow_codeshare=true';
+    '&dest=qqq&airlines=xx,lh&allow_codeshare=true';
   const store = createStore();
   store.mode = 'oneway';
   const { result: linked } = withStorage({}, () =>
@@ -142,7 +142,7 @@ test('restoreForm keeps unknown codes but drops unknown regions and airlines', (
     assert.deepEqual(form.region, ['europe']);
     assert.deepEqual(form.countries, ['ZZ', 'IT']);
     assert.deepEqual(form.dest, ['QQQ']);
-    assert.deepEqual(form.airlines, ['LH']);
+    assert.deepEqual(form.airlines, ['XX', 'LH']);
     assert.equal(form.allow_codeshare, true);
   }
 });

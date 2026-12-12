@@ -603,11 +603,12 @@ def create_app(
             airlines=[
                 {"code": code, "name": name} for code, name in fli_api.airlines()
             ],
-            # The core's words per destination form field; the browser fills
-            # in a chosen code no catalog knows (ADR 0012, ADR 0016).
+            # The core's words per picker form field; the browser fills in a
+            # chosen code no catalog knows (ADR 0012, ADR 0016).
             unknown_code_messages={
                 "countries": unknown_code_message("country", "{code}"),
                 "dest": unknown_code_message("destination", "{code}"),
+                "airlines": search_setup.unknown_airline_message("{code}"),
             },
             defaults={
                 **default_fields,

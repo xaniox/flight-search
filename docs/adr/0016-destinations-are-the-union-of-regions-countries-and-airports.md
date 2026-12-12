@@ -35,14 +35,16 @@ destination searched all of `europe`. How the user chooses is in
 5. **Names fail where they are used, the file where it is read; codes
    fail where they can be fixed and warn where not.** An unknown region name or a malformed own
    region is a usage error. An airport, country or continent code the
-   snapshot does not know, chosen or excluded, is an error at its field
+   snapshot does not know, chosen or excluded, or an airline code the
+   provider's catalogue does not know, is an error at its field
    where the user can fix the input in place, as in an interactive form;
    input carried into such a form, as by a link, keeps the code, so it
    fails there instead of dropping unseen. Where they cannot, on the
    command line and in the config file with its
    regions and excludes, it warns on every run and the rest is searched,
-   because a refresh of the snapshot can drop a code
+   because a refresh of the snapshot or the catalogue can drop a code
    ([Destinations](../behaviour.md#destinations),
+   [Airline filter](../behaviour.md#airline-filter),
    [Form and link](../behaviour.md#form-and-link)).
 6. **The browser has no preset.** The config fills the browser form like
    the command line (ADR 0007).
