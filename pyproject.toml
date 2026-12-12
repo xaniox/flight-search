@@ -41,7 +41,6 @@ e2e = [
 default-groups = ["dev", "e2e"]
 # A release is locked only once it is a week old (docs/development.md).
 exclude-newer = "1 week"
-exclude-newer-package = { ty = "2026-12-06T00:00:00Z" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
