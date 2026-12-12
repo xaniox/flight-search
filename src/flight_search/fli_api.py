@@ -126,6 +126,11 @@ def airlines() -> list[tuple[str, str]]:
     return [(item.name.removeprefix("_"), item.value) for item in Airline]
 
 
+def known_airlines() -> frozenset[str]:
+    """The IATA codes of every airline in the provider's catalogue."""
+    return frozenset(code for code, _ in airlines())
+
+
 def validate_settings(settings: SearchSettings) -> None:
     """Check the request settings as the transport will check them.
 

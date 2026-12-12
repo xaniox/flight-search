@@ -23,11 +23,16 @@ from flight_search.destinations import (
     select_destinations,
 )
 from flight_search.discover import discovery_jobs, plan_batches
-from flight_search.fli_api import destination_batch_size, resolve_airport
+from flight_search.fli_api import (
+    destination_batch_size,
+    known_airlines,
+    resolve_airport,
+)
 from flight_search.search import SearchRequest
 from flight_search.search_setup import (
     AirportLoader,
     SearchInputError,
+    check_known_airline,
     checked,
     checked_clock,
     parse_airline_codes,
@@ -175,7 +180,9 @@ def prepare_roundtrip(
             RoundtripError, "return_arrive_before", query.return_arrive_before
         ),
     )
-    airlines = parse_airline_codes(query.airline_codes, source=airline_source)
+    airlines, airline_warnings = parse_airline_codes(
+        query.airline_codes, source=airline_source, known=known_airlines()
+    )
 
     if start < today:
         raise RoundtripError("Start date is in the past.", field="start")
@@ -209,13 +216,15 @@ def prepare_roundtrip(
         airport_loader=airport_loader,
         warn_unknown_origins=warn_unknown_origins,
     )
-    destinations, warnings = selection.destinations, selection.warnings
+    destinations = selection.destinations
+    warnings = (*airline_warnings, *selection.warnings)
     if not destinations:
         raise RoundtripError(
             "No destination airports selected.",
-            warnings=tuple(warnings),
+            warnings=warnings,
             field="destination",
         )
+    check_known_airline(RoundtripError, airlines, airline_warnings, warnings)
 
     explicit = selection.explicit
     batch_size = destination_batch_size(len(origins), query.batch_size)
@@ -254,7 +263,7 @@ def prepare_roundtrip(
     )
     return RoundtripPlan(
         request=request,
-        warnings=tuple(warnings),
+        warnings=warnings,
         estimated_requests=estimated_requests,
         max_requests=query.max_requests,
         start=start,

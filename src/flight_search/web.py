@@ -373,7 +373,7 @@ def _city_name(payload: dict, city_key: str) -> str:
 
 # The field of a core error in the form; the destination picker `destination`
 # stands for the three destination fields (ADR 0012).
-_FORM_FIELD = {"origins": "origin"}
+_FORM_FIELD = {"origins": "origin", "airline_codes": "airlines"}
 
 
 def _plan_settings(plan: RoundtripPlan | OnewayPlan) -> SearchSettings:

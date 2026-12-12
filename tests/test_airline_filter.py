@@ -11,6 +11,10 @@ with a default: empty and False) and the keyword arguments of the same names
 of ``run_discovery``. The CLI is driven offline with the fake of the
 golden-master test, whose legs report no operator, so each is operated by its
 selling airline: FRA-FCO and every STR route except FCO and PMI are FR.
+
+A code counts as known when the provider's airline catalogue
+(``fli_api.airlines()``) has it. A well-formed unknown code warns and the
+known rest filters; when none is known, the search stops before any request.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from airport_factory import airport
@@ -31,6 +36,8 @@ from fake_flights import (
     use_provider,
     with_airline,
 )
+from search_inputs import CATALOGUE, LISBON, ONEWAY_TODAY, roundtrip_query
+from search_inputs import TODAY as ROUNDTRIP_TODAY
 from test_cli_golden import (
     BASE_ARGS,
     REGION_ARGS,
@@ -43,9 +50,13 @@ from flight_search.cache import Cache
 from flight_search.combine import FlightOption, LegInfo
 from flight_search.config import SearchSettings
 from flight_search.dates import DatePair
+from flight_search.destinations import DestinationChoice
 from flight_search.discover import run_discovery
 from flight_search.fli_api import RequestBudget
+from flight_search.oneway import OnewayQuery, prepare_oneway
+from flight_search.roundtrip import prepare_roundtrip
 from flight_search.search import SearchRequest, run_search
+from flight_search.search_setup import SearchInputError
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 README = Path(__file__).resolve().parent.parent / "README.md"
@@ -352,6 +363,150 @@ def test_an_airline_code_with_a_digit_is_accepted(monkeypatch, offline):
     request = _roundtrip_request(monkeypatch, offline, "--airlines", "3U,A3")
 
     assert request.airlines == frozenset({"3U", "A3"})
+
+
+# --- Codes the provider does not know ------------------------------------------
+
+# XX and YY are well-formed but in no airline catalogue of the provider; LH is.
+MODES = ["roundtrip", "oneway"]
+ONEWAY_ARGS = (
+    "oneway",
+    "--origin",
+    "FRA,STR",
+    "--start",
+    "2027-03-05",
+    "--end",
+    "2027-03-07",
+)
+
+
+# The destination of each mode's prepared search: known to its airport data.
+DESTINATION = {
+    "roundtrip": DestinationChoice(codes=("LIS",)),
+    "oneway": DestinationChoice(countries=frozenset({"GR"})),
+}
+# UK is a country code the airport data does not know (ISO says GB).
+UNKNOWN_COUNTRY = frozenset({"UK"})
+ONLY_UNKNOWN_COUNTRY = DestinationChoice(countries=UNKNOWN_COUNTRY)
+
+
+def _with_unknown_country(mode: str) -> DestinationChoice:
+    """The mode's destination plus an unknown country: the known rest remains."""
+    known = DESTINATION[mode]
+    return dataclasses.replace(known, countries=known.countries | UNKNOWN_COUNTRY)
+
+
+def _prepared_airlines(
+    mode: str, codes: tuple[str, ...], destination: DestinationChoice | None = None
+):
+    """The warnings and the airline filter of the prepared search."""
+    destination = destination or DESTINATION[mode]
+    if mode == "roundtrip":
+        plan = prepare_roundtrip(
+            roundtrip_query(airline_codes=codes, destination=destination),
+            today=ROUNDTRIP_TODAY,
+            airport_loader=Mock(return_value=(LISBON,)),
+        )
+        return plan.warnings, plan.request.airlines
+    oneway_plan = prepare_oneway(
+        OnewayQuery(
+            origins=("LCA", "PFO"),
+            start="2027-04-16",
+            end="2027-04-20",
+            destination=destination,
+            airline_codes=codes,
+        ),
+        today=ONEWAY_TODAY,
+        airport_loader=lambda *, include_small: CATALOGUE,
+    )
+    return oneway_plan.warnings, oneway_plan.airlines
+
+
+def _rejection(
+    mode: str, codes: tuple[str, ...], destination: DestinationChoice | None = None
+) -> SearchInputError:
+    with pytest.raises(SearchInputError) as caught:
+        _prepared_airlines(mode, codes, destination)
+    return caught.value
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_malformed_airline_entry_is_an_error_of_the_airline_field(mode):
+    # It stops at once: an empty destination choice is not reached.
+    error = _rejection(mode, ("LH", "LUFT"), ONLY_UNKNOWN_COUNTRY)
+
+    assert (error.field, str(error)) == (
+        "airline_codes",
+        "airline_codes entry 'LUFT' is not an airline code (two letters or digits).",
+    )
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_an_unknown_airline_code_warns_and_the_known_codes_filter(mode):
+    warnings, airlines = _prepared_airlines(mode, ("LH", "XX"))
+
+    assert warnings == ("Unknown airline code: XX",)
+    assert airlines == frozenset({"LH"})
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_without_a_known_airline_code_the_preparation_stops(mode):
+    error = _rejection(mode, ("XX", "YY"), _with_unknown_country(mode))
+
+    assert (error.field, str(error)) == ("airline_codes", "No known airline selected.")
+    assert error.warnings == (
+        "Unknown airline code: XX",
+        "Unknown airline code: YY",
+        "Unknown country code: UK",
+    )
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_an_empty_destination_choice_wins_and_carries_the_airline_warnings(mode):
+    error = _rejection(mode, ("XX",), ONLY_UNKNOWN_COUNTRY)
+
+    assert (error.field, str(error)) == (
+        "destination",
+        "No destination airports selected.",
+    )
+    assert error.warnings == ("Unknown airline code: XX", "Unknown country code: UK")
+
+
+@pytest.mark.parametrize("source", ["flag", "config"])
+def test_an_unknown_airline_code_warns_on_every_run_of_the_cli(
+    monkeypatch, offline, capsys, xdg_config_home, source
+):
+    if source == "config":
+        _write_config(xdg_config_home, 'airlines = ["LH", "XX"]\n')
+    extra = ("--airlines", "LH,XX") if source == "flag" else ()
+
+    for _ in range(2):
+        capsys.readouterr()
+        request = _roundtrip_request(monkeypatch, offline, *extra)
+        err = capsys.readouterr().err
+
+        assert "warning: Unknown airline code: XX" in err.splitlines()
+        assert request.airlines == frozenset({"LH"})
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_without_a_known_airline_code_the_cli_ends_before_any_request(
+    monkeypatch, offline, capsys, mode
+):
+    provider = Mock(side_effect=fake_detail_results)
+    use_provider(monkeypatch, provider)
+    base = BASE_ARGS if mode == "roundtrip" else ONEWAY_ARGS
+    capsys.readouterr()
+
+    code = _run([*base, "--cache-dir", str(offline), *REGION_ARGS, "--airlines", "XX"])
+
+    err = capsys.readouterr().err
+    assert code == 2, err
+    assert err.splitlines() == [
+        "warning: Unknown airline code: XX",
+        "Error: No known airline selected.",
+    ]
+    provider.assert_not_called()
 
 
 # --- --allow-codeshare -------------------------------------------------------
