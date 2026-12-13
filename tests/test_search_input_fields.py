@@ -212,7 +212,7 @@ def test_roundtrip_error_names_the_query_field_in_a_sentence(changes, field, tex
         (
             {"origins": FOURTEEN_ORIGINS},
             "origins",
-            "At most 13 origin airports can be searched at once.",
+            "At most 10 origin airports can be searched at once.",
         ),
         ({"origins": ("LCA", "XXQ")}, "origins", "Unknown origin airport code XXQ."),
         (

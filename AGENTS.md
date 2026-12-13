@@ -29,7 +29,7 @@ Rules for every change to flight-search, by humans or agents.
 - Per request to Google: at most 10 of the search's destinations and 14
   airports, the search's origins and destinations together, on outbound and
   return legs alike. The search's origins are never split across requests:
-  round trip takes at most 8 origins, one-way at most 13 (ADR 0018).
+  round trip takes at most 8 origins, one-way at most 10 (ADR 0018).
 - Send as few requests to Google as possible; more get the tool throttled
   (ADR 0005).
 - Tests are always offline; agents run no real search and no download. A

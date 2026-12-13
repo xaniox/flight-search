@@ -67,10 +67,8 @@ from flight_search.store import FlightStore, LegQuery, StoreError
 from flight_search.transport import LegTransport
 from flight_search.windows import DepartureWindow
 
-# Up to 13 distinct origins share every request, so at least
-# one destination fits beside them under the limit of 14 airports; origins are
-# never split across requests (ADR 0018).
-MAX_ONEWAY_ORIGINS = 13
+# Origins are never split across requests; the cap and its live check: ADR 0018.
+MAX_ONEWAY_ORIGINS = 10
 
 
 class OnewayError(SearchInputError):

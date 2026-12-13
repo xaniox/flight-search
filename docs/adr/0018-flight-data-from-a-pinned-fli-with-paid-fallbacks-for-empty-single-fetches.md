@@ -22,7 +22,8 @@ empty answer too.
    that re-checks limits, link encoder and booking parser (ADR 0015) live.
 2. **At most 10 destinations and 14 airports per request; origins are
    never split.** Round trip keeps at most 8 origins, so a batch still
-   holds 6 destinations; one-way keeps 13, so one destination fits.
+   holds 6 destinations; one-way keeps 10, as 13 origins with one
+   destination answered no data in a live check.
 3. **SerpApi, then SearchApi, are asked only when `fli` left a single
    fetch empty**; batches, their remainders and the comparisons never buy.
    A provider error passes to the next provider.

@@ -1,6 +1,6 @@
 """The standalone one-way search core.
 
-Its destinations, date windows, request budget and ranking, with up to 13
+Its destinations, date windows, request budget and ranking, with up to 10
 origins.
 
 Every test is offline: the transport is a recording fake behind
@@ -238,33 +238,19 @@ def test_invalid_query_raises_the_shared_search_input_error_with_field_and_warni
 
 # --- preparation: origins and the airports per request -------------------------
 
-THIRTEEN = (
-    "LCA",
-    "PFO",
-    "FRA",
-    "STR",
-    "MUC",
-    "BER",
-    "HAM",
-    "CGN",
-    "DUS",
-    "LHR",
-    "CDG",
-    "AMS",
-    "FCO",
-)
+TEN = ("LCA", "PFO", "FRA", "STR", "MUC", "BER", "HAM", "CGN", "DUS", "LHR")
 
 
-def test_thirteen_distinct_origins_leave_one_destination_per_request():
-    plan = _prepare(origins=(*THIRTEEN, "LCA", "PFO"))
+def test_ten_distinct_origins_leave_four_destinations_per_request():
+    plan = _prepare(origins=(*TEN, "LCA", "PFO"))
 
-    assert plan.origins == THIRTEEN
-    assert all(len(batch) == 1 for batch in plan.batches)
+    assert plan.origins == TEN
+    assert max(len(batch) for batch in plan.batches) == 4
 
 
-def test_fourteen_distinct_origins_are_rejected():
-    with pytest.raises(_oneway().OnewayError, match="13"):
-        _prepare(origins=(*THIRTEEN, "CIA"))
+def test_eleven_distinct_origins_are_rejected():
+    with pytest.raises(_oneway().OnewayError, match="At most 10 origin"):
+        _prepare(origins=(*TEN, "CDG"))
 
 
 def _many(count: int):
@@ -283,11 +269,11 @@ def test_batches_hold_at_most_fourteen_airports_with_the_origins():
     assert all(len(batch) + len(plan.origins) <= 14 for batch in plan.batches)
 
 
-def test_thirteen_origins_keep_every_recorded_request_within_fourteen_airports(
+def test_ten_origins_keep_every_recorded_request_within_fourteen_airports(
     monkeypatch, tmp_path
 ):
     plan = _prepare(
-        (*CATALOGUE, *_many(30)), origins=THIRTEEN, destination=_greece(codes=("BEY",))
+        (*CATALOGUE, *_many(30)), origins=TEN, destination=_greece(codes=("BEY",))
     )
     transport = Transport()
     _run(monkeypatch, tmp_path, plan, transport)
