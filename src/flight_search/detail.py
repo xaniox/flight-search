@@ -67,9 +67,7 @@ def fetch_options(
 
     options = list(
         fetch_leg_options(
-            LegQuery.for_trip(
-                origins, airports, day, direction, restrictions, settings
-            ),
+            LegQuery(origins, airports, day, direction, restrictions, settings),
             store=cache,
             budget=budget,
             transport=transport,
@@ -106,7 +104,7 @@ def cached_options(
     entry is not counted as a cache miss, as nothing was fetched instead.
     """
     return cached_leg_options(
-        LegQuery.for_trip(origins, airports, day, direction, restrictions, settings),
+        LegQuery(origins, airports, day, direction, restrictions, settings),
         cache,
     )
 

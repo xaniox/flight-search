@@ -90,7 +90,7 @@ def leg_entry(codes, day, direction):
 def test_cached_leg_options_answers_from_the_cache_only(monkeypatch, tmp_path):
     recorder = recording(monkeypatch)
     cache = open_store(tmp_path, ttl=HOUR)
-    query = LegQuery.for_trip(
+    query = LegQuery(
         trip_origins=("FRA",),
         trip_destinations=("PMI",),
         day=FIFTH,
@@ -352,9 +352,7 @@ def test_oneway_estimate_equals_the_requests_of_the_run(monkeypatch, tmp_path):
     window = plan.window.restrictions()
 
     def own(code, day, options=()):
-        query = LegQuery.for_trip(
-            plan.origins, (code,), day, "out", window, plan.settings
-        )
+        query = LegQuery(plan.origins, (code,), day, "out", window, plan.settings)
         cache.put_leg(query, list(options))
 
     # Friday's batch has an own entry for each destination, one of them empty;
@@ -442,7 +440,7 @@ def test_roundtrip_estimate_equals_the_discovery_requests_of_the_run(
     first_out, first_ret = plan.depart_dates[0], plan.return_dates[0]
 
     def own(code, day, direction, window):
-        query = LegQuery.for_trip(
+        query = LegQuery(
             request.origins,
             (code,),
             day,

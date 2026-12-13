@@ -195,12 +195,20 @@ These apply to `roundtrip` and `oneway` on the command line.
   again instead. A request is cached once for every
   search mode: a one-way search, a round trip and a deep search that ask the
   same airports, day, time window and settings share the answer. A batch
-  also uses the airports fetched alone: without a cached batch it asks only
-  for the airports that have no answer of their own, in one request, and an
-  answer of an airport's own replaces the batch's flights of that airport
-  when it has flights and is not older. The JSON
+  also uses the airports fetched alone and earlier requests for some of its
+  airports: an answer of an airport's own replaces the batch's flights of
+  that airport when it has flights and is not older, and for each other
+  airport the newest cached request for some of the batch's airports that
+  holds it replaces them when it is newer. Without a cached batch these
+  answers are taken as they are, and one request asks only for the airports
+  none of them answers. The JSON
   files of older versions in `~/.cache/flight-search` are ignored, so the
-  first run after the update starts cold. Nothing is ever deleted; to clean
+  first run after the update starts cold. For queries of your own, the view
+  `option_view` has one row per flight option with its market and the
+  search's origins and destinations, and `fetch_view` one row per fetch, also
+  an empty one, with its number of options and cheapest price; their columns
+  are explained in `src/flight_search/sql/migrations/0001_schema.sql`.
+  Nothing is ever deleted; to clean
   up, run SQL on the file yourself, with `PRAGMA foreign_keys = ON` before a
   `DELETE` and `VACUUM` after it. A negative or unusably long `--cache-ttl`,
   such as `800000d`, stops the run with exit code 2 before the first request,

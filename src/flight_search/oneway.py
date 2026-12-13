@@ -52,7 +52,7 @@ from flight_search.leg_options import (
     SearchCancelled,
     cached_leg_options,
     fetch_leg_options,
-    missing_destinations,
+    plan_leg,
 )
 from flight_search.search import SearchProgress
 from flight_search.search_setup import (
@@ -376,7 +376,7 @@ def fetch_oneway(
 
 
 def _query(plan: OnewayPlan, day: date, destinations: tuple[str, ...]) -> LegQuery:
-    return LegQuery.for_trip(
+    return LegQuery(
         plan.origins,
         destinations,
         day,
@@ -545,7 +545,7 @@ def uncached_requests(plan: OnewayPlan, cache: FlightStore) -> int:
     The same rule as the run, so estimate and run agree (ADR 0005).
     """
     return sum(
-        bool(missing_destinations(_query(plan, day, destinations), cache))
+        bool(plan_leg(_query(plan, day, destinations), cache).rest)
         for day, destinations in plan.fetches
     )
 

@@ -27,7 +27,7 @@ from flight_search.fli_api import (
     known_airlines,
     resolve_airport,
 )
-from flight_search.leg_options import missing_destinations
+from flight_search.leg_options import plan_leg
 from flight_search.search import SearchRequest
 from flight_search.search_setup import (
     AirportLoader,
@@ -299,5 +299,5 @@ def uncached_requests(plan: RoundtripPlan, cache: FlightStore) -> int:
         request.depart_window,
         request.return_window,
     )
-    discovery = sum(bool(missing_destinations(job, cache)) for job in jobs)
+    discovery = sum(bool(plan_leg(job, cache).rest) for job in jobs)
     return discovery + (request.max_candidates * 2 if batches else 0)

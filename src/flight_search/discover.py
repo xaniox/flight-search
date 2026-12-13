@@ -31,6 +31,7 @@ from flight_search.leg_options import (
     LegTransport,
     SearchCancelled,
     fetch_leg_options,
+    trip_destination,
 )
 from flight_search.store import FlightStore, LegQuery, StoreError
 from flight_search.windows import DepartureWindow, HourBounds, ReturnWindow
@@ -125,7 +126,7 @@ def discovery_jobs(
         *(("ret", day, return_window.restrictions()) for day in return_dates),
     ]
     return [
-        LegQuery.for_trip(origins, group, day, direction, restrictions, settings)
+        LegQuery(origins, group, day, direction, restrictions, settings)
         for direction, day, restrictions in legs
         for group in groups
     ]
@@ -236,7 +237,7 @@ def run_discovery(
             matched = len(options)
             wanted = set(batch)
             for option in options:
-                code = option.destination if direction == "out" else option.origin
+                code = trip_destination(option, direction)
                 if code not in wanted:
                     continue
                 previous = prices.get(code)
