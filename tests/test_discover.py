@@ -243,8 +243,8 @@ def test_discovery_caches_unfiltered_flights_of_batch(monkeypatch, tmp_path):
 
 def _out_query(window):
     return LegQuery(
-        origins=("FRA",),
-        destinations=("BCN",),
+        trip_origins=("FRA",),
+        trip_destinations=("BCN",),
         day=date(2026, 11, 13),
         direction="out",
         restrictions=window.restrictions(),

@@ -70,6 +70,21 @@ def age(
     assert changed, "no cache fetch matched"
 
 
-def corrupt_payloads(directory: Path, payload: str = '{"price": 1}') -> None:
-    """Replace every stored option with valid JSON the option adapter rejects."""
-    assert execute(directory, "UPDATE flight_option SET payload = ?", (payload,))
+def corrupt_payloads(
+    directory: Path,
+    payload: str = '{"price": 1}',
+    where: str = "1",
+    params: tuple = (),
+) -> None:
+    """Replace the stored options with valid JSON the option adapter rejects.
+
+    All options, or those of the queries matching ``where``, a condition on the
+    columns of ``leg_query``.
+    """
+    assert execute(
+        directory,
+        "UPDATE flight_option SET payload = ? WHERE fetch_id IN ("
+        "SELECT f.id FROM leg_fetch f JOIN leg_query q ON q.id = f.query_id "
+        f"WHERE {where})",
+        (payload, *params),
+    )

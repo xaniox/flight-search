@@ -52,7 +52,7 @@ def row(code, price=80.0, hour=9):
 
 
 def leg(codes) -> LegQuery:
-    return LegQuery.for_trip(HOME, codes, DAY, "out", None, SearchSettings())
+    return LegQuery(HOME, codes, DAY, "out", None, SearchSettings())
 
 
 class Transport:

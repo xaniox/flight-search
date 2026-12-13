@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from datetime import date
 from threading import Event
@@ -16,7 +16,7 @@ from flight_search.windows import HourBounds
 
 if TYPE_CHECKING:
     # store imports this module for Direction and flight_airports.
-    from flight_search.store import FlightStore, LegQuery
+    from flight_search.store import FlightStore, LegQuery, StoredFetch
 
 Direction = Literal["out", "ret"]
 """Whether a leg goes away from the trip's origins (``out``) or back to them
@@ -76,61 +76,107 @@ class LegResolution:
     rest: tuple[str, ...]
 
 
-def _trip_destination(option: FlightOption, direction: Direction) -> str:
+def trip_destination(option: FlightOption, direction: Direction) -> str:
+    """The trip destination of an option: where it lands outbound, where a
+    return flight starts."""
     return option.destination if direction == "out" else option.origin
 
 
-def resolve(query: LegQuery, store: FlightStore) -> LegResolution:
-    """The one rule for run, lookup and estimate (ADR 0017); reads payloads.
+@dataclass(frozen=True, slots=True)
+class LegPlan:
+    """What the cache answers for a leg query, decided on fetch metadata alone.
 
-    A cached batch answers, its rows of a destination replaced by a non-empty
-    own entry not older than the batch. Without the batch, each destination
-    with an own entry, also an empty one, is taken from it; the rest is
-    answered by a cached batch of exactly the rest, or stays open. Counts
-    nothing in the statistics.
+    ``parts`` are the stored fetches that answer, each with the trip
+    destinations whose rows it leaves out; ``rest`` names the trip
+    destinations a request would still have to ask.
+    """
+
+    parts: tuple[tuple[StoredFetch, frozenset[str]], ...]
+    rest: tuple[str, ...]
+
+
+def plan_leg(
+    query: LegQuery, store: FlightStore, unreadable: Collection[int] = ()
+) -> LegPlan:
+    """The one rule for run, lookup and estimate (ADR 0017), on metadata only.
+
+    A destination with an own entry keeps its rule: with the cached batch,
+    a non-empty own entry not older than the batch replaces its rows; without
+    the batch, the own entry answers, also an empty one. Each other
+    destination is answered by the newest cached batch of a part of the
+    query that holds it, when that is newer than the batch or there is no
+    batch; else by the batch, or it stays open. A part's rows of the
+    destinations it does not answer are left out; of two parts of one second
+    the later stored wins. A fetch named in ``unreadable`` counts as absent.
+    Reads no payload, so the estimate can ask it on every form change;
+    counts nothing.
     """
     own = {
-        code: entries["fli"] for code, entries in store.singles(query, ("fli",)).items()
+        code: entries["fli"]
+        for code, entries in store.single_fetches(query, ("fli",)).items()
+        if entries["fli"].fetch_id not in unreadable
     }
-    batch = store.leg(query, counted=False)
+    batch = store.latest_fetch(query)
+    if batch is not None and batch.fetch_id in unreadable:
+        batch = None
+    parts = {
+        codes: fetch
+        for codes, fetch in store.batch_parts(query).items()
+        if fetch.fetch_id not in unreadable
+        and (batch is None or fetch.fetched_at > batch.fetched_at)
+    }
+    # Each destination without an own entry goes to the newest part holding it.
+    assigned: dict[tuple[str, ...], set[str]] = {}
+    for code in query.trip_destinations:
+        holding = [codes for codes in parts if code in codes]
+        if code not in own and holding:
+            newest = max(
+                holding,
+                key=lambda codes: (parts[codes].fetched_at, parts[codes].fetch_id),
+            )
+            assigned.setdefault(newest, set()).add(code)
+    answered = frozenset().union(*assigned.values())
+    from_parts = tuple(
+        (parts[codes], frozenset(codes) - mine) for codes, mine in assigned.items()
+    )
     if batch is not None:
         newer = {
-            code
+            code: single
             for code, single in own.items()
-            if single.options and single.fetched_at >= batch.fetched_at
+            if single.option_count and single.fetched_at >= batch.fetched_at
         }
-        kept = [
-            option
-            for option in batch.options
-            if _trip_destination(option, query.direction) not in newer
-        ]
-        replaced = [option for code in newer for option in own[code].options]
-        return LegResolution((*kept, *replaced), ())
-    singles = tuple(option for single in own.values() for option in single.options)
-    rest = tuple(code for code in query.trip_destinations if code not in own)
-    if rest and len(rest) < len(query.trip_destinations):
-        rest_batch = store.leg(query.without_destinations(own), counted=False)
-        if rest_batch is not None:
-            return LegResolution((*singles, *rest_batch.options), ())
-    return LegResolution(singles, rest)
+        replaced = tuple((single, frozenset()) for single in newer.values())
+        left_out = frozenset(newer) | answered
+        return LegPlan(((batch, left_out), *replaced, *from_parts), ())
+    singles = tuple((single, frozenset()) for single in own.values())
+    rest = tuple(
+        code
+        for code in query.trip_destinations
+        if code not in own and code not in answered
+    )
+    return LegPlan((*singles, *from_parts), rest)
 
 
-def missing_destinations(query: LegQuery, store: FlightStore) -> tuple[str, ...]:
-    """The rest of ``resolve`` by SQL alone, for the estimate (ADR 0005).
+def resolve(query: LegQuery, store: FlightStore) -> LegResolution:
+    """The options of the fetches ``plan_leg`` chooses; reads their payloads.
 
-    It reads no payload, so an unreadable fresh fetch counts as answered.
+    A fetch whose payload cannot be read counts as absent and the plan is made
+    again, so a run fetches it again (ADR 0017). Counts nothing.
     """
-    if store.fresh(query):
-        return ()
-    own = store.fresh_destinations(query)
-    rest = tuple(code for code in query.trip_destinations if code not in own)
-    if (
-        rest
-        and len(rest) < len(query.trip_destinations)
-        and store.fresh(query.without_destinations(own))
-    ):
-        return ()
-    return rest
+    unreadable: set[int] = set()
+    while True:
+        plan = plan_leg(query, store, unreadable)
+        flights = store.flights([fetch for fetch, _ in plan.parts])
+        failed = {fetch.fetch_id for fetch, _ in plan.parts} - flights.keys()
+        if not failed:
+            options = (
+                option
+                for fetch, left_out in plan.parts
+                for option in flights[fetch.fetch_id]
+                if trip_destination(option, query.direction) not in left_out
+            )
+            return LegResolution(tuple(options), plan.rest)
+        unreadable |= failed
 
 
 def cached_leg_options(
@@ -157,7 +203,7 @@ def fetch_leg_options(
 ) -> LegResolution:
     """Return what the cache answers for ``query`` and fetch only the rest.
 
-    The rest goes to the provider as one request with the whole home side
+    The rest goes to the provider as one request with all the trip's origins
     (AGENTS.md: origins are never split) and is cached under its own query. A
     call counts once: a hit when the cache answers all, else a miss. Before a
     request ``before_acquire`` runs before the budget is charged and

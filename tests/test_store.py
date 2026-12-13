@@ -6,6 +6,7 @@ database with SQL of its own (``cache_db``) as a second oracle.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -66,8 +67,8 @@ class Clock:
 
 
 def leg_query(
-    origins=("FRA",),
-    destinations=("BCN",),
+    trip_origins=("FRA",),
+    trip_destinations=("BCN",),
     day=DAY,
     direction="out",
     restrictions=None,
@@ -75,25 +76,20 @@ def leg_query(
     **changes,
 ) -> LegQuery:
     return LegQuery(
-        origins=origins,
-        destinations=destinations,
-        day=day,
-        direction=direction,
-        restrictions=restrictions,
-        settings=settings,
+        trip_origins,
+        trip_destinations,
+        day,
+        direction,
+        restrictions,
+        settings,
         **changes,
     )
 
 
 SINGLE = leg_query()
-BATCH = leg_query(destinations=("BCN", "GRO"))
-FARE = FareQuery(
-    origins=("FRA",),
-    destinations=("BCN",),
-    depart_day=DAY,
-    return_day=RETURN_DAY,
-    settings=SETTINGS,
-)
+BATCH = leg_query(trip_destinations=("BCN", "GRO"))
+LARGER = leg_query(trip_destinations=("BCN", "GRO", "REU"))
+FARE = FareQuery(("FRA",), ("BCN",), DAY, RETURN_DAY, SETTINGS)
 
 
 def _at(hour: int, minute: int = 0) -> datetime:
@@ -123,6 +119,12 @@ CONNECTING = flight_option(
     self_transfer=True,
 )
 LATER = flight_option([flight_leg("FRA", "BCN", _at(18, 40))], 70.0)
+
+
+def stored(flight_store, query):
+    """The options of the newest readable fetch of ``query``, or None."""
+    fetch = flight_store.latest_fetch(query)
+    return None if fetch is None else flight_store.flights([fetch]).get(fetch.fetch_id)
 
 
 @pytest.fixture
@@ -181,23 +183,25 @@ def exercise(directory: Path, clock: Clock) -> None:
     """Every operation of the store once, against a real database."""
     flight_store = open_store(directory, ttl=HOUR, clock=clock)
     try:
-        assert flight_store.leg(SINGLE) is None
+        assert stored(flight_store, SINGLE) is None
         flight_store.put_leg(SINGLE, [DIRECT, CONNECTING])
-        single = flight_store.leg(SINGLE)
-        assert single is not None
-        assert single.options == (DIRECT, CONNECTING)
+        assert stored(flight_store, SINGLE) == (DIRECT, CONNECTING)
         flight_store.put_leg(BATCH, [])
-        batch = flight_store.leg(BATCH)
-        assert batch is not None
-        assert batch.options == ()
-        assert flight_store.fresh(SINGLE) is True
-        assert flight_store.fresh_destinations(BATCH) == frozenset({"BCN"})
+        assert stored(flight_store, BATCH) == ()
         # Only the single fetch of BCN is an own entry, not the batch.
-        singles = flight_store.singles(BATCH, ("fli",))
+        singles = flight_store.single_fetches(BATCH, ("fli",))
         assert set(singles) == {"BCN"}
         assert set(singles["BCN"]) == {"fli"}
-        assert singles["BCN"]["fli"].options == (DIRECT, CONNECTING)
-        assert singles["BCN"]["fli"].from_batch is False
+        assert singles["BCN"]["fli"].option_count == 2
+        # The batch is a part of a larger query; neither is the single fetch
+        # a part, nor a batch a part of itself.
+        larger = leg_query(trip_destinations=("BCN", "GRO", "REU"))
+        parts = flight_store.batch_parts(larger)
+        assert set(parts) == {("BCN", "GRO")}
+        assert parts["BCN", "GRO"].option_count == 0
+        assert flight_store.batch_parts(BATCH) == {}
+        overlapping = leg_query(trip_destinations=("BCN", "REU", "VLC"))
+        assert flight_store.batch_parts(overlapping) == {}
         assert flight_store.roundtrip(FARE) == (False, None)
         flight_store.put_roundtrip(FARE, 120.0)
         assert flight_store.roundtrip(FARE) == (True, 120.0)
@@ -342,25 +346,26 @@ def test_a_fresh_store_turns_on_foreign_keys_wal_and_the_busy_timeout(
 # --- Writing and reading a leg -----------------------------------------------
 
 
-def test_put_leg_then_leg_gives_the_same_options_in_the_same_order(opened):
+def test_put_leg_then_a_read_gives_the_same_options_in_the_same_order(opened):
     flight_store = opened()
 
     flight_store.put_leg(SINGLE, [CONNECTING, DIRECT])
-    cached = flight_store.leg(SINGLE)
+    fetch = flight_store.latest_fetch(SINGLE)
 
-    assert cached.options == (CONNECTING, DIRECT)
-    assert cached.fetched_at == NOW
-    assert cached.from_batch is False
+    assert fetch is not None
+    assert (fetch.fetched_at, fetch.option_count) == (NOW, 2)
+    assert flight_store.flights([fetch]) == {fetch.fetch_id: (CONNECTING, DIRECT)}
 
 
-def test_leg_counts_hits_misses_and_writes_but_fresh_counts_nothing(opened):
+def test_reads_count_nothing_writes_and_answers_count(opened):
     flight_store = opened()
 
-    assert flight_store.leg(SINGLE) is None
+    assert stored(flight_store, SINGLE) is None
     flight_store.put_leg(SINGLE, [DIRECT])
-    assert flight_store.leg(SINGLE).options == (DIRECT,)
-    assert flight_store.fresh(SINGLE) is True
-    assert flight_store.fresh_destinations(BATCH) == frozenset({"BCN"})
+    assert stored(flight_store, SINGLE) == (DIRECT,)
+    assert set(flight_store.single_fetches(BATCH, ("fli",))) == {"BCN"}
+    flight_store.count(hit=True)
+    flight_store.count(hit=False)
 
     stats = flight_store.stats
     assert (stats.hits, stats.misses, stats.writes) == (1, 1, 1)
@@ -369,10 +374,13 @@ def test_leg_counts_hits_misses_and_writes_but_fresh_counts_nothing(opened):
 @pytest.mark.parametrize(
     "written, read",
     [
-        (leg_query(origins=("STR", "FRA")), leg_query(origins=("FRA", "STR"))),
         (
-            leg_query(destinations=("gro", "BCN", "GRO")),
-            leg_query(destinations=("BCN", "GRO")),
+            leg_query(trip_origins=("STR", "FRA")),
+            leg_query(trip_origins=("FRA", "STR")),
+        ),
+        (
+            leg_query(trip_destinations=("gro", "BCN", "GRO")),
+            leg_query(trip_destinations=("BCN", "GRO")),
         ),
         (leg_query(restrictions=HourBounds()), leg_query(restrictions=None)),
     ],
@@ -385,7 +393,7 @@ def test_the_same_query_written_differently_is_one_identity(
 
     flight_store.put_leg(written, [DIRECT])
 
-    assert flight_store.leg(read).options == (DIRECT,)
+    assert stored(flight_store, read) == (DIRECT,)
     assert count(tmp_path, "leg_query") == 1
 
 
@@ -394,35 +402,47 @@ def test_a_fetch_is_read_within_the_ttl_only_and_stays_stored(
     offset, readable, opened, clock, tmp_path
 ):
     flight_store = opened()
-    assert flight_store.fresh(SINGLE) is False
     flight_store.put_leg(SINGLE, [DIRECT])
+    flight_store.put_leg(BATCH, [DIRECT])
 
     clock.now = NOW + HOUR + timedelta(seconds=offset)
 
-    assert (flight_store.leg(SINGLE) is not None) is readable
-    assert flight_store.fresh(SINGLE) is readable
-    assert flight_store.fresh_destinations(BATCH) == (
-        frozenset({"BCN"}) if readable else frozenset()
-    )
-    assert count(tmp_path, "leg_fetch") == 1
+    assert (stored(flight_store, SINGLE) is not None) is readable
+    singles = flight_store.single_fetches(BATCH, ("fli",))
+    assert set(singles) == ({"BCN"} if readable else set())
+    parts = flight_store.batch_parts(LARGER)
+    assert set(parts) == ({("BCN", "GRO")} if readable else set())
+    assert count(tmp_path, "leg_fetch") == 2
 
 
-def test_a_fetch_below_the_minimum_readable_format_is_a_miss_and_stays(
+def test_a_fetch_below_the_minimum_readable_format_is_not_read_and_stays(
     opened, tmp_path
 ):
     flight_store = opened()
     flight_store.put_leg(SINGLE, [DIRECT])
+    flight_store.put_leg(BATCH, [DIRECT])
     assert store.OPTION_FORMAT >= store.MIN_READABLE_FORMAT
     older = store.MIN_READABLE_FORMAT - 1
-    execute(tmp_path, "UPDATE leg_fetch SET format = ?", (older,))
+    execute(tmp_path, "UPDATE leg_fetch SET option_format = ?", (older,))
 
-    assert flight_store.leg(SINGLE) is None
-    assert flight_store.fresh(SINGLE) is False
-    assert flight_store.fresh_destinations(BATCH) == frozenset()
-    assert count(tmp_path, "leg_fetch") == 1
+    assert flight_store.latest_fetch(SINGLE) is None
+    assert flight_store.single_fetches(BATCH, ("fli",)) == {}
+    assert flight_store.batch_parts(LARGER) == {}
+    assert count(tmp_path, "leg_fetch") == 2
 
 
-def test_a_payload_the_adapter_rejects_is_a_logged_miss_but_counts_as_fresh(
+def test_a_batch_part_is_its_newest_fetch(opened, clock):
+    flight_store = opened()
+    flight_store.put_leg(BATCH, [DIRECT])
+    clock.now = NOW + timedelta(minutes=10)
+    flight_store.put_leg(BATCH, [DIRECT, LATER])
+
+    part = flight_store.batch_parts(LARGER)["BCN", "GRO"]
+
+    assert (part.fetched_at, part.option_count) == (clock.now, 2)
+
+
+def test_a_payload_the_adapter_rejects_is_left_out_with_a_log_line_but_its_fetch_is_listed(
     opened, tmp_path, caplog
 ):
     flight_store = opened()
@@ -430,23 +450,24 @@ def test_a_payload_the_adapter_rejects_is_a_logged_miss_but_counts_as_fresh(
     corrupt_payloads(tmp_path)
     caplog.set_level(logging.DEBUG, logger="flight_search.store")
 
-    assert flight_store.leg(SINGLE) is None
-    # Only the estimate counts it as fresh; a run fetches it again.
-    assert flight_store.fresh(SINGLE) is True
+    assert stored(flight_store, SINGLE) is None
+    # Only the metadata the estimate reads counts it as fresh; a run fetches
+    # it again.
+    assert flight_store.latest_fetch(SINGLE) is not None
     assert [r for r in caplog.records if r.name.startswith("flight_search.store")]
 
 
 @pytest.mark.parametrize(
     "later", [timedelta(seconds=1), timedelta(0)], ids=["later", "same-second"]
 )
-def test_of_two_fetches_leg_reads_the_newer_one(later, opened, clock, tmp_path):
+def test_of_two_fetches_the_newer_one_is_read(later, opened, clock, tmp_path):
     flight_store = opened()
     flight_store.put_leg(SINGLE, [DIRECT])
     clock.now = NOW + later
 
     flight_store.put_leg(SINGLE, [LATER])
 
-    assert flight_store.leg(SINGLE).options == (LATER,)
+    assert stored(flight_store, SINGLE) == (LATER,)
     assert count(tmp_path, "leg_fetch") == 2
 
 
@@ -466,36 +487,73 @@ def test_put_leg_failing_after_the_first_option_row_leaves_no_new_fetch(
     with pytest.raises(store.StoreError):
         flight_store.put_leg(SINGLE, [LATER, CONNECTING])
 
-    assert flight_store.leg(SINGLE).options == (DIRECT,)
+    assert stored(flight_store, SINGLE) == (DIRECT,)
     assert count(tmp_path, "leg_fetch") == 1
     assert count(tmp_path, "flight_option") == 1
 
 
+def _insert_leg_query(directory, provider, trip_destinations, direction, restrictions):
+    """A leg_query row written by hand, without the columns SQLite derives."""
+    execute(
+        directory,
+        "INSERT INTO leg_query (provider, trip_origins, trip_destinations, day,"
+        " direction, restrictions, settings) VALUES (?, 'FRA', ?, ?, ?, ?, '{}')",
+        (provider, trip_destinations, DAY.isoformat(), direction, restrictions),
+    )
+
+
 @pytest.mark.parametrize(
-    "destinations, single, restrictions",
-    [("BCN,GRO", 0, ""), ("BCN", 1, '{"earliest_departure":7}')],
-    ids=["two-codes", "window"],
+    "direction, trip_destinations, restrictions",
+    [
+        ("out", "BCN,GRO", "{}"),
+        ("ret", "BCN,GRO", "{}"),
+        ("out", "BCN", '{"earliest_departure":7}'),
+    ],
+    ids=["two-codes-out", "two-codes-ret", "window"],
 )
 def test_a_paid_fallback_is_one_destination_without_a_window(
-    destinations, single, restrictions, opened, tmp_path
+    direction, trip_destinations, restrictions, opened, tmp_path
 ):
     opened()
+    _insert_leg_query(tmp_path, "serpapi", "BCN", direction, "{}")
 
     with pytest.raises(sqlite3.IntegrityError):
-        execute(
-            tmp_path,
-            "INSERT INTO leg_query (provider, origins, destinations, day, direction,"
-            " single, restrictions, settings)"
-            " VALUES ('serpapi', 'FRA', ?, ?, 'out', ?, ?, '{}')",
-            (destinations, DAY.isoformat(), single, restrictions),
+        _insert_leg_query(
+            tmp_path, "serpapi", trip_destinations, direction, restrictions
         )
+
+
+def test_no_window_is_stored_as_an_empty_json_object_on_every_row(opened, tmp_path):
+    flight_store = opened()
+    window = HourBounds(earliest_departure=7)
+
+    for written in (
+        leg_query(),
+        leg_query(restrictions=window),
+        leg_query(provider="serpapi"),
+    ):
+        flight_store.put_leg(written, [DIRECT])
+
+    extract = "json_extract(restrictions, '$.earliest_departure')"
+    assert query(
+        tmp_path, f"SELECT provider, restrictions, {extract} FROM leg_query ORDER BY id"
+    ) == [
+        ("fli", "{}", None),
+        ("fli", '{"earliest_departure":7}', 7),
+        ("serpapi", "{}", None),
+    ]
+    assert query(tmp_path, f"SELECT {extract} FROM option_view ORDER BY fetch_id") == [
+        (None,),
+        (7,),
+        (None,),
+    ]
 
 
 def test_a_return_flight_and_a_oneway_batch_on_the_same_airports_stay_apart(
     opened, tmp_path
 ):
     # Back from Barcelona to Frankfurt and Stuttgart: one trip destination.
-    back = LegQuery.for_trip(
+    back = LegQuery(
         trip_origins=("FRA", "STR"),
         trip_destinations=("BCN",),
         day=DAY,
@@ -504,43 +562,154 @@ def test_a_return_flight_and_a_oneway_batch_on_the_same_airports_stay_apart(
         settings=SETTINGS,
     )
     # One-way from Barcelona to Frankfurt and Stuttgart: two trip destinations.
-    oneway = leg_query(origins=("BCN",), destinations=("FRA", "STR"))
+    oneway = leg_query(trip_origins=("BCN",), trip_destinations=("FRA", "STR"))
     flight_store = opened()
 
     flight_store.put_leg(back, [DIRECT])
 
     assert back.single is True
     assert oneway.single is False
-    assert flight_store.leg(oneway) is None
-    assert flight_store.fresh_destinations(oneway) == frozenset()
+    assert flight_store.latest_fetch(oneway) is None
+    assert flight_store.single_fetches(oneway, ("fli",)) == {}
     flight_store.put_leg(oneway, [LATER])
     assert count(tmp_path, "leg_query") == 2
-    assert flight_store.leg(back).options == (DIRECT,)
+    assert stored(flight_store, back) == (DIRECT,)
 
 
 @pytest.mark.parametrize("direction", ["out", "ret"])
-def test_leg_query_for_trip_names_the_airports_as_the_flight_goes(direction):
+def test_leg_query_keeps_the_trip_sides_and_names_the_flight_airports(direction):
     trip_origins, trip_destinations = ("FRA", "STR"), ("BCN", "GRO")
 
-    leg = LegQuery.for_trip(
-        trip_origins=trip_origins,
-        trip_destinations=trip_destinations,
-        day=DAY,
-        direction=direction,
-        restrictions=None,
-        settings=SETTINGS,
-    )
+    leg = LegQuery(trip_origins, trip_destinations, DAY, direction, None, SETTINGS)
 
+    assert (leg.trip_origins, leg.trip_destinations) == (
+        trip_origins,
+        trip_destinations,
+    )
     assert (tuple(leg.origins), tuple(leg.destinations)) == flight_airports(
         trip_origins, trip_destinations, direction
     )
-    assert tuple(leg.trip_destinations) == trip_destinations
+    assert leg.provider == "fli"
+
+
+@pytest.mark.parametrize("direction", ["out", "ret"])
+@pytest.mark.parametrize(
+    "trip_destinations, single",
+    [(("BCN",), 1), (("BCN", "GRO"), 0)],
+    ids=["one", "two"],
+)
+def test_leg_query_stores_the_trip_sides_and_generates_the_flight_airports(
+    trip_destinations, single, direction, opened, tmp_path
+):
+    flight_store = opened()
+    stored = ",".join(trip_destinations)
+    flight_origins, flight_destinations = (
+        ("FRA", stored) if direction == "out" else (stored, "FRA")
+    )
+
+    flight_store.put_leg(
+        leg_query(trip_destinations=trip_destinations, direction=direction), [DIRECT]
+    )
+
+    assert query(
+        tmp_path,
+        "SELECT trip_origins, trip_destinations, origins, destinations, single"
+        " FROM leg_query",
+    ) == [("FRA", stored, flight_origins, flight_destinations, single)]
+
+
+# --- Views for queries of your own -------------------------------------------
+
+# A return batch in another market: back from Barcelona and Girona to Frankfurt.
+MARKET = replace(SETTINGS, country="CH", currency="CHF")
+RETURN_BATCH = leg_query(
+    trip_destinations=("BCN", "GRO"), direction="ret", settings=MARKET
+)
+FROM_BCN = replace(
+    flight_option([flight_leg("BCN", "FRA", _at(9))], 58.0), currency="CHF"
+)
+FROM_GRO = replace(
+    flight_option([flight_leg("GRO", "FRA", _at(11))], 91.0), currency="CHF"
+)
+
+
+def test_option_view_names_market_currency_trip_sides_and_option_format(
+    opened, tmp_path
+):
+    flight_store = opened()
+
+    flight_store.put_leg(RETURN_BATCH, [FROM_BCN, FROM_GRO])
+
+    assert query(
+        tmp_path,
+        "SELECT market, currency, trip_origins, trip_destinations, trip_destination,"
+        " option_format FROM option_view ORDER BY position",
+    ) == [
+        ("CH", "CHF", "FRA", "BCN,GRO", code, store.OPTION_FORMAT)
+        for code in ("BCN", "GRO")
+    ]
+
+
+def test_fetch_view_has_one_row_per_fetch_also_an_empty_one(opened, clock, tmp_path):
+    flight_store = opened()
+    flight_store.put_leg(RETURN_BATCH, [FROM_GRO, FROM_BCN])
+    clock.now = NOW + timedelta(seconds=1)
+
+    flight_store.put_leg(RETURN_BATCH, [])
+
+    first, second = (
+        row for (row,) in query(tmp_path, "SELECT id FROM leg_fetch ORDER BY id")
+    )
+    seconds = int(NOW.timestamp())
+    query_columns = (
+        "FRA",
+        "BCN,GRO",
+        "BCN,GRO",
+        "FRA",
+        DAY.isoformat(),
+        "ret",
+        "fli",
+        0,
+        "{}",
+    )
+    assert query(
+        tmp_path,
+        "SELECT trip_origins, trip_destinations, origins, destinations, day,"
+        " direction, provider, single, restrictions, market, currency, fetch_id,"
+        " fetched_at, fetched_utc, option_format, option_count, cheapest"
+        " FROM fetch_view ORDER BY fetch_id",
+    ) == [
+        (
+            *query_columns,
+            "CH",
+            "CHF",
+            first,
+            seconds,
+            "2027-01-15 12:00:00",
+            store.OPTION_FORMAT,
+            2,
+            58.0,
+        ),
+        (
+            *query_columns,
+            "CH",
+            "CHF",
+            second,
+            seconds + 1,
+            "2027-01-15 12:00:01",
+            store.OPTION_FORMAT,
+            0,
+            None,
+        ),
+    ]
+    [(settings,)] = query(tmp_path, "SELECT DISTINCT settings FROM fetch_view")
+    assert json.loads(settings) == MARKET.cache_key()
 
 
 # --- The comparison fare -----------------------------------------------------
 
 
-def test_a_round_trip_without_a_fare_is_cached_as_asked(opened, monkeypatch):
+def test_a_round_trip_without_a_fare_is_cached_as_asked(opened, monkeypatch, tmp_path):
     flight_store = opened()
     calls = []
 
@@ -574,6 +743,9 @@ def test_a_round_trip_without_a_fare_is_cached_as_asked(opened, monkeypatch):
     assert fare() is None
     assert len(calls) == 1
     assert flight_store.roundtrip(FARE) == (True, None)
+    assert query(tmp_path, "SELECT out_day, ret_day FROM roundtrip_fetch") == [
+        (DAY.isoformat(), RETURN_DAY.isoformat())
+    ]
 
 
 # --- Store unavailable -------------------------------------------------------
@@ -662,8 +834,8 @@ def test_two_stores_writing_at_once_keep_both_fetches(opened, tmp_path):
     first, second = opened(), opened()
     # A read first: a transaction that reads before it writes gets SQLITE_BUSY
     # at once in WAL unless it starts with BEGIN IMMEDIATE.
-    assert first.leg(SINGLE) is None
-    assert second.leg(SINGLE) is None
+    assert first.latest_fetch(SINGLE) is None
+    assert second.latest_fetch(SINGLE) is None
     start = Barrier(2)
     errors = []
 
@@ -727,9 +899,8 @@ def test_an_inactive_store_opens_no_file_and_keeps_nothing(ttl, enabled, tmp_pat
     flight_store.put_roundtrip(FARE, 120.0)
 
     assert flight_store.active is False
-    assert flight_store.leg(SINGLE) is None
-    assert flight_store.fresh(SINGLE) is False
-    assert flight_store.fresh_destinations(BATCH) == frozenset()
+    assert flight_store.latest_fetch(SINGLE) is None
+    assert flight_store.single_fetches(BATCH, ("fli",)) == {}
     assert flight_store.roundtrip(FARE) == (False, None)
     flight_store.close()
     assert not cache_file(directory).exists()

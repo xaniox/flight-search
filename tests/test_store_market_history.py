@@ -262,15 +262,13 @@ def test_a_comparison_in_the_own_market_is_no_hit_for_the_same_leg_query(
     flight_store.put_market_comparison(comparison())
     queries = [
         LegQuery(("FRA",), ("LIS",), DAY, "out", HourBounds(18, 18), SETTINGS),
-        LegQuery(("LIS",), ("FRA",), RETURN_DAY, "ret", HourBounds(10, 10), SETTINGS),
+        LegQuery(("FRA",), ("LIS",), RETURN_DAY, "ret", HourBounds(10, 10), SETTINGS),
     ]
 
     for leg_query in queries:
-        assert flight_store.leg(leg_query) is None
-        assert flight_store.fresh_destinations(leg_query) == frozenset()
         everything = leg_query.trip_destinations
         assert leg_options.resolve(leg_query, flight_store).rest == everything
-        assert leg_options.missing_destinations(leg_query, flight_store) == everything
+        assert leg_options.plan_leg(leg_query, flight_store).rest == everything
     assert count(tmp_path, "leg_query") == 0
 
 

@@ -116,8 +116,8 @@ def test_create_search_resources_uses_the_supplied_cache_settings_and_limit(
         cache_dir=tmp_path, cache_ttl="30m", cache_enabled=True, request_limit=4
     )
     leg = LegQuery(
-        origins=("FRA",),
-        destinations=("LIS",),
+        trip_origins=("FRA",),
+        trip_destinations=("LIS",),
         day=TODAY,
         direction="out",
         restrictions=None,
@@ -129,7 +129,7 @@ def test_create_search_resources_uses_the_supplied_cache_settings_and_limit(
     assert isinstance(cache, FlightStore)
     assert cache.active is True
     assert cache_file(tmp_path).is_file()
-    assert (cache.leg(leg) is not None) is readable
+    assert (cache.latest_fetch(leg) is not None) is readable
     cache.close()
     assert isinstance(budget, RequestBudget)
     assert budget.limit == 4

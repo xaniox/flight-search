@@ -6,7 +6,7 @@ import pytest
 from cache_db import fetch_count
 from fake_flights import fake_detail_results
 
-from flight_search import fli_api
+from flight_search import fli_api, leg_options
 from flight_search.config import SearchSettings
 from flight_search.detail import confirm_options, fetch_options
 from flight_search.discover import run_discovery
@@ -26,8 +26,8 @@ def test_confirm_options_progress_hint_matches_run_discovery():
 
 DAY = date(2027, 3, 5)
 FRA_BCN = LegQuery(
-    origins=("FRA",),
-    destinations=("BCN",),
+    trip_origins=("FRA",),
+    trip_destinations=("BCN",),
     day=DAY,
     direction="out",
     restrictions=None,
@@ -73,9 +73,7 @@ def test_fetch_options_cold_charges_once_and_warm_hit_skips_budget(
     assert budget.used == 1
     assert len(cold) == 2
     assert warm == cold
-    cached = cache.leg(FRA_BCN)
-    assert cached is not None
-    assert cached.options == tuple(cold)
+    assert leg_options.resolve(FRA_BCN, cache).options == tuple(cold)
 
 
 def test_fetch_options_without_cache_fetches_every_time(monkeypatch, tmp_path):
