@@ -5,7 +5,7 @@
 ## Context
 
 The CLI and browser search Google Flights through the pinned `fli` library
-(ADR 0002). Google gates the `GetBookingResults` endpoint behind a
+(ADR 0018). Google gates the `GetBookingResults` endpoint behind a
 browser-signed `x-goog-batchexecute-bgr` header; a plain client gets HTTP 200
 with a payload-less error 13. `fli` therefore cannot return the OTA/reseller
 fares. The exact-itinerary market comparison needs those vendor prices to rank
@@ -87,7 +87,7 @@ only airline-direct rows, and reloading can reveal more or cheaper vendors.
   an OTA price. The parser also uses private `fli` modules
   (`fli.search._decoders`, `fli.search._wire` and `SOCS_COOKIE`); a `fli`
   update must re-check them live together with the search limits and the link
-  encoder ([ADR 0002](0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md)).
+  encoder ([ADR 0018](0018-flight-data-from-a-pinned-fli-with-paid-fallbacks-for-empty-single-fetches.md)).
 - The browser process is offscreen but may still show a taskbar icon on some
   platforms.
 - Vendor prices can vary between page loads; reloading and Thorough improve

@@ -25,6 +25,7 @@ from flight_search.combine import (
     filter_return_legs,
 )
 from flight_search.config import SearchSettings
+from flight_search.fallbacks import Fallbacks, read_only
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import (
     Direction,
@@ -143,6 +144,7 @@ def run_discovery(
     cache: FlightStore,
     budget: RequestBudget,
     *,
+    fallbacks: Fallbacks | None = None,
     batch_size: int | None = None,
     concurrency: int = 6,
     progress: Callable[[int], None] | None = None,
@@ -160,7 +162,9 @@ def run_discovery(
     unchecked options, so every airline list shares the same entries. Each
     ``explicit`` destination is fetched alone per date and direction, the rest
     in batches (ADR 0004); the result keeps the unfiltered options of
-    the successful single fetches for the confirmation.
+    the successful single fetches for the confirmation. Every fetch reads
+    the paid entries of ``fallbacks``; only an explicit destination's single
+    fetch may buy (ADR 0018).
     """
     per_request = fli_api.destination_batch_size(len(origins), batch_size)
     batches, singles = plan_batches(destinations, explicit, per_request)
@@ -216,17 +220,23 @@ def run_discovery(
             request_count += 1
 
         try:
-            options = fetch_leg_options(
+            alone = len(batch) == 1 and batch[0] in explicit
+            resolution = fetch_leg_options(
                 job,
                 store=cache,
                 budget=budget,
+                fallbacks=fallbacks if alone else read_only(fallbacks),
                 transport=transport,
                 cancel=cancel,
                 before_acquire=charge,
                 before_request=send,
-            ).options
+            )
+            options = resolution.options
             received = len(options)
-            if len(batch) == 1 and batch[0] in explicit:
+            # An open fallback is no answer: the confirmation or a deep
+            # search asks the airport again (docs/behaviour.md, Paid
+            # fallbacks).
+            if alone and not resolution.fallback_pending:
                 unfiltered = tuple(options)
             if direction == "out":
                 options = filter_departures(options, depart_window)

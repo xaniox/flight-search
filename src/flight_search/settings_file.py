@@ -18,6 +18,7 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from flight_search.config import BUILT_IN_REGIONS, Coordinate, Region
 
@@ -26,7 +27,8 @@ class ConfigError(ValueError):
     """The config file cannot be used; the message names the file."""
 
 
-PAID_PROVIDERS = ("serpapi", "searchapi")
+PaidProvider = Literal["serpapi", "searchapi"]
+PAID_PROVIDERS: tuple[PaidProvider, ...] = ("serpapi", "searchapi")
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +71,7 @@ def load(path: Path | None = None) -> Settings:
         raise ConfigError(f"{path}: {exc}") from exc
     home = _home(data.pop("home", None), path)
     regions = _regions(data.pop("regions", {}), path)
-    providers = {
+    providers: dict[str, ProviderSettings] = {
         name: _provider(name, data.pop(name, None), path) for name in PAID_PROVIDERS
     }
     _no_provider_keys_outside_their_table(data, path)

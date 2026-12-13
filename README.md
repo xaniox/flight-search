@@ -142,7 +142,8 @@ many requests a search would need, and Ctrl-C cancels a running search.
 Your own defaults go into `~/.config/flight-search/config.toml`. The keys are
 the option names with `_` instead of `-`, except `home_airports` for
 `--origin` of `roundtrip`; the command line wins over the file. Details:
-[Configuration](docs/behaviour.md#configuration).
+[Configuration](docs/behaviour.md#configuration); the SerpApi and SearchApi
+tables: [Paid fallbacks](docs/behaviour.md#paid-fallbacks).
 
 ```toml
 home_airports = ["MUC"]          # like --origin MUC
@@ -160,6 +161,9 @@ countries = ["IL", "LB", "JO"]
 [regions.sun]                    # use as --region sun
 countries = ["MT", "CY"]
 airports = ["FAO", "TFS"]        # each fetched alone, like --add-dest
+
+[serpapi]                        # paid fallback for empty single fetches
+api_key = "…"
 ```
 
 ## Good to know

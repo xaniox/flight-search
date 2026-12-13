@@ -189,6 +189,13 @@ class LegQuery:
         """The same query for the trip destination ``code`` alone."""
         return replace(self, trip_destinations=(code,))
 
+    def for_fallback(self, provider: Provider) -> LegQuery:
+        """The same query asked of a paid ``provider``, without a window.
+
+        A paid entry answers every window of its flight (ADR 0018).
+        """
+        return replace(self, provider=provider, restrictions=None)
+
     def without_destinations(self, codes: Collection[str]) -> LegQuery:
         """The same query without the trip destinations ``codes``.
 
@@ -639,7 +646,8 @@ class FlightStore:
         """The own entry of each trip destination of ``query`` per provider.
 
         Each is the newest readable fetch within the TTL, also an empty one.
-        Not counted.
+        A fli entry matches the query's window, a paid one has none
+        (ADR 0018). Not counted.
         """
         with self._lock:
             if self._connection is None:

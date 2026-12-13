@@ -119,13 +119,16 @@ def test_cancel_stops_queued_fetches_and_discards_the_main_search_result(
 
         return fetch
 
-    def roundtrip_runner(request, *, cache, budget, progress, cancel=None):
+    def roundtrip_runner(
+        request, *, cache, budget, progress, cancel=None, fallbacks=None
+    ):
         return run_search(
             request,
             cache=cache,
             budget=budget,
             progress=progress,
             cancel=cancel,
+            fallbacks=fallbacks,
             transport=blocking_transport(progress),
         )
 
@@ -196,7 +199,7 @@ def test_roundtrip_runner_receives_cancel_signal():
     entered, release = Event(), Event()
     signals = []
 
-    def runner(request, *, cache, budget, progress, cancel=None):
+    def runner(request, *, cache, budget, progress, cancel=None, fallbacks=None):
         signals.append(cancel)
         entered.set()
         assert release.wait(5)

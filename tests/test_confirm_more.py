@@ -277,7 +277,7 @@ def test_deep_search_endpoint_rejects_a_foreign_origin(finished):
 def test_deep_search_endpoint_answers_409_while_the_search_runs(monkeypatch):
     release = Event()
 
-    def runner(request, *, cache, budget, progress, cancel=None):
+    def runner(request, *, cache, budget, progress, cancel=None, fallbacks=None):
         assert release.wait(5)
         raise RuntimeError("stop")
 
@@ -450,7 +450,7 @@ def test_deep_search_endpoint_works_for_a_city_key_with_a_slash(monkeypatch):
 
 
 def failed_search(monkeypatch):
-    def runner(request, *, cache, budget, progress, cancel=None):
+    def runner(request, *, cache, budget, progress, cancel=None, fallbacks=None):
         raise RuntimeError("boom")
 
     client = real_app(search_runner=runner).test_client()

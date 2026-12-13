@@ -32,8 +32,12 @@ from flight_search.detail import (
     reuse_singles,
 )
 from flight_search.discover import DiscoveryResult, plan_batches, run_discovery
+from flight_search.fallbacks import Fallbacks, read_only
 from flight_search.fli_api import RequestBudget, destination_batch_size
-from flight_search.leg_options import SearchCancelled, check_cancelled
+from flight_search.leg_options import (
+    SearchCancelled,
+    check_cancelled,
+)
 from flight_search.store import FlightStore, StoreError
 from flight_search.transport import LegTransport
 from flight_search.windows import DepartureWindow, ReturnWindow
@@ -144,6 +148,7 @@ def run_search(
     *,
     cache: FlightStore,
     budget: RequestBudget,
+    fallbacks: Fallbacks | None = None,
     progress: SearchProgress | None = None,
     cancel: Event | None = None,
     transport: LegTransport | None = None,
@@ -183,6 +188,7 @@ def run_search(
             settings=request.settings,
             cache=cache,
             budget=budget,
+            fallbacks=fallbacks,
             batch_size=batch_size,
             concurrency=request.concurrency,
             progress=update,
@@ -227,6 +233,7 @@ def run_search(
                 budget=budget,
                 depart_window=request.depart_window,
                 return_window=request.return_window,
+                fallbacks=fallbacks,
                 progress=update,
                 singles=discovery.singles,
                 cancel=cancel,
@@ -249,7 +256,13 @@ def run_search(
     )
     result = SearchResult(
         request=request,
-        shortlist=shortlist,
+        # A candidate with a key left open is not confirmed (confirm_options).
+        shortlist=tuple(
+            c
+            for c in shortlist
+            if (c.city.key, c.pair.depart, "out") in options
+            and (c.city.key, c.pair.ret, "ret") in options
+        ),
         options=options,
         stats=stats,
         failures=failures,
@@ -258,10 +271,12 @@ def run_search(
     )
     if cancel is not None and cancel.is_set():
         return result
-    return load_known(result, cache)
+    return load_known(result, cache, fallbacks)
 
 
-def load_known(result: SearchResult, cache: FlightStore) -> SearchResult:
+def load_known(
+    result: SearchResult, cache: FlightStore, fallbacks: Fallbacks | None = None
+) -> SearchResult:
     """Add each (city, day, direction) known without a fetch and confirm each
     pair both of whose directions are known then; sends no request.
 
@@ -294,6 +309,7 @@ def load_known(result: SearchResult, cache: FlightStore) -> SearchResult:
                         restrictions=window.restrictions(),
                         settings=request.settings,
                         cache=cache,
+                        fallbacks=fallbacks,
                     )
                     if remaining
                     else []
@@ -381,6 +397,7 @@ def fetch_unconfirmed(
     *,
     cache: FlightStore,
     budget: RequestBudget,
+    fallbacks: Fallbacks | None = None,
     cancel: Event | None = None,
     progress: Callable[[int], None] | None = None,
 ) -> dict[OptionKey, tuple[FlightOption, ...]]:
@@ -391,7 +408,9 @@ def fetch_unconfirmed(
     successful single fetches of discovery are reused, as in
     ``confirm_options``. Once ``cancel`` is set, no further fetch starts and
     the options fetched so far are returned. ``progress`` receives the number
-    of fetches done. A failing fetch stops at once and raises ``FetchFailed``
+    of fetches done. As in ``confirm_options``, only the fetch of a city with
+    one airport may buy from ``fallbacks``, and a key whose fallback stays
+    open is left out. A failing fetch stops at once and raises ``FetchFailed``
     with the options fetched before it.
     """
     request = result.request
@@ -414,6 +433,11 @@ def fetch_unconfirmed(
                     settings=request.settings,
                     cache=cache,
                     budget=budget,
+                    fallbacks=(
+                        fallbacks
+                        if len(candidate.city.codes) == 1
+                        else read_only(fallbacks)
+                    ),
                     cancel=cancel,
                 )
             except SearchCancelled:
@@ -432,7 +456,8 @@ def fetch_unconfirmed(
                 progress(done)
         else:
             fetched = []
-        options[key] = (*reused, *fetched)
+        if fetched is not None:
+            options[key] = (*reused, *fetched)
     return options
 
 

@@ -52,7 +52,7 @@ from flight_search.destinations import (
 )
 from flight_search.detail import add_roundtrip_comparison
 from flight_search.discover import DiscoveryAborted, plan_batches
-from flight_search.fallbacks import label
+from flight_search.fallbacks import Fallbacks, label
 from flight_search.fli_api import BudgetExceeded
 from flight_search.links import attach_links
 from flight_search.oneway import (
@@ -83,11 +83,14 @@ from flight_search.search import run_search
 from flight_search.search_setup import (
     AirlineError,
     SearchInputError,
+    build_fallbacks,
     create_search_resources,
+    log_fallback_summary,
 )
 from flight_search.settings_file import (
     PAID_PROVIDERS,
     ConfigError,
+    ProviderSettings,
     Settings,
     apply_defaults,
     load,
@@ -96,6 +99,7 @@ from flight_search.store import (
     DEFAULT_CACHE_TTL,
     DEFAULT_STALE_AFTER,
     DurationError,
+    FlightStore,
     StoreError,
     parse_stale_after,
 )
@@ -115,6 +119,7 @@ class _ConsoleLogHandler(logging.Handler):
         "flight_search.detail": "Confirmation",
         "flight_search.detail.roundtrip": "Round-trip",
         "flight_search.store": "Cache",
+        "flight_search.fallbacks": "Fallback",
         "fli.search._tfs": "Transport",
     }
 
@@ -985,6 +990,7 @@ def _roundtrip_run(
         _print_store_error(exc, error_console)
         return 2
     resources.callback(cache.close)
+    fallbacks = _fallbacks(args, cache, error_console)
     try:
         # Like the browser: only the requests the cache cannot answer (ADR 0005).
         estimated = uncached_requests(plan, cache)
@@ -1057,8 +1063,16 @@ def _roundtrip_run(
         "Cache: %s", f"enabled (TTL {args.cache_ttl})" if cache.active else "disabled"
     )
 
+    # The paid requests close the run's log however it ends (ADR 0018).
+    resources.callback(log_fallback_summary, fallbacks, logger)
     try:
-        result = run_search(request, cache=cache, budget=budget, progress=reporter)
+        result = run_search(
+            request,
+            cache=cache,
+            budget=budget,
+            fallbacks=fallbacks,
+            progress=reporter,
+        )
     except KeyboardInterrupt:
         # run_discovery cancelled the queued requests; running ones have ended.
         error_console.print("[bold red]Cancelled.[/bold red]")
@@ -1300,6 +1314,19 @@ def _print_warnings(console: Console, warnings: Iterable[str]) -> None:
         console.print(f"[yellow]warning:[/yellow] {escape(warning)}")
 
 
+def _fallbacks(args, cache: FlightStore, error_console: Console) -> Fallbacks | None:
+    """The run's paid fallbacks; their warnings print like the other
+    warnings. None for a dry run, which is an estimate and needs none
+    (docs/behaviour.md, Paid fallbacks)."""
+    if args.dry_run:
+        return None
+    return build_fallbacks(
+        args.providers,
+        cache,
+        show=lambda message: _print_warnings(error_console, (message,)),
+    )
+
+
 def _print_cache_ttl_error(cache_ttl, exc: Exception, error_console: Console) -> None:
     error_console.print(
         f"[bold red]Error:[/bold red] --cache-ttl {escape(repr(cache_ttl))}: "
@@ -1379,6 +1406,7 @@ def _oneway_run(
         _print_store_error(exc, error_console)
         return 2
     resources.callback(cache.close)
+    fallbacks = _fallbacks(args, cache, error_console)
     try:
         # Like the browser: only the fetches the cache cannot answer (ADR 0005).
         estimated = oneway_uncached_requests(plan, cache)
@@ -1417,8 +1445,16 @@ def _oneway_run(
     if _request_limit_exceeded(estimated, args.max_requests, error_console):
         return 2
 
+    # The paid requests close the run's log however it ends (ADR 0018).
+    resources.callback(log_fallback_summary, fallbacks, logger)
     try:
-        result = run_oneway(plan, cache=cache, budget=budget, progress=reporter)
+        result = run_oneway(
+            plan,
+            cache=cache,
+            budget=budget,
+            fallbacks=fallbacks,
+            progress=reporter,
+        )
     except KeyboardInterrupt:
         # run_oneway cancelled the queued fetches; running ones have ended.
         error_console.print("[bold red]Cancelled.[/bold red]")
@@ -1535,6 +1571,18 @@ def _oneway_run(
     return 0
 
 
+def _provider_settings(args, settings: Settings) -> dict[str, ProviderSettings]:
+    """Each paid provider's table with the values of its options."""
+    return {
+        name: replace(
+            settings.providers[name],
+            fallback=getattr(args, f"{name}_fallback"),
+            max_requests=getattr(args, f"{name}_max_requests"),
+        )
+        for name in PAID_PROVIDERS
+    }
+
+
 def _run_airports(args) -> int:
     console = Console()
     try:
@@ -1584,7 +1632,11 @@ def _run_refresh(args) -> int:
 CONFIGURED_COMMANDS = (*DESTINATION_COMMANDS, "web")
 
 
-def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
+def _run_web(
+    parser: argparse.ArgumentParser,
+    port: int,
+    providers: Mapping[str, ProviderSettings],
+) -> int:
     from waitress import serve
 
     from flight_search.web import create_app
@@ -1622,6 +1674,9 @@ def _run_web(parser: argparse.ArgumentParser, port: int) -> int:
             stale_after=defaults.stale_after,
             cache_enabled=defaults.cache,
             rolling_dates=True,
+            # The paid providers have no form field (docs/behaviour.md,
+            # Paid fallbacks).
+            providers=providers,
         )
     except DurationError as exc:
         # The message names the config key, the only way into the server.
@@ -1660,9 +1715,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "web":
         with _debug_logging(args.debug):
-            return _run_web(parser, args.port)
+            return _run_web(parser, args.port, settings.providers)
     if args.command in DESTINATION_COMMANDS:
         _check_destination(args)
+    if args.command in ("roundtrip", "oneway"):
+        args.providers = _provider_settings(args, settings)
     if args.command == "roundtrip":
         if not args.debug:
             return _run_roundtrip(args)

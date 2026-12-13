@@ -39,6 +39,7 @@ from flight_search.destinations import (
     select_destinations,
 )
 from flight_search.discover import plan_batches
+from flight_search.fallbacks import Fallbacks, read_only
 from flight_search.fli_api import (
     BudgetExceeded,
     RequestBudget,
@@ -68,7 +69,7 @@ from flight_search.windows import DepartureWindow
 
 # Up to 13 distinct origins share every request, so at least
 # one destination fits beside them under the limit of 14 airports; origins are
-# never split across requests (ADR 0002).
+# never split across requests (ADR 0018).
 MAX_ONEWAY_ORIGINS = 13
 
 
@@ -292,6 +293,13 @@ class OnewayOutcome:
     failure: OnewayFailure | None = None
     requested: bool = False
     skipped: bool = False
+    # An active paid provider was not asked yet for the one airport (ADR 0018).
+    fallback_pending: bool = False
+
+    @property
+    def done_alone(self) -> bool:
+        """Whether this fetch of one airport left nothing to fetch for it."""
+        return self.failure is None and not self.skipped and not self.fallback_pending
 
 
 @dataclass(slots=True)
@@ -336,10 +344,15 @@ def fetch_oneway(
     *,
     cache: FlightStore,
     budget: RequestBudget,
+    fallbacks: Fallbacks | None = None,
     transport: LegTransport | None = None,
     cancel: threading.Event | None = None,
 ) -> OnewayOutcome:
-    """Fetch one day and destination set; a failure is recorded, not raised."""
+    """Fetch one day and destination set; a failure is recorded, not raised.
+
+    A fetch of one airport buys from ``fallbacks`` when they may buy
+    (ADR 0018).
+    """
     outcome = OnewayOutcome()
     if cancel is not None and cancel.is_set():
         outcome.skipped = True
@@ -349,14 +362,15 @@ def fetch_oneway(
         outcome.requested = True
 
     try:
-        options = fetch_leg_options(
+        resolution = fetch_leg_options(
             _query(plan, day, destinations),
             store=cache,
             budget=budget,
+            fallbacks=fallbacks,
             transport=transport,
             cancel=cancel,
             before_request=sent,
-        ).options
+        )
     except SearchCancelled:
         outcome.skipped = True
         return outcome
@@ -371,7 +385,8 @@ def fetch_oneway(
         )
         outcome.failure = OnewayFailure(day, destinations, message)
         return outcome
-    outcome.flights = _flights(plan, day, destinations, options)
+    outcome.flights = _flights(plan, day, destinations, resolution.options)
+    outcome.fallback_pending = resolution.fallback_pending
     return outcome
 
 
@@ -401,13 +416,18 @@ def _flights(
 
 
 def cached_oneway(
-    plan: OnewayPlan, day: date, destinations: tuple[str, ...], cache: FlightStore
+    plan: OnewayPlan,
+    day: date,
+    destinations: tuple[str, ...],
+    cache: FlightStore,
+    fallbacks: Fallbacks | None = None,
 ) -> OnewayOutcome | None:
     """What ``fetch_oneway`` would bring from the cache, or None; sends no request.
 
-    A missing entry is not counted as a cache miss, as nothing was fetched.
+    None also while a fallback is open. A missing entry is not counted as a
+    cache miss, as nothing was fetched.
     """
-    options = cached_leg_options(_query(plan, day, destinations), cache)
+    options = cached_leg_options(_query(plan, day, destinations), cache, fallbacks)
     if options is None:
         return None
     return OnewayOutcome(flights=_flights(plan, day, destinations, options))
@@ -418,6 +438,7 @@ def run_oneway(
     *,
     cache: FlightStore,
     budget: RequestBudget,
+    fallbacks: Fallbacks | None = None,
     progress: SearchProgress | None = None,
     cancel: threading.Event | None = None,
     transport: LegTransport | None = None,
@@ -435,8 +456,13 @@ def run_oneway(
     the caller (the web server) checks the event itself before publishing.
     Unless the search was cancelled, the cached single fetches of the cities
     found are added (``load_cached``).
+
+    Only the fetch of an explicit airport may buy from ``fallbacks``, not a
+    batch that holds one airport (ADR 0018); ``fetches`` does not tell them
+    apart, so the plan's explicit airports do.
     """
     tally = _Tally(failure_ratio, min_consecutive_failures)
+    explicit = {airport.iata for airport in plan.explicit}
 
     def fetch(day: date, codes: tuple[str, ...]) -> OnewayOutcome:
         if tally.aborted.is_set():
@@ -448,6 +474,11 @@ def run_oneway(
                 codes,
                 cache=cache,
                 budget=budget,
+                fallbacks=(
+                    fallbacks
+                    if len(codes) == 1 and codes[0] in explicit
+                    else read_only(fallbacks)
+                ),
                 transport=transport,
                 cancel=cancel,
             )
@@ -507,16 +538,19 @@ def run_oneway(
         alone=frozenset(
             (day, codes[0])
             for (day, codes), outcome in zip(fetches, outcomes, strict=True)
-            if len(codes) == 1 and outcome.failure is None
+            if len(codes) == 1 and outcome.done_alone
         ),
     )
     if cancel is not None and cancel.is_set():
         return result
-    return load_cached(plan, result, cache)
+    return load_cached(plan, result, cache, fallbacks)
 
 
 def load_cached(
-    plan: OnewayPlan, result: OnewayResult, cache: FlightStore
+    plan: OnewayPlan,
+    result: OnewayResult,
+    cache: FlightStore,
+    fallbacks: Fallbacks | None = None,
 ) -> OnewayResult:
     """Add each single fetch of a city in the result that is fresh in the cache.
 
@@ -532,7 +566,8 @@ def load_cached(
             for day in plan.days
             for code in entry.city.codes
             if (day, code) not in result.alone
-            and (outcome := cached_oneway(plan, day, (code,), cache)) is not None
+            and (outcome := cached_oneway(plan, day, (code,), cache, fallbacks))
+            is not None
         ]
         if outcomes:
             result = add_city_flights(result, entry.city, outcomes)
@@ -542,7 +577,9 @@ def load_cached(
 def uncached_requests(plan: OnewayPlan, cache: FlightStore) -> int:
     """The planned fetches for which the cache leaves a destination open.
 
-    The same rule as the run, so estimate and run agree (ADR 0005).
+    The same rule as the run, so estimate and run agree (ADR 0005); it counts
+    Google requests only, so it needs no fallbacks: a stored paid answer
+    counts whichever provider is active (ADR 0018).
     """
     return sum(
         bool(plan_leg(_query(plan, day, destinations), cache).rest)
@@ -561,9 +598,7 @@ def add_city_flights(
     counts for an airport and day fetched alone successfully now.
     """
     alone = frozenset(
-        (day, code)
-        for day, code, outcome in outcomes
-        if outcome.failure is None and not outcome.skipped
+        (day, code) for day, code, outcome in outcomes if outcome.done_alone
     )
     previous = next((c for c in result.cities if c.city.key == city.key), None)
     flights = {

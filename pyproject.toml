@@ -53,7 +53,7 @@ markers = ["e2e: browser tests with Playwright, see docs/development.md"]
 extend-select = ["TID251"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"fli".msg = "Import fli only in src/flight_search/fli_api.py (ADR 0002)."
+"fli".msg = "Import fli only in src/flight_search/fli_api.py (ADR 0018)."
 
 [tool.ruff.lint.per-file-ignores]
 "src/flight_search/fli_api.py" = ["TID251"]

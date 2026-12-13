@@ -1,6 +1,8 @@
 # ADR 0002 · Google Flights through a pinned fli, wrapped by fli_api
 
-**Status:** Accepted
+**Status:** Superseded
+
+**Superseded by:** [ADR 0018](0018-flight-data-from-a-pinned-fli-with-paid-fallbacks-for-empty-single-fetches.md)
 
 ## Context
 

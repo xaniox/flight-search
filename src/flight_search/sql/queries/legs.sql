@@ -53,7 +53,8 @@ WHERE q.trip_origins = :trip_origins
   AND q.day = :day
   AND q.direction = :direction
   AND q.provider IN (SELECT value FROM json_each(:providers))
-  AND q.restrictions = :restrictions
+  -- A paid entry has no window and answers every window (ADR 0018).
+  AND q.restrictions = CASE q.provider WHEN 'fli' THEN :restrictions ELSE '{}' END
   AND q.settings = :settings
 ORDER BY destination, provider;
 

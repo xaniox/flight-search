@@ -11,10 +11,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from threading import Event
+from typing import overload
 
 from flight_search.airports import CityGroup, build_city_groups
 from flight_search.candidates import Candidate
 from flight_search.dates import DatePair
+from flight_search.fallbacks import Fallbacks
 from flight_search.fli_api import RequestBudget
 from flight_search.oneway import (
     OnewayOutcome,
@@ -70,12 +72,14 @@ class RoundtripDeepSearch:
         budget: RequestBudget,
         cancel: Event,
         progress: Progress,
+        fallbacks: Fallbacks | None = None,
     ):
         return fetch_unconfirmed(
             result,
             self.candidates,
             cache=cache,
             budget=budget,
+            fallbacks=fallbacks,
             cancel=cancel,
             progress=progress,
         )
@@ -86,7 +90,8 @@ class RoundtripDeepSearch:
 
 @dataclass(frozen=True, slots=True)
 class OnewayDeepSearch:
-    """Fetch every airport of one city alone on every admissible day."""
+    """Fetch every airport of one city alone on every admissible day; each
+    fetch may buy from the paid fallbacks (ADR 0018)."""
 
     plan: OnewayPlan
     city: CityGroup
@@ -104,12 +109,19 @@ class OnewayDeepSearch:
         budget: RequestBudget,
         cancel: Event,
         progress: Progress,
+        fallbacks: Fallbacks | None = None,
     ) -> list[tuple[date, str, OnewayOutcome]]:
         outcomes = []
         for done, (day, code) in enumerate(self.fetches, start=1):
             try:
                 outcome = fetch_oneway(
-                    self.plan, day, (code,), cache=cache, budget=budget, cancel=cancel
+                    self.plan,
+                    day,
+                    (code,),
+                    cache=cache,
+                    budget=budget,
+                    fallbacks=fallbacks,
+                    cancel=cancel,
                 )
             except StoreError as exc:
                 # A failing cache ends the job and keeps what it fetched.
@@ -146,6 +158,42 @@ def _candidate(result: SearchResult, city: CityGroup, pair: DatePair) -> Candida
         if candidate.city.key == city.key and candidate.pair == pair:
             return candidate
     return unpriced_candidate(city, pair)
+
+
+@overload
+def plan_deep_search(
+    result: OnewayResult,
+    plan,
+    city_key: str,
+    kind: str,
+    *,
+    depart: str | None = None,
+    ret: str | None = None,
+) -> OnewayDeepSearch: ...
+
+
+@overload
+def plan_deep_search(
+    result: SearchResult,
+    plan,
+    city_key: str,
+    kind: str,
+    *,
+    depart: str | None = None,
+    ret: str | None = None,
+) -> RoundtripDeepSearch: ...
+
+
+@overload
+def plan_deep_search(
+    result: SearchResult | OnewayResult,
+    plan,
+    city_key: str,
+    kind: str,
+    *,
+    depart: str | None = None,
+    ret: str | None = None,
+) -> RoundtripDeepSearch | OnewayDeepSearch: ...
 
 
 def plan_deep_search(

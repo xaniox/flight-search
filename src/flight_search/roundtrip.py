@@ -50,7 +50,7 @@ class RoundtripError(SearchInputError):
 MAX_DATE_PAIRS = 100_000
 # Origins are never split and Google takes 14 airports per request; with 8
 # origins a batch still holds 6 destinations, more would multiply the
-# requests (ADR 0002).
+# requests (ADR 0018).
 MAX_ROUNDTRIP_ORIGINS = 8
 
 
@@ -279,7 +279,9 @@ def prepare_roundtrip(
 def uncached_requests(plan: RoundtripPlan, cache: FlightStore) -> int:
     """The estimate with only the discovery fetches the cache leaves open.
 
-    The cache answers a fetch by the same rule as the run (ADR 0005).
+    The cache answers a fetch by the same rule as the run (ADR 0005), the
+    stored paid answers of every provider included (ADR 0018); it counts
+    Google requests only, so it needs no fallbacks.
 
     The confirmations stay an upper bound: which of them the cache answers
     depends on the outcome of discovery.

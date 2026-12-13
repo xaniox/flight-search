@@ -29,11 +29,11 @@ Rules for every change to flight-search, by humans or agents.
 - Per request to Google: at most 10 of the search's destinations and 14
   airports, the search's origins and destinations together, on outbound and
   return legs alike. The search's origins are never split across requests:
-  round trip takes at most 8 origins, one-way at most 13 (ADR 0002).
+  round trip takes at most 8 origins, one-way at most 13 (ADR 0018).
 - Send as few requests to Google as possible; more get the tool throttled
   (ADR 0005).
 - Tests are always offline; agents run no real search and no download. A
-  maintainer runs the live check of an fli update (ADR 0002) and
+  maintainer runs the live check of an fli update (ADR 0018) and
   `refresh-airports` deliberately. Fakes: `use_provider` in
   `tests/fake_flights.py` feeds project `FlightOption`s to CLI and Flask; the
   browser suite uses the `app_url` and `flight_gates` fixtures of
@@ -46,7 +46,7 @@ Rules for every change to flight-search, by humans or agents.
   schema migrates in numbered steps, and a step never changes once it is on
   `main` (ADR 0017).
 - `fli` is imported only in `src/flight_search/fli_api.py` (Ruff TID251). fli
-  objects never leave it; it returns and raises project types only (ADR 0002).
+  objects never leave it; it returns and raises project types only (ADR 0018).
 
 ## Conventions
 

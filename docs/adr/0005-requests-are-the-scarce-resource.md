@@ -5,7 +5,7 @@
 ## Context
 
 Every Google Flights request costs time and risks throttling of a scraped
-source (ADR 0002). A broad search easily plans thousands of requests. The
+source (ADR 0018). A broad search easily plans thousands of requests. The
 user decides whether a search is worth it only if the estimate is right
 before the run and the progress matches it during the run. The options
 `--max-requests` and the browser's warning are described in

@@ -10,9 +10,9 @@ the short introduction; every option with its default in effect is listed by
 
 1. **Discovery.** For each distinct departure and return date, the tool queries
    Google's search page in batches with all origins and as many
-   destinations as the caps of `--batch-size` allow (the live measurements
-   behind them are in
-   [ADR 0002](adr/0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md)).
+   destinations as the caps of `--batch-size` allow (measured live; the
+   comment at the limit constants in `src/flight_search/fli_api.py` has the
+   numbers).
    Airports named by `--dest`, `--add-dest` or a region's `airports` are
    fetched alone per date instead, and confirmation reuses these single
    fetches. Discovery keeps the cheapest price per airport and date. Its request count grows with
@@ -224,6 +224,54 @@ These apply to `roundtrip` and `oneway` on the command line.
 - Every on/off option has a negative form that switches it off again, for
   example when the config file switches it on (`--no-include-small`,
   `--no-debug`, …).
+
+## Paid fallbacks
+
+For some small airports Google's search page answers with no flights
+although Google Flights lists them. SerpApi and SearchApi sell the same
+data at one credit per search; SerpApi charges an empty answer too ([ADR 0018](adr/0018-flight-data-from-a-pinned-fli-with-paid-fallbacks-for-empty-single-fetches.md)).
+
+- A fallback asks only when a [single fetch](glossary.md#terms) came back
+  empty: an explicit destination in discovery or one-way, the confirmation
+  or deep search of a city with one airport, and every fetch of a one-way
+  deep search. A batch, its rest with one airport left and the round-trip
+  and market comparisons never buy. SerpApi asks first, SearchApi only when
+  SerpApi failed, answered empty or reached its limit; a failure is logged
+  and passes to the next provider. After HTTP 401, 403 or 429 (key rejected,
+  no searches left) a provider is asked no more in that run or deep search,
+  with one warning.
+- A provider is on when its table in the config file has an `api_key` and
+  `fallback` is not `false`; the key has no option. `--serpapi-fallback`,
+  `--no-serpapi-fallback` and `--serpapi-max-requests N` (`--searchapi-…`
+  alike) of `roundtrip` and `oneway` override the table for one run:
+
+  ```toml
+  [serpapi]
+  api_key = "…"
+  max_requests = 10   # paid requests per run or deep search (default)
+  fallback = true     # default
+
+  [searchapi]
+  api_key = "…"
+  ```
+
+- Fallbacks need the cache: without it a run or deep search warns
+  `Paid fallbacks (SerpApi) are off without the cache` and asks no provider.
+  At its limit a provider warns once and asks no more airports; the next
+  provider is asked instead, and an airport no provider answered stays open
+  for a deep search.
+- A paid answer is cached with its provider and without a time window:
+  within the cache TTL every later search reads it as the airport's own
+  entry whatever its time window, unless Google's own entry has flights. A
+  bought answer stays visible after its provider is switched off or loses
+  its key; only a new purchase needs the provider on.
+- The [estimate](#requests-failures-and-diagnostics) and `--max-requests`
+  count Google requests only. With `--debug` a run or deep search ends its
+  log with the paid requests per provider, such as
+  `Paid fallbacks · SerpApi: 2 requested, 0 skipped · SearchApi: 1 requested, 0 skipped`.
+- No message, warning or log line shows an API key or a request URL.
+- The browser has no field for the providers: `flight-search web` takes
+  them from the config file when the server starts.
 
 ## Browser
 
@@ -514,6 +562,10 @@ The config file `~/.config/flight-search/config.toml` (or
   searches the Levant only. Inside the file, `dest` together with `region`,
   `countries` or `add_dest` stops `roundtrip`, `oneway`, `airports` and `web`
   with exit code 2.
+- The tables `[serpapi]` and `[searchapi]` are described under
+  [Paid fallbacks](#paid-fallbacks). A top-level key such as
+  `serpapi_max_requests`, an unknown key in a table and a negative
+  `max_requests` stop the run with exit code 2.
 - An own region `[regions.<name>]` is used as `--region <name>`, also in a
   list. `countries = ["IL", "LB", "JO"]` selects the airports of these
   countries worldwide, `continents = ["AF"]` those of a continent

@@ -36,3 +36,10 @@ class ProviderError(RuntimeError):
         self.status_code = status_code
         self.kind = kind
         """The provider's name for the failure, used where no status code is known."""
+
+    @property
+    def ends_job(self) -> bool:
+        """A paid provider's status that will not change within a job: a
+        rejected key, an account without searches (docs/behaviour.md, Paid
+        fallbacks)."""
+        return self.status_code in (401, 403, 429)
