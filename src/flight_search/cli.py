@@ -598,7 +598,7 @@ def _add_oneway_parser(subparsers, settings: Settings) -> argparse.ArgumentParse
         "--origin",
         dest="origins",
         required=True,
-        help="Comma-separated origin airports, at most 13.",
+        help="Comma-separated origin airports, at most 10.",
     )
     _add_destination_options(
         oneway,

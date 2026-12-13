@@ -575,8 +575,8 @@ def test_no_flight_found_exits_1(cache_dir, capsys, transport):
     assert "No one-way flights" in capsys.readouterr().err
 
 
-def test_more_than_thirteen_origins_abort(cache_dir, capsys, transport):
-    origins = "FRA,STR,MUC,BER,HAM,CGN,DUS,NUE,LEJ,HAJ,BRE,DRS,FMO,PAD"
+def test_more_than_ten_origins_abort(cache_dir, capsys, transport):
+    origins = "FRA,STR,MUC,BER,HAM,CGN,DUS,NUE,LEJ,HAJ,BRE"
     base = (
         "oneway",
         "--origin",
@@ -589,7 +589,7 @@ def test_more_than_thirteen_origins_abort(cache_dir, capsys, transport):
 
     assert _run(cache_dir, "--countries", "IT", base=base) == 2
     assert (
-        "At most 13 origin airports can be searched at once." in capsys.readouterr().err
+        "At most 10 origin airports can be searched at once." in capsys.readouterr().err
     )
     assert transport.calls == []
 

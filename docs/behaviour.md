@@ -144,7 +144,7 @@ before the first request, and in the config file also stops
 `oneway` searches one-way flights from any airports, for example onward
 flights from a trip destination.
 
-- `--origin` (at most 13 airports), `--start` and `--end` are required, and so
+- `--origin` (at most 10 airports), `--start` and `--end` are required, and so
   is at least one destination, chosen as in `roundtrip`
   ([Destinations](#destinations)). Equal dates search one day; without
   `--depart-days` every day in the range counts.
