@@ -362,6 +362,10 @@ export function createStore() {
     // The open market-comparison dialog: { mode, url, kind, ... }.
     marketDialog: null,
     switchingSearch: false,
+    // Counts the ends the store sets on runs, deep searches and market
+    // comparisons; the menu asks the status again on each (docs/behaviour.md,
+    // Menu).
+    endedJobs: 0,
     statuses: { oneway: { ...hiddenStatus }, roundtrip: { ...hiddenStatus } },
     views: { oneway: defaultView(), roundtrip: defaultView() },
     get view() {
@@ -567,8 +571,9 @@ export async function submitSearch(store, fields, confirmCancellation) {
   activeSearches.set(store, job);
   store.active = { mode };
   setStatus(store, mode, 'Preparing', '', {});
+  let url = null;
   try {
-    const url = await started;
+    url = await started;
     const state = await pollSearch(
       url,
       (running) => {
@@ -583,7 +588,9 @@ export async function submitSearch(store, fields, confirmCancellation) {
       },
       controller.signal,
     );
-    if (controller.signal.aborted || activeSearches.get(store) !== job) return;
+    if (controller.signal.aborted) return;
+    store.endedJobs += 1;
+    if (activeSearches.get(store) !== job) return;
     if (state.status === 'cancelled') {
       setStatus(store, mode, 'Search cancelled');
       return;
@@ -594,6 +601,8 @@ export async function submitSearch(store, fields, confirmCancellation) {
     showEndStatus(store, mode);
   } catch (error) {
     if (controller.signal.aborted) return;
+    // A rejected start is no job; a failed poll ends the started one.
+    if (url) store.endedJobs += 1;
     // Invalid input stands at its field; the status keeps runtime failures.
     // A late rejection of fields the form no longer holds marks nothing.
     if (error.status === 400) {
@@ -662,8 +671,11 @@ export function takeState(
   { result, warnings, comparison },
   sent,
 ) {
-  if (comparison && !isStaleComparison(run, comparison))
+  if (comparison && !isStaleComparison(run, comparison)) {
+    if (run.comparison?.status === 'running' && comparison.status !== 'running')
+      store.endedJobs += 1;
     run.comparison = comparison;
+  }
   const before = run.actions;
   const changed = applyAnswer(store, run.url, result);
   const latest = startedAt.get(run) ?? {};
@@ -683,6 +695,7 @@ export function takeState(
   for (const [cityKey, action] of Object.entries(actions)) {
     if (before[cityKey]?.status !== 'running' || action.status === 'running')
       continue;
+    store.endedJobs += 1;
     if (action.new) openFolds(store, cityKey, mode);
     // The ended deep search outdates the estimate ahead of its city.
     delete run.estimates[cityKey];
@@ -716,14 +729,18 @@ async function watchActions(store, run) {
     );
   } catch (error) {
     if (controller.signal.aborted) return;
-    if (run.comparison?.status === 'running')
+    if (run.comparison?.status === 'running') {
       Object.assign(run.comparison, {
         status: 'error',
         error: error.message,
       });
+      store.endedJobs += 1;
+    }
     for (const action of Object.values(run.actions)) {
-      if (action.status === 'running')
+      if (action.status === 'running') {
         Object.assign(action, { status: 'error', error: error.message });
+        store.endedJobs += 1;
+      }
     }
   } finally {
     if (watchers.get(run) === controller) watchers.delete(run);

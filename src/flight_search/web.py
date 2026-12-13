@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -27,7 +29,7 @@ from flight_search.deep_search import (
     plan_deep_search,
 )
 from flight_search.destinations import resolve_regions, unknown_code_message
-from flight_search.fallbacks import Fallbacks
+from flight_search.fallbacks import PAID_CLIENTS, Fallbacks, label
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import SearchCancelled
 from flight_search.oneway import (
@@ -41,7 +43,7 @@ from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import FetchFailed, SearchResult, run_search
 from flight_search.search_setup import log_fallback_summary
-from flight_search.settings_file import ProviderSettings
+from flight_search.settings_file import PAID_PROVIDERS, ProviderSettings
 from flight_search.store import (
     DEFAULT_CACHE_TTL,
     DEFAULT_STALE_AFTER,
@@ -51,6 +53,7 @@ from flight_search.store import (
     parse_cache_ttl,
     parse_stale_after,
 )
+from flight_search.transport import ProviderError
 from flight_search.web_results import (
     OutboundProjection,
     confirmed_pairs,
@@ -575,6 +578,46 @@ def _checked_duration(
         raise DurationError(f"{key} {value!r}: {exc}") from exc
 
 
+def _shown_path(path: Path | None) -> str | None:
+    """``path`` with ``~`` for the home directory; None without a file."""
+    if path is None:
+        return None
+    try:
+        return f"~/{path.relative_to(Path.home()).as_posix()}"
+    except ValueError:
+        return str(path)
+
+
+def _provider_status(
+    name: str, settings: ProviderSettings, *, cache_enabled: bool
+) -> dict[str, Any]:
+    """A paid provider's row of ``/api/status``; an active one is asked for
+    its balance now. Neither the row nor the log names the key or the URL."""
+    # A run asks its store about the cache; the menu asks the server's setting.
+    reason = search_setup.off_reason(settings) or (
+        None if cache_enabled else "no_cache"
+    )
+    balance = error = checked_at = None
+    if reason is None:
+        checked_at = datetime.now(UTC).isoformat()
+        try:
+            # Raises ProviderError naming neither the key nor the URL.
+            balance = PAID_CLIENTS[name].balance(settings.api_key or "")
+        except ProviderError as exc:
+            error = "key_rejected" if exc.key_rejected else "unavailable"
+            logger.warning("Balance unavailable: %s", exc)
+    return {
+        "name": name,
+        "label": label(name),
+        "state": "off" if reason else "on",
+        "off_reason": reason,
+        "max_requests": settings.max_requests,
+        "balance": balance,
+        "balance_error": error,
+        "checked_at": checked_at,
+    }
+
+
 def create_app(
     defaults: RoundtripQuery,
     *,
@@ -587,18 +630,31 @@ def create_app(
     cache_enabled: bool = True,
     rolling_dates: bool = False,
     providers: Mapping[str, ProviderSettings] | None = None,
+    config_file: Path | None = None,
 ) -> Flask:
     """Create the loopback application and its in-process search registry.
 
     An invalid ``cache_ttl`` or ``stale_after`` raises ``store.DurationError``
     naming the key here, before any search. ``providers`` are the paid
     providers' settings from the config file; the form has no field for them
-    (ADR 0018).
+    (docs/behaviour.md, Paid fallbacks). ``config_file`` is the file they came
+    from, None without one; the menu shows it.
     """
     providers = dict(providers or {})
     # Each job parses cache_ttl again; checked here, a bad value stops the start.
-    _checked_duration("cache_ttl", parse_cache_ttl, cache_ttl)
+    cache_age = _checked_duration("cache_ttl", parse_cache_ttl, cache_ttl)
     stale_age = _checked_duration("stale_after", parse_stale_after, stale_after)
+    # Each job's store is on only with a lifetime that keeps a price, as
+    # FlightStore.active decides; the menu shows that state.
+    cache_on = cache_enabled and cache_age > timedelta(0)
+    # What the menu shows as settings holds from the server's start.
+    server_settings = {
+        "cache_enabled": cache_on,
+        "cache_ttl_seconds": int(cache_age.total_seconds()) if cache_on else None,
+        "stale_after_seconds": int(stale_age.total_seconds()),
+        "config_file": _shown_path(config_file),
+    }
+    version = importlib.metadata.version("flight-search")
 
     def stale() -> StaleCheck:
         """The stale check of a result built now."""
@@ -673,6 +729,22 @@ def create_app(
                 "end": query_defaults.end,
             },
         )
+
+    @app.get("/api/status")
+    def status():
+        # The balances are asked on every call, the providers at the same time.
+        with ThreadPoolExecutor(max_workers=len(PAID_PROVIDERS)) as pool:
+            rows = list(
+                pool.map(
+                    lambda name: _provider_status(
+                        name,
+                        providers.get(name, ProviderSettings()),
+                        cache_enabled=cache_on,
+                    ),
+                    PAID_PROVIDERS,
+                )
+            )
+        return jsonify(version=version, settings=server_settings, providers=rows)
 
     def open_resources() -> tuple[FlightStore, RequestBudget]:
         """The store and an unlimited budget of one job; each job opens its own."""

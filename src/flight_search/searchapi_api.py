@@ -1,6 +1,7 @@
 """SearchApi's Google Flights search as a paid fallback transport.
 
-https://www.searchapi.io/docs/google-flights-api; the shared request and
+https://www.searchapi.io/docs/google-flights-api, the balance from
+``/api/v1/me``; the shared request and
 answer handling is in ``paid_api``.
 """
 
@@ -20,6 +21,7 @@ LABEL = "SearchApi"
 """The provider's name in user-visible text."""
 
 URL = "https://www.searchapi.io/api/v1/search"
+ACCOUNT_URL = "https://www.searchapi.io/api/v1/me"
 
 _TRAVEL_CLASS = {
     "ECONOMY": "economy",
@@ -70,6 +72,17 @@ def make_transport(api_key: str, stops: paid_api.StopCount) -> LegTransport:
         )
 
     return transport
+
+
+def balance(api_key: str) -> int:
+    """The searches ``api_key`` has left; the ``/me`` endpoint is free."""
+    return paid_api.balance(
+        LABEL,
+        ACCOUNT_URL,
+        lambda data: data["account"]["remaining_searches"],
+        secret=api_key,
+        headers={"Authorization": f"Bearer {api_key}"},
+    )
 
 
 def _leg(segment: Mapping[str, Any]) -> LegInfo:

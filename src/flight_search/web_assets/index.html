@@ -22,28 +22,75 @@
         <div class="brand">
           <span class="brand-mark" aria-hidden="true"></span>flight-search
         </div>
-        <button
-          class="theme-switch"
-          type="button"
-          role="switch"
-          aria-label="Light mode"
-          aria-checked="false"
-        >
-          <svg class="moon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M21 15A9 9 0 0 1 9 3a9 9 0 1 0 12 12Z" />
-          </svg>
-          <svg class="sun" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="4" />
-            <path
-              d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
-            />
-          </svg>
-        </button>
+        <div class="header-actions">
+          <button
+            class="theme-switch"
+            type="button"
+            role="switch"
+            aria-label="Light mode"
+            aria-checked="false"
+          >
+            <svg class="moon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 15A9 9 0 0 1 9 3a9 9 0 1 0 12 12Z" />
+            </svg>
+            <svg class="sun" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path
+                d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+              />
+            </svg>
+          </button>
+          <button
+            class="menu-button"
+            type="button"
+            aria-label="Menu"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            aria-controls="menu"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 7h14M5 12h14M5 17h14" />
+            </svg>
+            <span class="menu-dot" hidden></span>
+          </button>
+        </div>
       </div>
     </header>
     <main class="shell">
       <h1>Flight search</h1>
       <div id="app"></div>
     </main>
+    <dialog id="menu" class="menu" aria-labelledby="menu-title">
+      <div class="menu-panel">
+        <div class="menu-head">
+          <h2 id="menu-title">Menu</h2>
+          <button class="menu-close" type="button" aria-label="Close menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+        <section class="menu-section" aria-labelledby="menu-fallbacks">
+          <h3 id="menu-fallbacks">Paid fallbacks</h3>
+          <p class="menu-hint fallbacks-hint"></p>
+          <ol class="provider-list"></ol>
+        </section>
+        <section class="menu-section" aria-labelledby="menu-settings">
+          <h3 id="menu-settings">Settings</h3>
+          <dl class="menu-settings">
+            <dt>Cache</dt>
+            <dd data-field="cache"></dd>
+            <dt>Stale after</dt>
+            <dd data-field="stale"></dd>
+            <dt>Config file</dt>
+            <dd class="menu-path" data-field="config"></dd>
+          </dl>
+          <p class="menu-hint">From the config file at server start.</p>
+        </section>
+        <p class="menu-about">
+          flight-search <b class="menu-version" data-field="version"></b>
+        </p>
+      </div>
+    </dialog>
   </body>
 </html>

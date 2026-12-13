@@ -154,6 +154,34 @@ export function priceAge(fetchedAt, now, { short = false } = {}) {
   return 'just now';
 }
 
+const durationUnits = [
+  ['hour', 3600],
+  ['minute', 60],
+  ['second', 1],
+];
+
+// A duration of whole seconds in its largest whole unit, with one day as 24
+// hours like the default of stale_after: `30 days`, `24 hours`, `90 minutes`,
+// `1 hour`.
+export function durationText(seconds) {
+  const [unit, size] =
+    seconds > 86_400 && seconds % 86_400 === 0
+      ? ['day', 86_400]
+      : durationUnits.find(([, size]) => seconds % size === 0);
+  return countLabel(seconds / size, unit, `${unit}s`);
+}
+
+// The hour and minute of a moment in `timeZone`, the browser's own by
+// default: `12:04`.
+export function checkedTime(iso, timeZone) {
+  return new Intl.DateTimeFormat(locale, {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(iso));
+}
+
 // The time a price was cached, with day, month and 24-hour clock in
 // `timeZone`, the browser's own by default: `8 Dec 14:32`.
 export function cachedTime(fetchedAt, timeZone) {

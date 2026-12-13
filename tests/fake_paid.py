@@ -1,13 +1,13 @@
 """Offline stand-ins for the paid fallback providers SerpApi and SearchApi.
 
 ``FakeHttp`` replaces ``urllib.request.urlopen`` and answers each request by
-the host it goes to, so one fake serves both providers;
-``assert_no_secret`` checks a text for the key and the request URLs. The
-recorded answers are cut down from the providers' documentation: SerpApi's
-first best flight of https://serpapi.com/google-flights-api (its first two
-legs), SearchApi's of https://www.searchapi.io/docs/google-flights-api, each
-in the envelope ``search_metadata``, ``search_parameters``,
-``best_flights``.
+the host it goes to, so one fake serves both providers' searches and
+account endpoints; ``assert_no_secret`` checks a text for the key and the
+request URLs. The recorded answers are cut down from the providers'
+documentation: SerpApi's first best flight of
+https://serpapi.com/google-flights-api (its first two legs), SearchApi's of
+https://www.searchapi.io/docs/google-flights-api, each in the envelope
+``search_metadata``, ``search_parameters``, ``best_flights``.
 
 ``Paid`` stands in for a provider's whole transport in the chain;
 ``paid_client`` is a browser server with paid providers.
@@ -40,6 +40,7 @@ from flight_search.store import Provider
 from flight_search.web import create_app
 
 KEY = "sk-test-secret"
+OTHER_KEY = "sa-test-secret"
 PROVIDERS = ("serpapi", "searchapi")
 SERPAPI_HOST = "serpapi.com"
 SEARCHAPI_HOST = "www.searchapi.io"
@@ -103,6 +104,10 @@ class FakeHttp:
             return _Reply(outcome)
         return _Reply(json.dumps(outcome).encode())
 
+    def hosts(self) -> list[str]:
+        """The host of each request, in order."""
+        return [urlsplit(r.full_url).hostname or "" for r in self.requests]
+
     @property
     def params(self) -> dict[str, str]:
         """The query parameters of the one request."""
@@ -113,13 +118,18 @@ class FakeHttp:
         }
 
 
-def assert_no_secret(text: str, http: FakeHttp) -> None:
-    """``text`` names no key and no request URL."""
+def assert_no_secret(text: str, http: FakeHttp, *, hosts: bool = False) -> None:
+    """``text`` names no key and no request URL; with ``hosts`` no provider
+    host either."""
     assert KEY not in text
+    assert OTHER_KEY not in text
     for request in http.requests:
         assert request.full_url not in text
         query = urlsplit(request.full_url).query
         assert not query or query not in text
+    if hosts:
+        assert SERPAPI_HOST not in text
+        assert "searchapi.io" not in text
 
 
 SERPAPI_FLIGHTS: dict[str, Any] = {
@@ -333,3 +343,33 @@ def paid_client(cache_dir: Path, providers: dict[str, ProviderSettings], **optio
         providers=providers,
         **options,
     ).test_client()
+
+
+# --- The free account endpoints ---------------------------------------------
+# SerpApi's ``account.json`` echoes the API key in plain text; SearchApi's
+# ``/api/v1/me`` keeps the balance under ``account``.
+
+
+def serpapi_account(api_key: str, left: int) -> dict[str, Any]:
+    """SerpApi's ``account.json`` with ``left`` searches left in total.
+
+    ``plan_searches_left`` and ``extra_credits`` add up to ``left`` without
+    either being ``left``, so a client reading the wrong field shows it.
+    """
+    return {
+        "api_key": api_key,
+        "plan_searches_left": left - 3,
+        "extra_credits": 3,
+        "total_searches_left": left,
+    }
+
+
+def searchapi_me(remaining: int) -> dict[str, Any]:
+    """SearchApi's ``/api/v1/me`` with ``remaining`` searches left in total."""
+    return {
+        "account": {
+            "monthly_allowance": 100,
+            "remaining_credits": 5,
+            "remaining_searches": remaining,
+        }
+    }

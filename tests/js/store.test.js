@@ -17,7 +17,9 @@ import {
   setMarketCompareAdults,
   setMarketCompareThorough,
   showRun,
+  startCityDeepSearch,
   startMarketCompare,
+  submitSearch,
   takeState,
   toggleSort,
 } from '../../src/flight_search/web_assets/store.js';
@@ -902,7 +904,7 @@ test('a late first estimate does not replace a newer thorough toggle', async (t)
   assert.equal(store.marketDialog.estimate.markets, 2);
 });
 
-test('a failed poll marks a running comparison as failed', async (t) => {
+test('three failed polls end the running comparison and deep search as errors', async (t) => {
   const originalFetch = globalThis.fetch;
   t.after(() => {
     globalThis.fetch = originalFetch;
@@ -927,7 +929,7 @@ test('a failed poll marks a running comparison as failed', async (t) => {
   store.runs.roundtrip = {
     url: RUN,
     dismissed: {},
-    actions: {},
+    actions: { rome: { status: 'running' } },
     comparison: null,
   };
   store.marketDialog = {
@@ -950,6 +952,9 @@ test('a failed poll marks a running comparison as failed', async (t) => {
   assert.equal(polls, 3);
   assert.equal(run.comparison.status, 'error');
   assert.match(run.comparison.error, /could not be loaded/);
+  assert.equal(run.actions.rome.status, 'error');
+  // Each job the failed polls end counts as an ended job.
+  assert.equal(store.endedJobs, 2);
 });
 
 test('a late thorough estimate does not replace the current toggle', async (t) => {
@@ -978,4 +983,252 @@ test('a late thorough estimate does not replace the current toggle', async (t) =
 
   assert.equal(dialog.estimate.markets, 2);
   assert.equal(dialog.error, undefined);
+});
+
+// Lets the pending promises and fake fetches settle; timers stay mocked.
+async function settle() {
+  for (let round = 0; round < 10; round += 1)
+    await new Promise((resolve) => setImmediate(resolve));
+}
+
+// The menu asks for the status again (`main.js` watches `endedJobs`) after
+// each run, deep search and market comparison the browser sees end, however
+// it ends (docs/behaviour.md, Menu).
+for (const ending of ['done', 'error', 'cancelled']) {
+  test(`a run that ends ${ending} counts once as an ended job`, async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (url) => ({
+      ok: true,
+      json: async () =>
+        url === '/api/searches'
+          ? { id: 'aaaa' }
+          : {
+              status: ending,
+              error: 'Google failed.',
+              result: { ...result(1, 'Rome'), actions: {} },
+              warnings: [],
+            },
+    });
+    const store = createStore();
+
+    await submitSearch(store, {}, () => true);
+
+    assert.equal(store.endedJobs, 1);
+  });
+
+  test(`a deep search that ends ${ending} counts once as an ended job`, () => {
+    const store = createStore();
+    showRun(store, RUN, result(1, 'Rome'));
+    const run = store.runs.roundtrip;
+    run.actions = { rome: { status: 'running' } };
+    const answer = (action) => ({
+      result: { ...result(1, 'Rome'), actions: { rome: action } },
+      warnings: [],
+    });
+
+    takeState(store, run, 'roundtrip', answer({ status: 'running' }), 0);
+    assert.equal(store.endedJobs, 0);
+    takeState(store, run, 'roundtrip', answer({ status: ending }), 0);
+    // A later poll of the ended deep search counts no second time.
+    takeState(store, run, 'roundtrip', answer({ status: ending }), 0);
+
+    assert.equal(store.endedJobs, 1);
+  });
+
+  test(`a market comparison that ends ${ending} counts once as an ended job`, () => {
+    const store = createStore();
+    const state = { ...result(1, 'Rome'), actions: {} };
+    showRun(store, RUN, state);
+    const run = store.runs.roundtrip;
+    const comparison = (status) => ({
+      status,
+      started_at: '2026-12-05T10:00:00+00:00',
+      markets: [],
+    });
+    run.comparison = comparison('running');
+    const answer = (status) => ({
+      result: state,
+      warnings: [],
+      comparison: comparison(status),
+    });
+
+    takeState(store, run, 'roundtrip', answer('running'), 0);
+    assert.equal(store.endedJobs, 0);
+    takeState(store, run, 'roundtrip', answer(ending), 0);
+    // A later poll of the ended comparison counts no second time.
+    takeState(store, run, 'roundtrip', answer(ending), 0);
+
+    assert.equal(store.endedJobs, 1);
+  });
+}
+
+// A start the server rejects is no job; a started run whose poll fails ends.
+for (const [name, startOk, ended] of [
+  ['a rejected start', false, 0],
+  ['a failed poll', true, 1],
+]) {
+  test(`a run that stops at ${name} counts ${ended} ended jobs`, async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (url) => {
+      if (url !== '/api/searches') throw new Error('network down');
+      if (startOk) return { ok: true, json: async () => ({ id: 'aaaa' }) };
+      return {
+        ok: false,
+        status: 500,
+        json: async () => ({ error: 'The cache could not be opened.' }),
+      };
+    };
+    const store = createStore();
+
+    await submitSearch(store, {}, () => true);
+
+    assert.equal(store.endedJobs, ended);
+  });
+}
+
+// A job the browser cancels because it leaves it behind is asked no more:
+// its end shows at the next job end or page load.
+test('a run replaced by a search of the other mode is not polled after its cancel', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    mock.timers.reset();
+  });
+  mock.timers.enable({ apis: ['setTimeout'] });
+  let cancelled = false;
+  let pollsAfterCancel = 0;
+  const ids = ['aaaa', 'bbbb'];
+  globalThis.fetch = async (url, options = {}) => {
+    if (url === '/api/searches')
+      return { ok: true, json: async () => ({ id: ids.shift() }) };
+    if (url === `${RUN}/cancel`) {
+      cancelled = true;
+      return { ok: true, json: async () => ({ status: 'cancelling' }) };
+    }
+    if (options.signal?.aborted) throw new DOMException('', 'AbortError');
+    if (url === RUN) {
+      if (!cancelled)
+        return {
+          ok: true,
+          json: async () => ({ status: 'running', total: 0 }),
+        };
+      pollsAfterCancel += 1;
+      return { ok: true, json: async () => ({ status: 'cancelled' }) };
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        status: 'done',
+        result: { ...result(1, 'Rome'), actions: {} },
+        warnings: [],
+      }),
+    };
+  };
+  const store = createStore();
+  store.mode = 'oneway';
+  const first = submitSearch(store, {}, () => true);
+  await settle();
+  store.mode = 'roundtrip';
+  const second = submitSearch(store, {}, () => true);
+  await settle();
+  for (let tick = 0; tick < 3; tick += 1) {
+    mock.timers.tick(350);
+    await settle();
+  }
+  await Promise.all([first, second]);
+
+  assert.equal(cancelled, true);
+  assert.equal(pollsAfterCancel, 0);
+  // The aborted run counts no end, the run replacing it does.
+  assert.equal(store.endedJobs, 1);
+});
+
+test('a deep search left behind by a new run is not polled after its cancel', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  let cancelled = false;
+  let pollsAfterCancel = 0;
+  globalThis.fetch = async (url) => {
+    if (url.endsWith('/deep-search/cancel')) cancelled = true;
+    else if (url === RUN && cancelled) pollsAfterCancel += 1;
+    return {
+      ok: true,
+      json: async () => ({
+        status: 'done',
+        result: {
+          ...result(1, 'Rome'),
+          actions: { rome: { status: cancelled ? 'cancelled' : 'running' } },
+        },
+        warnings: [],
+      }),
+    };
+  };
+  const store = createStore();
+  showRun(store, RUN, result(1, 'Rome'));
+  store.runs.roundtrip.actions = { rome: { status: 'running' } };
+
+  showRun(store, NEWER_RUN, result(1, 'Palma'));
+  await settle();
+
+  assert.equal(cancelled, true);
+  assert.equal(pollsAfterCancel, 0);
+  assert.equal(store.endedJobs, 0);
+});
+
+test('a deep search started while its run was replaced is not polled after its cancel', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  let cancelled = false;
+  let pollsAfterCancel = 0;
+  let answerStart;
+  globalThis.fetch = (url, options = {}) => {
+    if (url.endsWith('/deep-search/cancel')) cancelled = true;
+    else if (url === RUN && cancelled) pollsAfterCancel += 1;
+    else if (url.endsWith('/deep-search') && options.method === 'POST')
+      return new Promise((resolve) => {
+        answerStart = () =>
+          resolve({ ok: true, json: async () => ({ total: 2 }) });
+      });
+    return Promise.resolve({
+      ok: true,
+      json: async () => ({
+        status: 'done',
+        result: {
+          ...result(1, 'Rome'),
+          actions: { rome: { status: cancelled ? 'cancelled' : 'running' } },
+        },
+        warnings: [],
+      }),
+    });
+  };
+  const store = createStore();
+  showRun(store, RUN, result(1, 'Rome'));
+  store.dialog = {
+    mode: 'roundtrip',
+    url: RUN,
+    cityKey: 'rome',
+    city: 'Rome',
+    pair: null,
+  };
+
+  const starting = startCityDeepSearch(store, { kind: 'all' });
+  await settle();
+  showRun(store, NEWER_RUN, result(1, 'Palma'));
+  answerStart();
+  await starting;
+  await settle();
+
+  assert.equal(cancelled, true);
+  assert.equal(pollsAfterCancel, 0);
+  assert.equal(store.endedJobs, 0);
 });
