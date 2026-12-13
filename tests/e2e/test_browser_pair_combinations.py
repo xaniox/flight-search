@@ -699,8 +699,11 @@ def test_the_chosen_matrix_cell_keeps_its_frame_under_the_pointer(
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     hovered = ring(page, cell_of(chosen))
 
-    # The frame sets the cell apart from itself before the choice...
-    assert differing(resting, unchosen) > len(resting) // 2
+    # The frame sets the cell apart from itself before the choice... The
+    # screenshot rounds the cell's fractional box outward, so the outer pixel
+    # of the ring can be the neighbouring grid line: measured 357 of 732 on
+    # macOS, 488 of 720 on Linux.
+    assert differing(resting, unchosen) > len(resting) // 3
     # ...and stays as it is under the pointer.
     assert differing(hovered, resting) == 0
 
