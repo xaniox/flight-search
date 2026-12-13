@@ -1,6 +1,7 @@
 """SerpApi's Google Flights search as a paid fallback transport.
 
-https://serpapi.com/google-flights-api; the shared request and answer
+https://serpapi.com/google-flights-api, the balance from
+https://serpapi.com/account-api; the shared request and answer
 handling is in ``paid_api``.
 """
 
@@ -9,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
+from urllib.parse import urlencode
 
 from flight_search import paid_api
 from flight_search.combine import FlightOption, LegInfo
@@ -20,6 +22,7 @@ LABEL = "SerpApi"
 """The provider's name in user-visible text."""
 
 URL = "https://serpapi.com/search.json"
+ACCOUNT_URL = "https://serpapi.com/account.json"
 
 _TRAVEL_CLASS = {"ECONOMY": "1", "PREMIUM_ECONOMY": "2", "BUSINESS": "3", "FIRST": "4"}
 # SerpApi counts stops one up: 0 is any number, 1 nonstop.
@@ -55,6 +58,16 @@ def make_transport(api_key: str, stops: paid_api.StopCount) -> LegTransport:
         return paid_api.search(LABEL, URL, params, settings, _leg, secret=api_key)
 
     return transport
+
+
+def balance(api_key: str) -> int:
+    """The searches ``api_key`` has left; the account endpoint is free."""
+    return paid_api.balance(
+        LABEL,
+        f"{ACCOUNT_URL}?{urlencode({'api_key': api_key})}",
+        lambda data: data["total_searches_left"],
+        secret=api_key,
+    )
 
 
 def _leg(segment: Mapping[str, Any]) -> LegInfo:

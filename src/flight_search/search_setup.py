@@ -4,7 +4,7 @@ import logging
 from collections.abc import Callable, Mapping
 from datetime import time
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from flight_search import fli_api
 from flight_search.airports import AirportInfo
@@ -151,6 +151,24 @@ def create_search_resources(
     return store, RequestBudget(request_limit)
 
 
+OffReason = Literal["no_key", "switched_off", "no_requests", "no_cache"]
+
+
+def off_reason(settings: ProviderSettings) -> OffReason | None:
+    """Why a provider's settings give no paid fallback; None when they do.
+
+    They do with an API key, the switch on and a limit above 0. A paid answer must be kept, so
+    the cache must be on as well (ADR 0018); the caller adds ``no_cache``.
+    """
+    if not settings.api_key:
+        return "no_key"
+    if not settings.fallback:
+        return "switched_off"
+    if settings.max_requests == 0:
+        return "no_requests"
+    return None
+
+
 def build_fallbacks(
     providers: Mapping[str, ProviderSettings],
     store: FlightStore,
@@ -159,8 +177,8 @@ def build_fallbacks(
 ) -> Fallbacks | None:
     """The paid fallbacks of one run or deep search, each job its own (ADR 0018).
 
-    A provider is active with an API key and its switch on, in the order of
-    ``PAID_PROVIDERS``. None without an active provider, and without an
+    A provider is active with an API key, its switch on and a limit above 0
+    (``off_reason``), in the order of ``PAID_PROVIDERS``. None without an active provider, and without an
     active store, as a paid answer must be kept; then with one warning. An
     estimate builds none (ADR 0018). ``show`` shows the warnings of the setup and of the limit; by default
     they are logged.
@@ -168,7 +186,7 @@ def build_fallbacks(
     active = [
         (name, providers[name])
         for name in PAID_PROVIDERS
-        if name in providers and providers[name].api_key and providers[name].fallback
+        if name in providers and off_reason(providers[name]) is None
     ]
     if not active:
         return None

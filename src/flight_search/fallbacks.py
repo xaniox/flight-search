@@ -1,8 +1,9 @@
 """The paid fallback providers and their chain (ADR 0018).
 
 ``PAID_CLIENTS`` maps each name of ``settings_file.PAID_PROVIDERS`` to its
-client module, which holds the provider's ``LABEL`` and makes its
-``LegTransport`` (``make_transport(api_key, stops)``). ``Fallbacks`` holds the active
+client module, which holds the provider's ``LABEL``, makes its
+``LegTransport`` (``make_transport(api_key, stops)``) and reads the searches a key
+has left (``balance(api_key)``). ``Fallbacks`` holds the active
 providers of one job, with their limits and counts, and buys the answer of a
 single fetch Google answered empty (``Fallbacks.buy``), the hook
 ``leg_options.fetch_leg_options`` calls.

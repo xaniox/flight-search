@@ -231,19 +231,13 @@ For some small airports Google's search page answers with no flights
 although Google Flights lists them. SerpApi and SearchApi sell the same
 data at one credit per search; SerpApi charges an empty answer too ([ADR 0018](adr/0018-flight-data-from-a-pinned-fli-with-paid-fallbacks-for-empty-single-fetches.md)).
 
-- A fallback asks only when a [single fetch](glossary.md#terms) came back
-  empty: an explicit destination in discovery or one-way, the confirmation
-  or deep search of a city with one airport, and every fetch of a one-way
-  deep search. A batch, its rest with one airport left and the round-trip
-  and market comparisons never buy. SerpApi asks first, SearchApi only when
-  SerpApi failed, answered empty or reached its limit; a failure is logged
-  and passes to the next provider. After HTTP 401, 403 or 429 (key rejected,
-  no searches left) a provider is asked no more in that run or deep search,
-  with one warning.
-- A provider is on when its table in the config file has an `api_key` and
-  `fallback` is not `false`; the key has no option. `--serpapi-fallback`,
-  `--no-serpapi-fallback` and `--serpapi-max-requests N` (`--searchapi-…`
-  alike) of `roundtrip` and `oneway` override the table for one run:
+- When a [single fetch](glossary.md#terms) comes back empty, flight-search
+  asks SerpApi, then SearchApi. Batches and the comparisons never buy.
+- A provider is on when its table in the config file has an `api_key`;
+  `fallback = false` or `max_requests = 0` switches it off.
+  `--serpapi-fallback`, `--no-serpapi-fallback` and
+  `--serpapi-max-requests N` (`--searchapi-…` alike) of `roundtrip` and
+  `oneway` override the table for one run:
 
   ```toml
   [serpapi]
@@ -255,23 +249,18 @@ data at one credit per search; SerpApi charges an empty answer too ([ADR 0018](a
   api_key = "…"
   ```
 
-- Fallbacks need the cache: without it a run or deep search warns
-  `Paid fallbacks (SerpApi) are off without the cache` and asks no provider.
-  At its limit a provider warns once and asks no more airports; the next
-  provider is asked instead, and an airport no provider answered stays open
-  for a deep search.
-- A paid answer is cached with its provider and without a time window:
-  within the cache TTL every later search reads it as the airport's own
-  entry whatever its time window, unless Google's own entry has flights. A
-  bought answer stays visible after its provider is switched off or loses
-  its key; only a new purchase needs the provider on.
+- A provider that reaches its limit, rejects the key or has no searches
+  left is asked no more in that run or deep search, with a warning; after a
+  failure the next provider is asked. An airport no provider answered is
+  asked again by a later search.
+- Fallbacks need the cache. A paid answer is cached like a Google answer
+  and stays visible after its provider is switched off.
 - The [estimate](#requests-failures-and-diagnostics) and `--max-requests`
-  count Google requests only. With `--debug` a run or deep search ends its
-  log with the paid requests per provider, such as
-  `Paid fallbacks · SerpApi: 2 requested, 0 skipped · SearchApi: 1 requested, 0 skipped`.
-- No message, warning or log line shows an API key or a request URL.
-- The browser has no field for the providers: `flight-search web` takes
-  them from the config file when the server starts.
+  count Google requests only; with `--debug` the log names the paid
+  requests per provider.
+- No message, warning or log line shows an API key.
+- The browser takes the providers from the config file when the server
+  starts; its [menu](#menu) shows each provider's balance.
 
 ## Browser
 
@@ -363,6 +352,24 @@ focuses the first faulty field instead of sending the search.
 
 The sun/moon switch in the header toggles light and dark mode for both modes.
 The app starts dark and the browser remembers your choice.
+
+### Menu
+
+The menu button right of the theme switch opens a panel from the right with
+**Paid fallbacks**, **Settings** and, at its foot, `flight-search <version>`.
+Esc, the close button or a click beside the panel close it. Nothing in it
+can be edited: everything comes from the config file at server start.
+
+- **Paid fallbacks** lists SerpApi, then SearchApi, with the credits each
+  key has left and its limit per search; a provider that is off says why.
+  Without any key the section says which `api_key` to set.
+- A balance below the limit is a warning in amber, a balance that cannot be
+  read an error in red; a dot on the menu button shows the worse of them.
+- **Settings** shows the cache with its lifetime, `Stale after` and the
+  config file.
+- The page asks the balances when it loads and after every run, deep
+  search or market comparison ends; only active providers are asked, at
+  their free account endpoints.
 
 ### Results
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import threading
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 from fake_flights import empty_detail_results, use_provider
@@ -30,13 +31,18 @@ LISBON = "city:PT:lisbon"
 SUMMARY = "Paid fallbacks · SerpApi: 1 requested, 0 skipped"
 
 
-def test_the_server_gets_the_provider_settings_at_start(monkeypatch, xdg_config_home):
-    from flight_search import web
-
-    _write_config(
-        xdg_config_home,
-        f'[serpapi]\napi_key = "{KEY}"\nmax_requests = 3\n'
-        "[searchapi]\nfallback = false\n",
+@pytest.mark.parametrize("with_file", [True, False])
+def test_the_server_gets_the_provider_settings_and_the_config_file_at_start(
+    monkeypatch, xdg_config_home, with_file
+):
+    path = (
+        _write_config(
+            xdg_config_home,
+            f'[serpapi]\napi_key = "{KEY}"\nmax_requests = 3\n'
+            "[searchapi]\nfallback = false\n",
+        )
+        if with_file
+        else None
     )
     created = {}
 
@@ -48,10 +54,18 @@ def test_the_server_gets_the_provider_settings_at_start(monkeypatch, xdg_config_
     monkeypatch.setattr("waitress.serve", lambda *a, **k: None)
 
     assert _run(["web"]) == 0
-    assert created["providers"] == {
-        "serpapi": ProviderSettings(api_key=KEY, max_requests=3, fallback=True),
-        "searchapi": ProviderSettings(fallback=False),
-    }
+    if path is None:
+        assert created["config_file"] is None
+        assert created["providers"] == {
+            "serpapi": ProviderSettings(),
+            "searchapi": ProviderSettings(),
+        }
+    else:
+        assert Path(created["config_file"]) == path
+        assert created["providers"] == {
+            "serpapi": ProviderSettings(api_key=KEY, max_requests=3, fallback=True),
+            "searchapi": ProviderSettings(fallback=False),
+        }
 
 
 @pytest.fixture
@@ -76,15 +90,15 @@ def _oneway_then_deep_search(client, **fields):
     assert state["status"] == "done", state
     response = client.post(deep_url(path, LISBON), json={"kind": "all"})
     assert response.status_code == 202, response.get_json()
-    wait_for_completion(client, path, LISBON, "done")
-    return path, state
+    action = wait_for_completion(client, path, LISBON, "done")["actions"][LISBON]
+    return state, action
 
 
 def test_a_run_and_its_deep_search_each_have_their_own_limit(tmp_path, serpapi, caplog):
     client = _client(tmp_path, max_requests=1)
 
     with caplog.at_level(logging.DEBUG, logger="flight_search"):
-        _path, state = _oneway_then_deep_search(client, dest=["PMI"])
+        state, _ = _oneway_then_deep_search(client, dest=["PMI"])
 
     # The run spends its one request on PMI; the deep search has its own.
     assert serpapi.airports == ["LIS", "PMI"]

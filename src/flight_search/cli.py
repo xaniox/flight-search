@@ -1636,6 +1636,7 @@ def _run_web(
     parser: argparse.ArgumentParser,
     port: int,
     providers: Mapping[str, ProviderSettings],
+    config_file: Path | None,
 ) -> int:
     from waitress import serve
 
@@ -1677,13 +1678,17 @@ def _run_web(
             # The paid providers have no form field (docs/behaviour.md,
             # Paid fallbacks).
             providers=providers,
+            config_file=config_file,
         )
     except DurationError as exc:
         # The message names the config key, the only way into the server.
         parser.error(str(exc))
     Console().print(f"Open http://127.0.0.1:{port} in your browser.")
     # Loopback only: a personal tool with the user's config and cache (ADR 0009).
-    serve(app, host="127.0.0.1", port=port)
+    # A page load fetches its modules one by one (ADR 0011) while /api/status
+    # waits for the providers' balances; more threads than the browser's six
+    # connections keep those requests from queueing.
+    serve(app, host="127.0.0.1", port=port, threads=8)
     return 0
 
 
@@ -1715,7 +1720,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "web":
         with _debug_logging(args.debug):
-            return _run_web(parser, args.port, settings.providers)
+            return _run_web(parser, args.port, settings.providers, settings.path)
     if args.command in DESTINATION_COMMANDS:
         _check_destination(args)
     if args.command in ("roundtrip", "oneway"):

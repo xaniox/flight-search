@@ -2,7 +2,7 @@
 
 ``search_setup.build_fallbacks`` makes the ``Fallbacks`` of one run or deep
 search from the provider settings: a provider is active with an API key, its
-switch on and an active store. Without an active store there are no
+switch on, a limit above 0 and an active store. Without an active store there are no
 fallbacks, and a run warns once. The transports are fakes in place of
 ``make_transport``; no request leaves the test.
 """
@@ -60,10 +60,15 @@ def _providers(serpapi=None, searchapi=None):
             ProviderSettings(api_key=KEY + "2", max_requests=2),
             (("serpapi", 1), ("searchapi", 2)),
         ),
+        (
+            ProviderSettings(api_key=KEY, max_requests=0),
+            ProviderSettings(api_key=KEY + "2", max_requests=2),
+            (("searchapi", 2),),
+        ),
     ],
-    ids=["no-key", "serpapi", "serpapi-switched-off", "both-in-order"],
+    ids=["no-key", "serpapi", "serpapi-switched-off", "both-in-order", "limit-0"],
 )
-def test_a_provider_is_active_with_a_key_and_its_switch_on(
+def test_a_provider_is_active_with_a_key_its_switch_on_and_a_limit(
     tmp_path, made, serpapi, searchapi, active
 ):
     store = open_store(tmp_path, ttl=timedelta(days=1))

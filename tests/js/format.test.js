@@ -170,3 +170,26 @@ test('the flight numbers of an option name airline and number of each leg', () =
     'A3501, A3117',
   );
 });
+
+test('seconds read in their largest whole unit, a day as 24 hours', () => {
+  assert.equal(format.durationText(30 * 24 * 3600), '30 days');
+  assert.equal(format.durationText(2 * 24 * 3600), '2 days');
+  assert.equal(format.durationText(36 * 3600), '36 hours');
+  assert.equal(format.durationText(24 * 3600), '24 hours');
+  assert.equal(format.durationText(3600), '1 hour');
+  assert.equal(format.durationText(5400), '90 minutes');
+  assert.equal(format.durationText(60), '1 minute');
+  assert.equal(format.durationText(45), '45 seconds');
+  assert.equal(format.durationText(1), '1 second');
+});
+
+test('the time of a check reads as the hour and minute in its time zone', () => {
+  assert.equal(
+    format.checkedTime('2026-12-13T11:04:00+00:00', 'Europe/Berlin'),
+    '12:04',
+  );
+  assert.equal(
+    format.checkedTime('2026-12-13T08:05:00Z', 'Europe/Berlin'),
+    '09:05',
+  );
+});

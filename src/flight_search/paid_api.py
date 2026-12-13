@@ -4,7 +4,8 @@ Both providers answer a Google Flights search with the same JSON envelope
 (``search_metadata``, ``search_parameters``, ``best_flights``,
 ``other_flights``). This module sends one request with a fixed timeout, tells
 an empty answer from a failure and turns the flights into ``FlightOption``s;
-each client builds its request and reads its legs' times.
+each client builds its request and reads its legs' times. It also reads the
+searches a key has left from a provider's free account endpoint.
 
 SerpApi takes the key only as a query parameter, so no failure here names the
 request URL, and the provider's own error text is stripped of the key.
@@ -28,6 +29,9 @@ from flight_search.transport import ProviderError
 
 TIMEOUT_SECONDS = 30
 """Every paid request waits at most this long for its answer."""
+
+ACCOUNT_TIMEOUT_SECONDS = 10
+"""A balance request waits at most this long; the browser menu waits for it."""
 
 StopCount = Callable[[SearchSettings], int | None]
 """Reads the most stops of the settings as the Google transport reads them
@@ -112,6 +116,35 @@ def search(
         ) from None
 
 
+def balance(
+    provider: str,
+    url: str,
+    read: Callable[[Mapping[str, Any]], object],
+    *,
+    secret: str,
+    headers: Mapping[str, str] | None = None,
+) -> int:
+    """The searches left that ``read`` finds in ``provider``'s account answer.
+
+    A failed request and an answer without a whole number raise
+    ``ProviderError``. Its message quotes no text of the provider: the account
+    answers name the key and the provider's pages.
+    """
+    request = urllib.request.Request(url, headers=dict(headers or {}))
+    data = _answer(
+        provider, request, secret, timeout=ACCOUNT_TIMEOUT_SECONDS, quote=False
+    )
+    try:
+        left = read(data)
+    except (AttributeError, KeyError, TypeError):
+        left = None
+    if not isinstance(left, int) or isinstance(left, bool):
+        raise ProviderError(
+            f"{provider} reported no balance", status_code=None, kind="answer"
+        )
+    return left
+
+
 def leg(
     segment: Mapping[str, Any],
     departure: datetime,
@@ -138,10 +171,18 @@ def leg(
     )
 
 
-def _answer(provider: str, request: urllib.request.Request, secret: str) -> dict:
+def _answer(
+    provider: str,
+    request: urllib.request.Request,
+    secret: str,
+    *,
+    timeout: int = TIMEOUT_SECONDS,
+    quote: bool = True,
+) -> dict:
+    """The JSON object of the answer; ``quote`` adds the provider's error text."""
     # ``from None`` everywhere: the chained urllib exception carries the URL.
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as reply:
+        with urllib.request.urlopen(request, timeout=timeout) as reply:
             body = reply.read()
     except urllib.error.HTTPError as exc:
         with exc:
@@ -149,20 +190,20 @@ def _answer(provider: str, request: urllib.request.Request, secret: str) -> dict
         raise _error(
             provider,
             f"HTTP {exc.code}",
-            data or {},
+            (data or {}) if quote else {},
             secret,
             kind="HTTPError",
             status_code=exc.code,
         ) from None
     except TimeoutError:
-        raise _timed_out(provider, TIMEOUT_SECONDS) from None
+        raise _timed_out(provider, timeout) from None
     # A connection cut while the answer is read raises an HTTPException, no
     # OSError.
     except (OSError, http.client.HTTPException) as exc:
         reason = getattr(exc, "reason", exc)
         if isinstance(reason, TimeoutError):
             # A connect timeout comes wrapped in a URLError.
-            raise _timed_out(provider, TIMEOUT_SECONDS) from None
+            raise _timed_out(provider, timeout) from None
         raise ProviderError(
             f"{provider} could not be reached ({type(reason).__name__})",
             status_code=None,
