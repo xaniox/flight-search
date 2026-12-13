@@ -8,6 +8,9 @@ first best flight of https://serpapi.com/google-flights-api (its first two
 legs), SearchApi's of https://www.searchapi.io/docs/google-flights-api, each
 in the envelope ``search_metadata``, ``search_parameters``,
 ``best_flights``.
+
+``Paid`` stands in for a provider's whole transport in the chain;
+``paid_client`` is a browser server with paid providers.
 """
 
 from __future__ import annotations
@@ -15,12 +18,26 @@ from __future__ import annotations
 import copy
 import io
 import json
+import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
 from email.message import Message
+from pathlib import Path
 from typing import Any, Self
 from urllib.parse import parse_qs, urlsplit
+
+from airport_factory import airport
+from fake_flights import flight_leg, flight_option
+
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
+from flight_search.destinations import DestinationChoice
+from flight_search.fallbacks import FallbackProvider, Fallbacks
+from flight_search.roundtrip import RoundtripQuery
+from flight_search.settings_file import ProviderSettings
+from flight_search.store import Provider
+from flight_search.web import create_app
 
 KEY = "sk-test-secret"
 PROVIDERS = ("serpapi", "searchapi")
@@ -211,3 +228,108 @@ def answer(
     if error is not None:
         data["error"] = error
     return data
+
+
+# --- The paid transports of the chain -----------------------------------------
+
+# The price tells which provider a row came from.
+PAID_PRICE = {"serpapi": 70.0, "searchapi": 75.0}
+
+
+class Paid:
+    """A paid provider's transport; records each call and answers ``answer``.
+
+    ``answer`` is ``"rows"`` (per destination two flights from the first
+    origin, at 08:00 for the provider's price and at 19:00 for one more),
+    ``"empty"``, or an exception to raise. ``on_call`` runs inside the call,
+    before the answer. ``make_transport`` stands in for the client's: it
+    records the key and returns this transport.
+    """
+
+    def __init__(self, name: Provider = "serpapi", answer="rows", on_call=None):
+        self.name = name
+        self.answer = answer
+        self.on_call = on_call
+        self.keys: list[str] = []
+        self.calls: list[tuple[tuple[str, ...], tuple[str, ...], date, object]] = []
+        self._lock = threading.Lock()
+
+    def make_transport(self, api_key, _stops) -> Paid:
+        self.keys.append(api_key)
+        return self
+
+    def __call__(self, origins, destinations, day, restrictions, settings):
+        with self._lock:
+            self.calls.append((tuple(origins), tuple(destinations), day, restrictions))
+        if self.on_call:
+            self.on_call()
+        if isinstance(self.answer, BaseException):
+            raise self.answer
+        if self.answer == "empty":
+            return []
+        price = PAID_PRICE[self.name]
+        return [
+            flight_option(
+                [flight_leg(origins[0], code, datetime.combine(day, time(hour)))],
+                price + more,
+            )
+            for code in destinations
+            for hour, more in ((8, 0), (19, 1))
+        ]
+
+    @property
+    def airports(self) -> list[str]:
+        """The trip side of each call (the side that is not FRA or STR)."""
+        home = {"FRA", "STR"}
+        return sorted(
+            next(code for code in (*destinations, *origins) if code not in home)
+            for origins, destinations, _day, _restrictions in self.calls
+        )
+
+
+def chain(*transports: Paid, max_requests: int = 10) -> Fallbacks:
+    """The fallbacks of ``transports`` in their order, each with ``max_requests``."""
+    return Fallbacks(
+        providers=tuple(
+            FallbackProvider(name=paid.name, transport=paid, max_requests=max_requests)
+            for paid in transports
+        )
+    )
+
+
+def paid_client(cache_dir: Path, providers: dict[str, ProviderSettings], **options):
+    """A Flask test client of the browser server with ``providers``.
+
+    It knows FRA, LIS (Lisbon) and PMI (Palma) and searches from FRA on the
+    Friday two weeks ahead; ``options`` go to ``create_app``.
+    """
+    start = date.today() + timedelta(days=14)
+    start += timedelta(days=(4 - start.weekday()) % 7)
+    airports = (
+        airport("FRA", municipality="Frankfurt"),
+        airport("LIS", "PT", municipality="Lisbon"),
+        airport("PMI", "ES", municipality="Palma"),
+    )
+    defaults = RoundtripQuery(
+        start=start.isoformat(),
+        end=start.isoformat(),
+        depart_days=("fri",),
+        return_days=("sun",),
+        min_nights=2,
+        max_nights=2,
+        origins=("FRA",),
+        destination=DestinationChoice(regions={"europe": EUROPE}),
+        center=KARLSRUHE,
+        settings=SearchSettings(currency="EUR"),
+        max_requests=10,
+        per_city=1,
+        concurrency=1,
+    )
+    return create_app(
+        defaults,
+        known_regions=BUILT_IN_REGIONS,
+        airport_loader=lambda *, include_small: airports,
+        cache_dir=cache_dir,
+        providers=providers,
+        **options,
+    ).test_client()

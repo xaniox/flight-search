@@ -33,8 +33,8 @@ additionally as background jobs with progress, cancel and deep search
 ## Considered options
 
 - **A deep core behind a provider port with its own error hierarchy.**
-  Premature with one provider and two adapters; ADR 0002 keeps the provider
-  swappable in one module instead.
+  Premature with two adapters; the providers share one request seam
+  instead (ADR 0018).
 - **A CLI monolith.** The state before the split; the browser would have
   had to drive the CLI or duplicate its planning.
 

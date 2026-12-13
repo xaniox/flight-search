@@ -10,7 +10,7 @@ detailed fetch of every destination, date and direction would cost far
 more requests than Google tolerates (ADR 0005). A discovery request with a
 batch of destinations is cheap but returns only the cheapest flights per
 destination. The search runs for minutes against an unreliable scraped
-source (ADR 0002), so single fetches fail.
+source (ADR 0018), so single fetches fail.
 
 How the search works for the user is in [behaviour](../behaviour.md#how-it-works).
 

@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from threading import Event
 from typing import Any
 
+import pytest
 from airport_factory import airport
 from cache_db import age
 from fake_flights import fake_detail_results, use_provider
@@ -481,6 +482,79 @@ def test_roundtrip_estimate_equals_the_discovery_requests_of_the_run(
 
     assert estimated - confirmations == len(recorder.calls) == discovery.requests
     assert len(recorder.calls) == days - 1
+
+
+def single_legs(kind):
+    """A plan whose only fetches are single, with the own query of each."""
+    if kind == "oneway":
+        plan = _prepare(
+            destination=DestinationChoice(codes=("SKG",)),
+            start="2027-04-16",
+            end="2027-04-16",
+        )
+        window = plan.window.restrictions()
+        legs = [
+            LegQuery(plan.origins, codes, day, "out", window, plan.settings)
+            for day, codes in plan.fetches
+        ]
+        return plan, _oneway().uncached_requests, legs
+    plan = prepare_roundtrip(
+        roundtrip_query(
+            date(2027, 3, 5), destination=DestinationChoice(codes=("LIS",))
+        ),
+        today=date(2027, 1, 15),
+        airport_loader=lambda *, include_small: AIRPORTS,
+    )
+    request = plan.request
+    sides = (
+        ("out", plan.depart_dates, request.depart_window),
+        ("ret", plan.return_dates, request.return_window),
+    )
+    legs = [
+        LegQuery(
+            request.origins,
+            ("LIS",),
+            day,
+            direction,
+            window.restrictions(),
+            request.settings,
+        )
+        for direction, days, window in sides
+        for day in days
+    ]
+    return plan, roundtrip.uncached_requests, legs
+
+
+@pytest.mark.parametrize("kind", ["oneway", "roundtrip"])
+@pytest.mark.parametrize(
+    "provider, flights, needs_google",
+    [
+        ("serpapi", True, False),
+        ("fli", False, False),
+        ("serpapi", False, True),
+    ],
+    ids=["serpapi-flights", "fli-empty", "serpapi-empty"],
+)
+def test_the_estimate_counts_no_request_for_a_stored_answer_without_fallbacks(
+    tmp_path, kind, provider, flights, needs_google
+):
+    plan, uncached, legs = single_legs(kind)
+    cache = open_store(tmp_path, ttl=HOUR)
+    for query in legs:
+        options = (
+            fake_detail_results(
+                query.origins, query.destinations, query.day, None, None
+            )
+            if flights
+            else []
+        )
+        own = query if provider == "fli" else query.for_fallback(provider)
+        cache.put_leg(own, options)
+
+    # The estimate takes no fallbacks: a stored paid answer counts whichever
+    # provider is active now (ADR 0018).
+    expected = plan.estimated_requests if needs_google else 0
+    assert uncached(plan, cache) == expected
 
 
 # --- K11: the browser server ------------------------------------------------

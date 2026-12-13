@@ -1,13 +1,24 @@
 """Shared validation and resources for preparing searches."""
 
-from collections.abc import Callable
+import logging
+from collections.abc import Callable, Mapping
 from datetime import time
 from pathlib import Path
 from typing import Protocol
 
+from flight_search import fli_api
 from flight_search.airports import AirportInfo
 from flight_search.dates import DateError
+from flight_search.fallbacks import (
+    PAID_CLIENTS,
+    FallbackProvider,
+    Fallbacks,
+    Warn,
+    label,
+    log_warning,
+)
 from flight_search.fli_api import RequestBudget
+from flight_search.settings_file import PAID_PROVIDERS, ProviderSettings
 from flight_search.store import (
     FlightStore,
     default_data_dir,
@@ -138,3 +149,51 @@ def create_search_resources(
         enabled=cache_enabled,
     )
     return store, RequestBudget(request_limit)
+
+
+def build_fallbacks(
+    providers: Mapping[str, ProviderSettings],
+    store: FlightStore,
+    *,
+    show: Warn = log_warning,
+) -> Fallbacks | None:
+    """The paid fallbacks of one run or deep search, each job its own (ADR 0018).
+
+    A provider is active with an API key and its switch on, in the order of
+    ``PAID_PROVIDERS``. None without an active provider, and without an
+    active store, as a paid answer must be kept; then with one warning. An
+    estimate builds none (ADR 0018). ``show`` shows the warnings of the setup and of the limit; by default
+    they are logged.
+    """
+    active = [
+        (name, providers[name])
+        for name in PAID_PROVIDERS
+        if name in providers and providers[name].api_key and providers[name].fallback
+    ]
+    if not active:
+        return None
+    if not store.active:
+        names = ", ".join(label(name) for name, _ in active)
+        show(f"Paid fallbacks ({names}) are off without the cache")
+        return None
+    return Fallbacks(
+        providers=tuple(
+            FallbackProvider(
+                name=name,
+                # The clients import no fli_api; the stop reading is fli's
+                # (ADR 0018).
+                transport=PAID_CLIENTS[name].make_transport(
+                    settings.api_key or "", fli_api.max_stop_count
+                ),
+                max_requests=settings.max_requests,
+            )
+            for name, settings in active
+        ),
+        warn=show,
+    )
+
+
+def log_fallback_summary(fallbacks: Fallbacks | None, log: logging.Logger) -> None:
+    """The paid requests of a finished job per provider, sent and skipped."""
+    if fallbacks is not None:
+        log.info("Paid fallbacks · %s", fallbacks.summary())

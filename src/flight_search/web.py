@@ -27,6 +27,7 @@ from flight_search.deep_search import (
     plan_deep_search,
 )
 from flight_search.destinations import resolve_regions, unknown_code_message
+from flight_search.fallbacks import Fallbacks
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import SearchCancelled
 from flight_search.oneway import (
@@ -39,6 +40,8 @@ from flight_search.oneway import (
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import FetchFailed, SearchResult, run_search
+from flight_search.search_setup import log_fallback_summary
+from flight_search.settings_file import ProviderSettings
 from flight_search.store import (
     DEFAULT_CACHE_TTL,
     DEFAULT_STALE_AFTER,
@@ -583,12 +586,16 @@ def create_app(
     stale_after: str = DEFAULT_STALE_AFTER,
     cache_enabled: bool = True,
     rolling_dates: bool = False,
+    providers: Mapping[str, ProviderSettings] | None = None,
 ) -> Flask:
     """Create the loopback application and its in-process search registry.
 
     An invalid ``cache_ttl`` or ``stale_after`` raises ``store.DurationError``
-    naming the key here, before any search.
+    naming the key here, before any search. ``providers`` are the paid
+    providers' settings from the config file; the form has no field for them
+    (ADR 0018).
     """
+    providers = dict(providers or {})
     # Each job parses cache_ttl again; checked here, a bad value stops the start.
     _checked_duration("cache_ttl", parse_cache_ttl, cache_ttl)
     stale_age = _checked_duration("stale_after", parse_stale_after, stale_after)
@@ -676,6 +683,10 @@ def create_app(
             request_limit=None,
         )
 
+    def job_fallbacks(cache: FlightStore) -> Fallbacks | None:
+        """The paid fallbacks of one job; each run and deep search its own."""
+        return search_setup.build_fallbacks(providers, cache)
+
     @app.post("/api/estimate")
     def estimate_search():
         return search_submission(estimate=True)
@@ -739,6 +750,7 @@ def create_app(
                     over_limit=requests > query.max_requests,
                     warnings=list(plan.warnings),
                 )
+            fallbacks = job_fallbacks(cache)
         except ValueError as exc:
             return jsonify(_input_error(exc)), 400
         except (AirportDataError, StoreError) as exc:
@@ -763,6 +775,8 @@ def create_app(
                         else execute_roundtrip(plan)
                     )
                 finally:
+                    # However the run ends, its log names the paid requests.
+                    log_fallback_summary(fallbacks, logger)
                     # A kept run holds no connection (ADR 0009), so the store
                     # closes before the run shows its end; a failing close
                     # keeps the end the run reached (docs/architecture.md,
@@ -793,7 +807,12 @@ def create_app(
                 "enabled" if cache.active else "disabled",
             )
             result = run_oneway(
-                plan, cache=cache, budget=budget, progress=run, cancel=run.cancel
+                plan,
+                cache=cache,
+                budget=budget,
+                fallbacks=fallbacks,
+                progress=run,
+                cancel=run.cancel,
             )
             warnings = _oneway_warnings(result)
             logger.debug(
@@ -838,6 +857,7 @@ def create_app(
                 budget=budget,
                 progress=run,
                 cancel=run.cancel,
+                fallbacks=fallbacks,
             )
             results, outbound = _result_payload(result, plan, stale())
             # The warnings of the plan went with the estimate (ADR 0016,
@@ -1267,6 +1287,7 @@ def create_app(
         if cancel is None:
             cache.close()
             return jsonify(error="A deep search of this city is running."), 409
+        fallbacks = job_fallbacks(cache)
 
         def execute() -> None:
             done = 0
@@ -1283,6 +1304,7 @@ def create_app(
                         run.result,
                         cache=cache,
                         budget=budget,
+                        fallbacks=fallbacks,
                         cancel=cancel,
                         progress=progress,
                     )
@@ -1322,6 +1344,7 @@ def create_app(
                         _city_name(payload, city_key),
                         budget.used,
                     )
+                    log_fallback_summary(fallbacks, logger)
                     if error is not None:
                         status = "error"
                     elif cancel.is_set() and done < job.requests:
@@ -1338,6 +1361,7 @@ def create_app(
                         warnings=warnings,
                     )
             except Exception as exc:
+                log_fallback_summary(fallbacks, logger)
                 logger.exception("Deep search failed")
                 run.end_action(city_key, "error", error=str(exc) or type(exc).__name__)
 

@@ -1,6 +1,6 @@
 """Thin, thread-safe wrappers around the ``fli`` search API.
 
-The only module that imports ``fli``; its objects never leave it (ADR 0002).
+The only module that imports ``fli``; its objects never leave it (ADR 0018).
 Results leave as ``FlightOption`` values, airports as IATA code strings and
 provider failures as ``ProviderError``.
 

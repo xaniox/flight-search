@@ -20,6 +20,7 @@ from flight_search.combine import (
 )
 from flight_search.config import SearchSettings
 from flight_search.discover import SingleKey
+from flight_search.fallbacks import Fallbacks, read_only
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import (
     Direction,
@@ -45,9 +46,17 @@ def fetch_options(
     settings: SearchSettings,
     cache: FlightStore,
     budget: RequestBudget,
+    fallbacks: Fallbacks | None = None,
     cancel: Event | None = None,
     transport: LegTransport | None = None,
-) -> list[FlightOption]:
+) -> list[FlightOption] | None:
+    """The unfiltered options of ``airports``; a fetch of one airport buys
+    from ``fallbacks`` when they may buy (ADR 0018).
+
+    None while that airport's fallback stays open: Google answered it empty
+    and no provider did, so a deep search asks it again (docs/behaviour.md,
+    Paid fallbacks).
+    """
     started = monotonic()
     listed = ", ".join(airports)
     route = "Outbound" if direction == "out" else "Return"
@@ -65,17 +74,17 @@ def fetch_options(
         nonlocal source
         source = "Google"
 
-    options = list(
-        fetch_leg_options(
-            LegQuery(origins, airports, day, direction, restrictions, settings),
-            store=cache,
-            budget=budget,
-            transport=transport,
-            cancel=cancel,
-            before_acquire=announce,
-            before_request=send,
-        ).options
+    resolution = fetch_leg_options(
+        LegQuery(origins, airports, day, direction, restrictions, settings),
+        store=cache,
+        budget=budget,
+        fallbacks=fallbacks,
+        transport=transport,
+        cancel=cancel,
+        before_acquire=announce,
+        before_request=send,
     )
+    options = list(resolution.options)
     logger.debug(
         "%s %s · %s · %s in %.0f ms · options: %d",
         route,
@@ -85,6 +94,9 @@ def fetch_options(
         (monotonic() - started) * 1000,
         len(options),
     )
+    # Only a fetch that may buy stays open; the others never buy (ADR 0018).
+    if resolution.fallback_pending and fallbacks is not None and fallbacks.may_buy:
+        return None
     return options
 
 
@@ -97,15 +109,18 @@ def cached_options(
     restrictions,
     settings: SearchSettings,
     cache: FlightStore,
+    fallbacks: Fallbacks | None = None,
 ) -> list[FlightOption] | None:
     """The options ``fetch_options`` would return from the cache, or None.
 
-    Sends no request; an entry that is missing or expired gives None. A missing
-    entry is not counted as a cache miss, as nothing was fetched instead.
+    Sends no request; an entry that is missing or expired, or an open
+    fallback, gives None. A missing entry is not counted as a cache miss, as
+    nothing was fetched instead.
     """
     return cached_leg_options(
         LegQuery(origins, airports, day, direction, restrictions, settings),
         cache,
+        fallbacks,
     )
 
 
@@ -169,6 +184,7 @@ def reuse_singles(
     (ADR 0004); the city's other airports are fetched together. A
     failed single fetch is not reused: it is refetched here and charged to the
     budget, so the request estimate of an all-explicit run is a lower bound.
+    A single fetch whose fallback stayed open is not reused either.
     """
     _, day, direction = key
     reused: list[FlightOption] = []
@@ -191,6 +207,7 @@ def confirm_options(
     budget: RequestBudget,
     depart_window: DepartureWindow,
     return_window: ReturnWindow,
+    fallbacks: Fallbacks | None = None,
     progress: Callable[[int], None] | None = None,
     singles: Mapping[SingleKey, Sequence[FlightOption]] | None = None,
     cancel: Event | None = None,
@@ -214,6 +231,9 @@ def confirm_options(
     fixed shortlist (``--max-candidates``) and rank the confirmed itineraries;
     the result is the best of the shortlist rather than a globally proven
     optimum.
+
+    Only the fetch of a city with one airport may buy from ``fallbacks``
+    (ADR 0018); while its fallback stays open, its key is left out.
     """
     options: dict[OptionKey, tuple[FlightOption, ...]] = {}
     for index, candidate in enumerate(candidates, 1):
@@ -235,13 +255,17 @@ def confirm_options(
                     settings=settings,
                     cache=cache,
                     budget=budget,
+                    fallbacks=(
+                        fallbacks if len(city.codes) == 1 else read_only(fallbacks)
+                    ),
                     cancel=cancel,
                     transport=transport,
                 )
                 if remaining
                 else []
             )
-            options[key] = (*reused, *fetched)
+            if fetched is not None:
+                options[key] = (*reused, *fetched)
         if progress:
             progress(index)
     return options

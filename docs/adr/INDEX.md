@@ -6,7 +6,7 @@
 - Copy [TEMPLATE.md](TEMPLATE.md) to `NNNN-<topic>.md` with the next free
   number and add its row to the table below.
 - Status is `Proposed` while the ADR is drafted and `Accepted` once a
-  maintainer accepts it.
+  maintainer accepts it, and `Superseded` once a newer ADR replaces it.
 - An accepted ADR keeps its core decision. A change that leaves the core
   decision standing, such as a corrected consequence or a detail that changed
   with the code, is edited in place in the pull request that causes it and
@@ -17,7 +17,7 @@
 | Decision | Status |
 | --- | --- |
 | [ADR 0001 · Test each contract at the lowest suitable layer](0001-test-strategy.md) | Accepted |
-| [ADR 0002 · Google Flights through a pinned fli, wrapped by fli_api](0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md) | Accepted |
+| [ADR 0002 · Google Flights through a pinned fli, wrapped by fli_api](0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md) | Superseded |
 | [ADR 0003 · Two-phase search for separate one-way tickets](0003-two-phase-search-for-separate-one-way-tickets.md) | Accepted |
 | [ADR 0004 · Broad destinations in batches, named airports alone](0004-broad-destinations-in-batches-named-airports-alone.md) | Accepted |
 | [ADR 0005 · Requests are the scarce resource](0005-requests-are-the-scarce-resource.md) | Accepted |
@@ -33,3 +33,4 @@
 | [ADR 0015 · Browser-based OTA vendor prices for one itinerary](0015-browser-ota-vendor-prices.md) | Proposed |
 | [ADR 0016 · Destinations are the union of regions, countries and airports](0016-destinations-are-the-union-of-regions-countries-and-airports.md) | Accepted |
 | [ADR 0017 · Provider answers are kept in SQLite as an append-only history](0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md) | Proposed |
+| [ADR 0018 · Flight data from a pinned fli, with paid fallbacks for empty single fetches](0018-flight-data-from-a-pinned-fli-with-paid-fallbacks-for-empty-single-fetches.md) | Proposed |
