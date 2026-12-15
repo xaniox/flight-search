@@ -179,12 +179,7 @@ def _origins(values: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _settings(settings: SearchSettings) -> SearchSettings:
-    """The request settings, checked as the transport will check them.
-
-    ``max_stops`` ``2+`` means at most two stops, which Google calls ``2``.
-    """
-    if settings.max_stops == "2+":
-        settings = replace(settings, max_stops="2")
+    """The request settings, checked as the transport will check them."""
     try:
         fli_api.validate_settings(settings)
     except ValueError as exc:

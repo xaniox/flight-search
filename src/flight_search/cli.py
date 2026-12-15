@@ -779,9 +779,12 @@ def _destination_query(args) -> dict:
 
 
 def _build_settings(args) -> SearchSettings:
+    max_stops = args.max_stops.upper()
     return SearchSettings(
         cabin=args.cabin.upper(),
-        max_stops=args.max_stops.upper(),
+        # "2+" is the name the CLI offers for fli's "2"; one name keeps one
+        # cache entry and one request (ADR 0005).
+        max_stops="2" if max_stops == "2+" else max_stops,
         adults=args.adults,
         currency=args.currency.upper(),
         country=args.country.upper() if args.country else None,

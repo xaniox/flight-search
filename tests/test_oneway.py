@@ -674,12 +674,6 @@ def test_invalid_settings_raise_before_any_request(monkeypatch, name, value, mes
     assert transport.calls == []
 
 
-def test_max_stops_two_plus_is_planned_as_two():
-    plan = _prepare(settings=SearchSettings(max_stops="2+"))
-
-    assert plan.settings.max_stops == "2"
-
-
 def _outage(_transport):
     raise RuntimeError("offline")
 
