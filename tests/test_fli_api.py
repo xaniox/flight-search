@@ -13,7 +13,7 @@ from unittest.mock import Mock
 import pytest
 from test_oneway_cli import _run, cache_dir, transport  # noqa: F401  (pytest fixtures)
 
-from flight_search import fli_api
+from flight_search import cli, fli_api
 from flight_search.cache import Cache
 from flight_search.combine import FlightOption
 from flight_search.config import SearchSettings
@@ -441,6 +441,33 @@ def request_search(cache_dir, monkeypatch):  # noqa: F811
         fli_api, "SearchFlights", lambda: SimpleNamespace(search=search)
     )
     return search
+
+
+def test_max_stops_two_plus_is_the_roundtrip_setting_two():
+    def built(max_stops):
+        return cli._build_settings(
+            SimpleNamespace(
+                cabin="ECONOMY",
+                max_stops=max_stops,
+                adults=1,
+                currency="EUR",
+                country=None,
+                language=None,
+            )
+        )
+
+    settings = built("2+")
+    assert settings.cache_key() == built("2").cache_key()
+
+    filters = fli_api._detail_filters(
+        [fli_api._airport("FRA")],
+        [fli_api._airport("PMI")],
+        date(2027, 3, 5),
+        None,
+        settings,
+        return_date=date(2027, 3, 12),
+    )
+    assert filters.stops.name == "TWO_OR_FEWER_STOPS"
 
 
 def test_max_stops_two_plus_passes_real_request_validation(
