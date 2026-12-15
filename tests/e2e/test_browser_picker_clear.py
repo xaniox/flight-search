@@ -2,21 +2,34 @@
 
 import pytest
 from geometry import bounds
-from picker_controls import chip_remove, chips, combobox, field, listbox, option
+from picker_controls import (
+    chip_remove,
+    chips,
+    choose,
+    combobox,
+    field,
+    listbox,
+    option,
+)
 from playwright.sync_api import Page, expect
 
 # The picker, the field of the request body that carries the removed value,
-# the value, the name of its remove button and whether the list opens first.
+# the value, the name of its remove button, whether the list opens first, and
+# the option chosen beside it with its field and value, so that the form
+# stays valid without the removed value.
 PICKERS = (
-    ("Origins", "origin", "FRA", "Remove FRA", False),
+    ("Origins", "origin", "FRA", "Remove FRA", False, "LIS", "origin", "LIS"),
     (
         "Destinations",
         "region",
         "europe",
         "Remove Europe and neighbouring countries",
         True,
+        "Italy",
+        "countries",
+        "IT",
     ),
-    ("Airlines", "airlines", "LH", "Remove LH", True),
+    ("Airlines", "airlines", "LH", "Remove LH", True, "A3", "airlines", "A3"),
 )
 
 
@@ -81,7 +94,16 @@ def test_search_clear_x_and_escape_restore_options_without_changing_selection(
 
 
 @pytest.mark.parametrize(
-    ("picker", "field_name", "value", "remove_name", "initially_open"),
+    (
+        "picker",
+        "field_name",
+        "value",
+        "remove_name",
+        "initially_open",
+        "kept_label",
+        "kept_field",
+        "kept_value",
+    ),
     PICKERS,
 )
 def test_selected_chip_remove_updates_option_request_and_reload(
@@ -92,21 +114,32 @@ def test_selected_chip_remove_updates_option_request_and_reload(
     value: str,
     remove_name: str,
     initially_open: bool,
+    kept_label: str,
+    kept_field: str,
+    kept_value: str,
 ):
     page.goto(app_url)
     chip = remove_name.removeprefix("Remove ")
     box = combobox(page, picker)
     if field_name == "airlines":
-        box.click(timeout=5000)
-        box.fill("LH")
-        option(page, picker, "LH").click()
-        expect(chips(page, picker)).to_have_text(["LH"])
-    elif initially_open:
-        box.click(timeout=5000)
+        choose(page, picker, "LH", "LH")
+    choose(page, picker, kept_label, kept_label)
+    box.fill("")
+    if not initially_open:
+        box.press("Escape")
+        expect(listbox(page, picker)).to_be_hidden()
 
     remove = chip_remove(page, picker, chip)
     expect(remove).to_be_visible()
-    remove.click()
+    # The search below waits for the estimate of the removal, so that it
+    # starts after the answer every time.
+    with page.expect_response(
+        lambda response: (
+            response.url.endswith("/api/estimate")
+            and value not in (response.request.post_data_json or {})[field_name]
+        )
+    ):
+        remove.click()
 
     expect(chips(page, picker)).not_to_contain_text([chip])
     expect(remove).to_have_count(0)
@@ -132,6 +165,7 @@ def test_selected_chip_remove_updates_option_request_and_reload(
     assert submitted is not None
     # A removed destination changes it, so the body carries its three lists.
     assert value not in submitted[field_name]
+    assert kept_value in submitted[kept_field]
 
     page.reload()
     expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
