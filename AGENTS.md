@@ -11,6 +11,7 @@ Rules for every change to flight-search, by humans or agents.
 | What a term means | `docs/glossary.md` |
 | Why it is built this way | `docs/adr/` (list in `docs/adr/INDEX.md`) |
 | Setup, test selections, fixing checks | `docs/development.md` |
+| Pull request reviews, risk scores and merge gates | [`docs/review-policy.md`](docs/review-policy.md) |
 | Rules, definition of done, git practice | this file |
 
 - Precedence: this file, the ADRs, README with `docs/behaviour.md` and
@@ -104,6 +105,8 @@ request description names every behaviour change.
 
 ## Git and pull requests
 
+- Every pull request review, by a human or an agent, follows the
+  [review policy](docs/review-policy.md).
 - Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:` ...); branches
   `<type>/<topic>`. A pure formatting commit stands alone.
 - Refactoring and feature in separate commits, refactoring first. A refactor
