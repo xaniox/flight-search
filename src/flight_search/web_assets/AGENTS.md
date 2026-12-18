@@ -1,7 +1,8 @@
 # Browser conventions
 
 Rules for the browser code in this folder, in addition to the root
-[AGENTS.md](../../../AGENTS.md).
+[AGENTS.md](../../../AGENTS.md) and its
+[review policy](../../../docs/review-policy.md).
 
 - No build step (ADR 0011): no `.vue` files, no Pinia, no router. Templates are
   strings marked `/* HTML */`. Logic two components share goes into a pure
