@@ -23,12 +23,12 @@ from flight_search.discover import SingleKey
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import (
     Direction,
-    LegTransport,
     cached_leg_options,
     check_cancelled,
     fetch_leg_options,
 )
 from flight_search.store import FareQuery, FlightStore, LegQuery
+from flight_search.transport import LegTransport
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 logger = logging.getLogger(__name__)

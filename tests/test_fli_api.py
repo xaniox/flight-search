@@ -19,6 +19,7 @@ from flight_search.config import SearchSettings
 from flight_search.detail import fetch_options
 from flight_search.fli_api import RequestBudget, options_from_results
 from flight_search.store import open_store
+from flight_search.transport import ProviderError
 from flight_search.windows import HourBounds
 
 # The real provider functions, which other tests' fakes replace.
@@ -214,7 +215,7 @@ def test_provider_failures_leave_as_provider_error(monkeypatch, call, status_cod
 
     monkeypatch.setattr(fli_api, "_search_results", fail)
 
-    with pytest.raises(fli_api.ProviderError) as caught:
+    with pytest.raises(ProviderError) as caught:
         call()
 
     assert caught.value.status_code == status_code

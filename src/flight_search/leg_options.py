@@ -4,15 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
-from datetime import date
 from threading import Event
 from typing import TYPE_CHECKING, Literal
 
 from flight_search import fli_api
 from flight_search.combine import FlightOption
-from flight_search.config import SearchSettings
 from flight_search.fli_api import RequestBudget
-from flight_search.windows import HourBounds
+from flight_search.transport import LegTransport
 
 if TYPE_CHECKING:
     # store imports this module for Direction and flight_airports.
@@ -21,19 +19,6 @@ if TYPE_CHECKING:
 Direction = Literal["out", "ret"]
 """Whether a leg goes away from the trip's origins (``out``) or back to them
 (``ret``)."""
-
-LegTransport = Callable[
-    [
-        tuple[str, ...],
-        tuple[str, ...],
-        date,
-        HourBounds | None,
-        SearchSettings,
-    ],
-    list[FlightOption],
-]
-"""Fetches the one-way options of one flight: (origins, destinations, day,
-restrictions, settings), the airports named as the flight goes."""
 
 
 class SearchCancelled(RuntimeError):
