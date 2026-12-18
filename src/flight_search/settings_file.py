@@ -4,6 +4,9 @@
 top-level keys are the destination names of the subcommand options; a value
 becomes the option's default, so a flag on the command line still wins. Its
 ``[regions.<name>]`` tables join the built-in region ``europe`` (ADR 0016).
+The tables ``[serpapi]`` and ``[searchapi]`` hold a paid provider's key and
+the defaults of its options: ``--<provider>-<name>`` belongs to
+``[<provider>] <name>`` (ADR 0007).
 """
 
 from __future__ import annotations
@@ -23,6 +26,18 @@ class ConfigError(ValueError):
     """The config file cannot be used; the message names the file."""
 
 
+PAID_PROVIDERS = ("serpapi", "searchapi")
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderSettings:
+    """A paid provider's table; ``api_key`` has no option."""
+
+    api_key: str | None = field(default=None, repr=False)
+    max_requests: int = 10
+    fallback: bool = True
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     path: Path | None = None
@@ -31,6 +46,9 @@ class Settings:
     # The known regions: the built-in ones, then the file's in file order.
     regions: Mapping[str, Region] = field(
         default_factory=lambda: dict(BUILT_IN_REGIONS)
+    )
+    providers: Mapping[str, ProviderSettings] = field(
+        default_factory=lambda: {name: ProviderSettings() for name in PAID_PROVIDERS}
     )
 
 
@@ -51,8 +69,16 @@ def load(path: Path | None = None) -> Settings:
         raise ConfigError(f"{path}: {exc}") from exc
     home = _home(data.pop("home", None), path)
     regions = _regions(data.pop("regions", {}), path)
+    providers = {
+        name: _provider(name, data.pop(name, None), path) for name in PAID_PROVIDERS
+    }
+    _no_provider_keys_outside_their_table(data, path)
     return Settings(
-        path=path, options=data, home=home, regions={**BUILT_IN_REGIONS, **regions}
+        path=path,
+        options=data,
+        home=home,
+        regions={**BUILT_IN_REGIONS, **regions},
+        providers=providers,
     )
 
 
@@ -111,6 +137,47 @@ def _no_unknown_keys(table: dict, allowed: set[str], name: str, path: Path) -> N
     for key in table:
         if key not in allowed:
             raise ConfigError(f"{path}: unknown key {key!r} in {name}")
+
+
+def _provider(name: str, value: object, path: Path) -> ProviderSettings:
+    if value is None:
+        return ProviderSettings()
+    if not isinstance(value, dict):
+        raise ConfigError(f"{path}: {name!r} must be a table [{name}]")
+    _no_unknown_keys(value, {"api_key", "max_requests", "fallback"}, f"[{name}]", path)
+    api_key = value.get("api_key")
+    if api_key is not None and not (isinstance(api_key, str) and api_key.strip()):
+        raise ConfigError(f"{path}: api_key in [{name}] must be a non-empty string")
+    max_requests = value.get("max_requests", 10)
+    if (
+        not isinstance(max_requests, int)
+        or isinstance(max_requests, bool)
+        or max_requests < 0
+    ):
+        raise ConfigError(
+            f"{path}: max_requests in [{name}] must be a whole number of 0 or more"
+        )
+    fallback = value.get("fallback", True)
+    if not isinstance(fallback, bool):
+        raise ConfigError(f"{path}: fallback in [{name}] must be true or false")
+    return ProviderSettings(
+        api_key=api_key.strip() if api_key else None,
+        max_requests=max_requests,
+        fallback=fallback,
+    )
+
+
+def _no_provider_keys_outside_their_table(
+    data: Mapping[str, object], path: Path
+) -> None:
+    """A provider's option name is no top-level key; its value goes in the table."""
+    for key in data:
+        for name in PAID_PROVIDERS:
+            if key.startswith(f"{name}_"):
+                raise ConfigError(
+                    f"{path}: {key!r} belongs in the table [{name}] as "
+                    f"{key.removeprefix(f'{name}_')!r}"
+                )
 
 
 def _home(value: object, path: Path) -> Coordinate | None:

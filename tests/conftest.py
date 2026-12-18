@@ -37,6 +37,20 @@ def prohibit_live_flight_searches():
 
 
 @pytest.fixture(autouse=True)
+def prohibit_live_http(monkeypatch):
+    """Fail any HTTP request a test did not fake, so no test reaches a paid
+    provider (AGENTS.md: tests are always offline). A test that fakes HTTP
+    patches ``urlopen`` again after this fixture."""
+    import urllib.request
+
+    def unexpected_urlopen(request, *args, **kwargs):
+        url = getattr(request, "full_url", request)
+        raise AssertionError(f"A test reached {url} without a fake")
+
+    monkeypatch.setattr(urllib.request, "urlopen", unexpected_urlopen)
+
+
+@pytest.fixture(autouse=True)
 def xdg_config_home(tmp_path_factory, monkeypatch):
     """Point XDG_CONFIG_HOME at an empty directory for every test.
 

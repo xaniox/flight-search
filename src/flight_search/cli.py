@@ -52,7 +52,8 @@ from flight_search.destinations import (
 )
 from flight_search.detail import add_roundtrip_comparison
 from flight_search.discover import DiscoveryAborted, plan_batches
-from flight_search.fli_api import BudgetExceeded, ProviderError
+from flight_search.fallbacks import label
+from flight_search.fli_api import BudgetExceeded
 from flight_search.links import attach_links
 from flight_search.oneway import (
     OnewayAborted,
@@ -85,6 +86,7 @@ from flight_search.search_setup import (
     create_search_resources,
 )
 from flight_search.settings_file import (
+    PAID_PROVIDERS,
     ConfigError,
     Settings,
     apply_defaults,
@@ -97,6 +99,7 @@ from flight_search.store import (
     StoreError,
     parse_stale_after,
 )
+from flight_search.transport import ProviderError
 
 logger = logging.getLogger(__name__)
 
@@ -476,6 +479,45 @@ def _add_output_and_cache_options(
     )
 
 
+def _non_negative_int(value: str) -> int:
+    """A count of 0 or more, as ``max_requests`` in a provider table."""
+    try:
+        number = int(value)
+    except ValueError:
+        number = -1
+    if number < 0:
+        raise argparse.ArgumentTypeError(
+            f"must be a whole number of 0 or more, not {value!r}"
+        )
+    return number
+
+
+def _add_paid_provider_options(
+    parser: argparse.ArgumentParser, settings: Settings
+) -> None:
+    """``--<provider>-<name>`` for each paid provider; the defaults come from
+    the table ``[<provider>] <name>`` of the config file (ADR 0007)."""
+    for provider in PAID_PROVIDERS:
+        table = settings.providers[provider]
+        name = label(provider)
+        parser.add_argument(
+            f"--{provider}-fallback",
+            action=argparse.BooleanOptionalAction,
+            default=table.fallback,
+            help=(
+                f"Ask {name} for an airport Google Flights answered empty, "
+                f"when [{provider}] api_key is set (default: %(default)s)."
+            ),
+        )
+        parser.add_argument(
+            f"--{provider}-max-requests",
+            type=_non_negative_int,
+            default=table.max_requests,
+            metavar="N",
+            help=f"Paid {name} requests per run at most (default: %(default)s).",
+        )
+
+
 def _add_run_options(parser: argparse.ArgumentParser, *, verbose_help: str) -> None:
     parser.add_argument(
         "--batch-size",
@@ -580,6 +622,7 @@ def _add_oneway_parser(subparsers, settings: Settings) -> argparse.ArgumentParse
         help="Show the cheapest flight per city (the default).",
     )
     _add_output_and_cache_options(oneway, settings)
+    _add_paid_provider_options(oneway, settings)
     _add_run_options(
         oneway,
         verbose_help="Also print further flights of each city with full leg details.",
@@ -669,6 +712,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         ),
     )
     _add_output_and_cache_options(roundtrip, settings)
+    _add_paid_provider_options(roundtrip, settings)
     roundtrip.add_argument(
         "--max-candidates",
         type=int,
