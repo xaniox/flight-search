@@ -47,7 +47,6 @@ from flight_search.fli_api import (
     resolve_airport,
 )
 from flight_search.leg_options import (
-    LegTransport,
     OnewayCancelled,
     SearchCancelled,
     cached_leg_options,
@@ -64,6 +63,7 @@ from flight_search.search_setup import (
     parse_airline_codes,
 )
 from flight_search.store import FlightStore, LegQuery, StoreError
+from flight_search.transport import LegTransport
 from flight_search.windows import DepartureWindow
 
 # Up to 13 distinct origins share every request, so at least

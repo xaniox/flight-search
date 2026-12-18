@@ -28,12 +28,12 @@ from flight_search.config import SearchSettings
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import (
     Direction,
-    LegTransport,
     SearchCancelled,
     fetch_leg_options,
     trip_destination,
 )
 from flight_search.store import FlightStore, LegQuery, StoreError
+from flight_search.transport import LegTransport, ProviderError
 from flight_search.windows import DepartureWindow, HourBounds, ReturnWindow
 
 logger = logging.getLogger(__name__)
@@ -252,17 +252,13 @@ def run_discovery(
             # A failing cache ends the run with its cause (ADR 0017).
             raise
         except Exception as exc:  # noqa: BLE001 - one bad batch must not kill the run
-            kind = (
-                exc.kind
-                if isinstance(exc, fli_api.ProviderError)
-                else type(exc).__name__
-            )
+            kind = exc.kind if isinstance(exc, ProviderError) else type(exc).__name__
             message = (
                 str(exc)
                 if isinstance(exc, fli_api.BudgetExceeded)
                 else f"{kind}: {exc}"
             )
-            if isinstance(exc, fli_api.ProviderError) and exc.status_code is not None:
+            if isinstance(exc, ProviderError) and exc.status_code is not None:
                 kind = f"HTTP {exc.status_code}"
             error = (kind, message)
             prices.clear()

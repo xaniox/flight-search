@@ -33,8 +33,9 @@ from flight_search.detail import (
 )
 from flight_search.discover import DiscoveryResult, plan_batches, run_discovery
 from flight_search.fli_api import RequestBudget, destination_batch_size
-from flight_search.leg_options import LegTransport, SearchCancelled, check_cancelled
+from flight_search.leg_options import SearchCancelled, check_cancelled
 from flight_search.store import FlightStore, StoreError
+from flight_search.transport import LegTransport
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 logger = logging.getLogger(__name__)

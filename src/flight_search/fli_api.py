@@ -39,6 +39,7 @@ from pydantic import ValidationError
 
 from flight_search.combine import FlightOption, LegInfo
 from flight_search.config import SearchSettings
+from flight_search.transport import ProviderError
 
 if TYPE_CHECKING:
     from flight_search.windows import HourBounds
@@ -55,16 +56,6 @@ MAX_DESTINATIONS_PER_BATCH = 10
 
 class BudgetExceeded(RuntimeError):
     """Raised when the configured request budget would be exceeded."""
-
-
-class ProviderError(RuntimeError):
-    """A failure of the flight provider, with its HTTP status code if known."""
-
-    def __init__(self, message: str, *, status_code: int | None, kind: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.kind = kind
-        """The provider's name for the failure, used where no status code is known."""
 
 
 @dataclass(frozen=True, slots=True)
