@@ -28,6 +28,7 @@ from fli.models import (
     Airline,
     Airport,
     FlightSearchFilters,
+    MaxStops,
     PassengerInfo,
     SeatType,
     SortBy,
@@ -139,6 +140,20 @@ def validate_settings(settings: SearchSettings) -> None:
         PassengerInfo(adults=settings.adults)
     except ValidationError as exc:
         raise ValueError(f"adults: {format_validation_error(exc)}") from exc
+
+
+_STOP_COUNTS = {
+    MaxStops.ANY: None,
+    MaxStops.NON_STOP: 0,
+    MaxStops.ONE_STOP_OR_FEWER: 1,
+    MaxStops.TWO_OR_FEWER_STOPS: 2,
+}
+
+
+def max_stop_count(settings: SearchSettings) -> int | None:
+    """The most stops ``settings.max_stops`` allows as the transport reads it;
+    None for any number. Raises ``ValueError`` for a value it rejects."""
+    return _STOP_COUNTS[parse_max_stops(settings.max_stops)]
 
 
 def _time_restrictions(bounds: HourBounds | None) -> TimeRestrictions | None:

@@ -35,6 +35,7 @@ from fake_flights import (
 
 from flight_search import cli, fli_api, store
 from flight_search.config import EUROPE
+from flight_search.transport import ProviderError
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
 
@@ -184,14 +185,12 @@ def test_a_stale_price_is_marked_in_the_table(offline, capsys, monkeypatch):
 def test_discovery_abort_reports_the_causes(offline, capsys, monkeypatch):
     def fail(origins, destinations, day, *args):
         if list(destinations) == ["GRO"]:
-            raise fli_api.ProviderError(
+            raise ProviderError(
                 "Search page carried no ds:1 payload",
                 status_code=None,
                 kind="SearchParseError",
             )
-        raise fli_api.ProviderError(
-            "Rate limited", status_code=429, kind="SearchHTTPError"
-        )
+        raise ProviderError("Rate limited", status_code=429, kind="SearchHTTPError")
 
     monkeypatch.setattr(fli_api, "fetch_leg", fail)
     code = cli.main(
@@ -519,7 +518,7 @@ def _fail_the_second_comparison(monkeypatch):
     def price_then_fail(*args, **kwargs):
         calls.append(args)
         if len(calls) > 1:
-            raise fli_api.ProviderError(
+            raise ProviderError(
                 "Too Many Requests [429]", status_code=429, kind="HTTPError"
             )
         return price(*args, **kwargs)

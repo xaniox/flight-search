@@ -10,6 +10,7 @@ each test writes its own file below it.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from pathlib import Path
 
@@ -732,7 +733,10 @@ def test_help_without_a_file_keeps_the_builtin_defaults(capsys, xdg_config_home)
     assert _run(["roundtrip", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
     assert "(default: ~/.local/share/flight-search)" in out
-    assert out.count("(default: True)") == 1  # only the cache switch
+    # On without a file: the cache and both paid providers' fallbacks.
+    on = re.findall(r"(--[\w-]+), --no-[\w-]+ [^()]*\(default: True\)", out)
+    assert sorted(on) == ["--cache", "--searchapi-fallback", "--serpapi-fallback"]
+    assert out.count("(default: True)") == len(on)
     assert out.count("(default: False)") >= 3
 
 
@@ -857,3 +861,190 @@ def test_the_browser_server_does_not_start_with_an_invalid_duration(
     assert f"{key} '{value}'" in capsys.readouterr().err
     assert rejected
     assert served == []
+
+
+# --- The paid providers' tables [serpapi] and [searchapi] ---------------------
+# ``--<provider>-<name>`` belongs to ``[<provider>] <name>``; the table's
+# values are the flags' defaults in every searching command, a flag wins, and
+# ``api_key`` has no flag (ADR 0007). Both searching commands add the flags
+# with one function, so the tests use one and check that the other has them.
+
+PAID_PROVIDERS = ("serpapi", "searchapi")
+FAKE_KEY = "sk-test-secret"
+ONEWAY_ARGS = (
+    "oneway",
+    "--origin",
+    "FRA",
+    "--region",
+    "europe",
+    "--start",
+    "2027-03-05",
+    "--end",
+    "2027-03-21",
+)
+
+
+def _search_args(monkeypatch, *extra: str, command: str = "roundtrip"):
+    """The parsed arguments a search run of ``command`` would get."""
+    captured = {}
+
+    def fake_run(args, **_kwargs):
+        captured["args"] = args
+        return 0
+
+    monkeypatch.setattr(cli, f"_run_{command}", fake_run)
+    if command == "roundtrip":
+        argv = _roundtrip_args("--region", "europe", *extra)
+    else:
+        argv = [*ONEWAY_ARGS, *extra]
+    code = _run(argv)
+    assert "args" in captured, f"the search was not reached (exit {code})"
+    return captured["args"]
+
+
+@pytest.mark.parametrize("provider", PAID_PROVIDERS)
+def test_without_a_provider_table_the_provider_flags_default_to_10_requests_and_on(
+    monkeypatch, provider
+):
+    args = _search_args(monkeypatch)
+    assert getattr(args, f"{provider}_max_requests") == 10
+    assert getattr(args, f"{provider}_fallback") is True
+
+
+@pytest.mark.parametrize("provider", PAID_PROVIDERS)
+def test_a_provider_tables_values_become_the_defaults_of_its_flags(
+    monkeypatch, xdg_config_home, provider
+):
+    _write_config(
+        xdg_config_home,
+        f'[{provider}]\napi_key = "{FAKE_KEY}"\nmax_requests = 3\nfallback = false\n',
+    )
+    args = _search_args(monkeypatch)
+    assert getattr(args, f"{provider}_max_requests") == 3
+    assert getattr(args, f"{provider}_fallback") is False
+
+
+@pytest.mark.parametrize("provider", PAID_PROVIDERS)
+def test_a_provider_flag_on_the_command_line_wins_over_its_table(
+    monkeypatch, xdg_config_home, provider
+):
+    _write_config(xdg_config_home, f"[{provider}]\nmax_requests = 3\nfallback = true\n")
+    args = _search_args(
+        monkeypatch, f"--{provider}-max-requests", "1", f"--no-{provider}-fallback"
+    )
+    assert getattr(args, f"{provider}_max_requests") == 1
+    assert getattr(args, f"{provider}_fallback") is False
+
+
+@pytest.mark.parametrize("command", ["roundtrip", "oneway"])
+def test_both_searching_commands_take_the_provider_flags(monkeypatch, command):
+    args = _search_args(
+        monkeypatch,
+        "--serpapi-max-requests",
+        "1",
+        "--no-searchapi-fallback",
+        command=command,
+    )
+    assert (args.serpapi_max_requests, args.serpapi_fallback) == (1, True)
+    assert (args.searchapi_max_requests, args.searchapi_fallback) == (10, False)
+
+
+@pytest.mark.parametrize("provider", PAID_PROVIDERS)
+def test_a_negative_provider_max_requests_flag_ends_with_exit_2(
+    monkeypatch, capsys, provider
+):
+    """Like a negative ``max_requests`` in the table, the flag is a usage error."""
+    searched = []
+    monkeypatch.setattr(cli, "_run_roundtrip", lambda args, **_: searched.append(1))
+    code, message = _error(
+        capsys,
+        _roundtrip_args("--region", "europe", f"--{provider}-max-requests=-1"),
+    )
+    assert code == 2
+    assert f"--{provider}-max-requests" in message
+    assert searched == []
+
+
+@pytest.mark.parametrize("provider", PAID_PROVIDERS)
+def test_a_provider_tables_api_key_is_loaded_and_has_no_flag(
+    capsys, xdg_config_home, provider
+):
+    from flight_search import settings_file
+
+    path = _write_config(xdg_config_home, f'[{provider}]\napi_key = "{FAKE_KEY}"\n')
+    assert settings_file.load(path).providers[provider].api_key == FAKE_KEY
+    code, message = _error(
+        capsys, _roundtrip_args("--region", "europe", f"--{provider}-api-key", "x")
+    )
+    assert code == 2
+    assert FAKE_KEY not in message
+
+
+# A searching command and one that does not search both read the file.
+@pytest.mark.parametrize("command", ["roundtrip", "airports"])
+@pytest.mark.parametrize("provider", PAID_PROVIDERS)
+def test_an_unknown_key_in_a_provider_table_ends_with_exit_2_naming_key_and_table(
+    capsys, xdg_config_home, command, provider
+):
+    path = _write_config(
+        xdg_config_home, f'[{provider}]\napi_key = "{FAKE_KEY}"\nmax_request = 3\n'
+    )
+    argv = (
+        _roundtrip_args("--region", "europe") if command == "roundtrip" else [command]
+    )
+    code, message = _error(capsys, argv)
+    assert code == 2
+    assert "max_request" in message
+    assert f"[{provider}]" in message
+    assert str(path) in message
+    assert FAKE_KEY not in message
+
+
+@pytest.mark.parametrize("name", ["max_requests", "fallback"])
+@pytest.mark.parametrize("provider", PAID_PROVIDERS)
+def test_a_top_level_provider_key_ends_with_exit_2_pointing_to_the_table(
+    capsys, xdg_config_home, provider, name
+):
+    value = "3" if name == "max_requests" else "false"
+    path = _write_config(xdg_config_home, f"{provider}_{name} = {value}\n")
+    code, message = _error(capsys, _roundtrip_args("--region", "europe"))
+    assert code == 2
+    assert f"{provider}_{name}" in message
+    assert f"[{provider}]" in message
+    assert str(path) in message
+
+
+@pytest.mark.parametrize(
+    ("body", "named"),
+    [
+        (f'api_key = "{FAKE_KEY}"\nmax_requests = -1\n', "max_requests"),
+        (f'api_key = "{FAKE_KEY}"\nmax_requests = "3"\n', "max_requests"),
+        (f'api_key = "{FAKE_KEY}"\nmax_requests = true\n', "max_requests"),
+        (f'api_key = "{FAKE_KEY}"\nfallback = "no"\n', "fallback"),
+        ('api_key = ""\n', "api_key"),
+        ('api_key = "   "\n', "api_key"),
+        (None, None),
+    ],
+    ids=[
+        "negative-max",
+        "max-as-text",
+        "max-as-bool",
+        "fallback-as-text",
+        "empty-key",
+        "blank-key",
+        "not-a-table",
+    ],
+)
+@pytest.mark.parametrize("provider", PAID_PROVIDERS)
+def test_a_wrong_value_in_a_provider_table_ends_with_exit_2_naming_key_and_table(
+    capsys, xdg_config_home, provider, body, named
+):
+    text = f'{provider} = "{FAKE_KEY}"\n' if body is None else f"[{provider}]\n{body}"
+    path = _write_config(xdg_config_home, text)
+    code, message = _error(capsys, _roundtrip_args("--region", "europe"))
+    assert code == 2
+    if named:
+        assert named in message
+    assert f"[{provider}]" in message
+    assert str(path) in message
+    assert FAKE_KEY not in message

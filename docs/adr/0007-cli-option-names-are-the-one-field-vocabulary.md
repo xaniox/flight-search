@@ -28,8 +28,10 @@ body.
   and `add_dest` together, so the two selections are never united
   (ADR 0016). An unknown key, a wrong type or a reserved region name is an
   error. Two tables are not options: `[home]` (the home coordinate) and
-  `[regions.<name>]` (own regions). There is no `--config`; tests isolate
-  `XDG_CONFIG_HOME`.
+  `[regions.<name>]` (own regions). A paid provider's table holds its
+  secret key and the defaults of its options: `--<provider>-<name>` is
+  `[<provider>] <name>`, never a top-level key. There is no `--config`;
+  tests isolate `XDG_CONFIG_HOME`.
 - **Browser.** Link, saved form, form model, JSON bodies and form defaults
   all use the same flag names in snake_case (`origin`, `start`, `end`,
   `region`, `countries`, `dest`, `airlines`, ...);
