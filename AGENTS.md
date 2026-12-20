@@ -68,8 +68,12 @@ Rules for every change to flight-search, by humans or agents.
 
 ## Tests
 
-- ADR 0001 is the test strategy: each contract at the lowest layer that can
-  observe it, representative tests at the boundaries only.
+- ADR 0019 is the test strategy: test a requirement at the cheapest stable
+  interface that makes its effect observable; unit tests for self-contained
+  rules and important edge cases; Playwright where real browser behaviour or
+  the browser-server wiring matters.
+- A test shows which requirement it guards and stays meaningful when the code
+  behind its interface is rebuilt with the same behaviour.
 - Each test guards a contract no other test guards; merge near-identical tests
   into one parametrised test.
 - Tests state the current contract, never where they came from. A changed

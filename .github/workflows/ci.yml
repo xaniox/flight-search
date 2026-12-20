@@ -44,7 +44,7 @@ jobs:
           python-version: "3.12"
       - run: uv sync --locked
       # --only-shell applies to Chromium only; WebKit runs the Safari cases
-      # (ADR 0001) and needs its system libraries from --with-deps.
+      # (ADR 0019) and needs its system libraries from --with-deps.
       - run: uv run playwright install --with-deps --only-shell chromium webkit
       - run: uv run pytest -m e2e
 
