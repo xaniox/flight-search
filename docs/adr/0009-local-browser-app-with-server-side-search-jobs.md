@@ -5,55 +5,43 @@
 ## Context
 
 A search takes from seconds to minutes and sends many requests to Google
-Flights. The browser front end (`flight-search web`, [Browser](../behaviour.md#browser)) serves one user on one
-machine and reuses the Python search core (ADR 0006). The browser must show
-progress, allow cancelling, and add deep searches for single cities to a
-finished result. Routes, status codes and the polling interval are in
+Flights. The browser front end ([Browser](../behaviour.md#browser)) serves
+one user on one machine and reuses the Python search core (ADR 0006). It
+must show progress, allow cancelling, and add deep searches for single
+cities to a finished result. Routes are in
 [docs/architecture.md](../architecture.md).
 
 ## Decision
 
-- **Flask on Waitress, loopback only.** The app is served on `127.0.0.1`,
-  accepts only the hosts `localhost` and `127.0.0.1`, limits the request
-  size, and every POST route rejects a request whose `Origin` header names
-  another origin. A request without an `Origin` header passes this check,
-  as browsers send one with every cross-origin POST. There is no
-  authentication.
-- **Searches are background jobs.** Starting a search validates and plans,
-  starts a daemon thread and answers with an id; the browser polls the
-  search's snapshot and gives up after repeated failed polls. Cancel sets
-  a flag checked between fetches; fetches in flight finish, and a
+- **Flask on Waitress, loopback only, no authentication.** The app is served
+  on loopback, accepts only the hosts `localhost` and `127.0.0.1`, limits
+  the request size, and every POST route rejects a request whose `Origin`
+  header names another origin; a request without `Origin` passes, as
+  browsers send one with every cross-origin POST. One process with plain
+  routes is testable in-process with the Flask test client.
+- **Searches are background jobs the browser polls.** Starting a search
+  validates, plans and starts a thread; the browser polls full snapshots
+  (ADR 0010), which survive lost answers without connection handling.
+  Cancel stops new fetches on the server, fetches in flight finish, and a
   cancelled main search keeps no result.
-- **In-memory registry until restart.** The app holds every run; nothing
-  evicts it. A restart forgets all runs.
-- **Deep search is a job per city.** A city has at most one running deep
-  search; it fetches outside the run's lock, merges under it, and is
-  cancelled by its city, with no job id. What it fetched before a cancel
-  or failure is kept. A failed fetch ends a round-trip deep search with an
-  error; a one-way deep search goes on and shows the failed cells.
-
-Why: one process with plain routes is testable in-process with the Flask
-test client and needs no separate API service. Polling of full snapshots
-(ADR 0010) survives lost answers without connection handling. A single
-user's runs are small, so eviction would only add a failure mode.
+- **In-memory registry until restart.** Nothing evicts a run, so an open tab
+  never loses it; a restart forgets all runs.
+- **Deep search is one job per city**, addressed by its city, which has at
+  most one running deep search. It keeps what it fetched before a cancel or
+  failure. A failed fetch ends a round-trip deep search with an error; a
+  one-way deep search goes on and shows the failed cells.
 
 ## Considered options
 
 - **Textual TUI.** Tables, a price matrix and links are easier in a browser.
-- **`ThreadingHTTPServer`.** Own routing and HTTP code.
 - **FastAPI + Uvicorn.** No separately consumed API; async adds nothing to
   thread-based fetching.
-- **Server-Sent Events or WebSocket push.** Needs connection-loss and resume
+- **Server-Sent Events or WebSocket push.** Need connection-loss and resume
   handling that polling of snapshots gets for free.
-- **Keep only the last 20 runs.** An open tab could lose its run while the
-  user still reads it; memory is not a constraint for one user.
+- **Keep only the last runs.** An open tab could lose its run.
 - **Client-only cancel** (stop polling). The server would keep sending
   requests.
-- **Job ids per deep search; synchronous deep search.** A city has at most
-  one running job, so the path names it; a synchronous call blocks for
-  minutes.
-- **Shared multi-user server.** Not wanted; it would need auth and state
-  isolation.
+- **Shared multi-user server.** Would need auth and state isolation.
 
 ## Consequences
 
@@ -61,9 +49,6 @@ user's runs are small, so eviction would only add a failure mode.
   local non-browser client without `Origin` is let through. The app must
   never bind to a public interface.
 - Memory grows with each search until restart.
-- The browser has no request budget (ADR 0005); the store cancels the
-  deep searches of a run it replaces.
-- Thread, lock and registry ownership stays in `web.py`, not in the core
-  (ADR 0006).
-- Enforced by `tests/test_web_deep_search.py` and the other `tests/test_web_*.py`
-  Flask-client tests.
+- Thread, lock and registry ownership stays in the browser adapter, not in
+  the core (ADR 0006).
+- Enforced by the Flask-client tests `tests/test_web_*.py`.
