@@ -182,10 +182,8 @@ These apply to `roundtrip` and `oneway` on the command line.
   retries or rejects a search page. Durations include retries. Use
   `--quiet --debug 2>flight-search.log` to capture the diagnostics without
   progress updates. JSON results are written to stdout.
-- The cache is the file `cache.sqlite3` in `~/.local/share/flight-search`,
-  or in `$XDG_DATA_HOME/flight-search` when that is set
-  (`%USERPROFILE%\.local\share\flight-search` on Windows); `--cache-dir`
-  picks another folder. A folder or file the tool creates there can be read
+- The cache is the file `cache.sqlite3` in the cache folder, which
+  `--cache-dir` sets; `--help` shows the folder in effect. A folder or file the tool creates there can be read
   only by its user (`0700`, `0600`); an existing one keeps its mode. It keeps every
   answer as history and reuses one for
   30 days by default (`--cache-ttl`); `--no-cache` or a TTL of `0` neither
