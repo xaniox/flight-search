@@ -583,7 +583,7 @@ ROUNDTRIP_FLAGS = (
 
 @pytest.mark.parametrize("flag", ROUNDTRIP_FLAGS)
 def test_every_roundtrip_on_off_option_has_a_negative_form(flag):
-    args = cli._build_parser().parse_args(_roundtrip_args(f"--{flag}", f"--no-{flag}"))
+    args = cli._build_parser().parse_args(_roundtrip_args(f"--{flag}", f"--no-{flag}"))  # noqa: SLF001 - parses arguments with cli._build_parser
     assert getattr(args, flag.replace("-", "_")) is False
 
 
@@ -607,7 +607,7 @@ def test_no_dry_run_switches_off_dry_run_from_the_file(monkeypatch, xdg_config_h
 
 
 def test_without_a_config_file_the_on_off_defaults_are_unchanged():
-    args = cli._build_parser().parse_args(_roundtrip_args())
+    args = cli._build_parser().parse_args(_roundtrip_args())  # noqa: SLF001 - parses arguments with cli._build_parser
     for flag in ROUNDTRIP_FLAGS:
         expected = flag == "cache"
         assert getattr(args, flag.replace("-", "_")) is expected, flag

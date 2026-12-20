@@ -117,7 +117,7 @@ def finish_cancelled_with_a_partial_market(client, path, pair, monkeypatch):
 
 def finish_cancelled_before_a_market(client, path, pair, monkeypatch):
     blocked, release = Event(), Event()
-    real_phase = web._SearchRun.comparison_phase
+    real_phase = web._SearchRun.comparison_phase  # noqa: SLF001 - patches web._SearchRun
 
     def phase(self, name, done, total):
         if name == "searching" and done == 0:
@@ -125,7 +125,7 @@ def finish_cancelled_before_a_market(client, path, pair, monkeypatch):
             assert release.wait(5)
         real_phase(self, name, done, total)
 
-    monkeypatch.setattr(web._SearchRun, "comparison_phase", phase)
+    monkeypatch.setattr(web._SearchRun, "comparison_phase", phase)  # noqa: SLF001 - patches web._SearchRun
     start_comparison(client, path, pair)
     try:
         assert blocked.wait(5)
@@ -340,7 +340,9 @@ def test_a_cancel_after_the_snapshot_is_409_and_the_comparison_stays_done(
 
 def begin_returns_none(monkeypatch):
     monkeypatch.setattr(
-        web._SearchRun, "begin_comparison", lambda self, *args, **kwargs: None
+        web._SearchRun,  # noqa: SLF001 - patches web._SearchRun
+        "begin_comparison",
+        lambda self, *args, **kwargs: None,
     )
     return 409
 

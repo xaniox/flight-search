@@ -432,7 +432,7 @@ def request_search(cache_dir, monkeypatch):  # noqa: F811
 
 def test_max_stops_two_plus_is_the_roundtrip_setting_two():
     def built(max_stops):
-        return cli._build_settings(
+        return cli._build_settings(  # noqa: SLF001 - builds fli filters through private helpers
             SimpleNamespace(
                 cabin="ECONOMY",
                 max_stops=max_stops,
@@ -446,9 +446,9 @@ def test_max_stops_two_plus_is_the_roundtrip_setting_two():
     settings = built("2+")
     assert settings.cache_key() == built("2").cache_key()
 
-    filters = fli_api._detail_filters(
-        [fli_api._airport("FRA")],
-        [fli_api._airport("PMI")],
+    filters = fli_api._detail_filters(  # noqa: SLF001 - builds fli filters through private helpers
+        [fli_api._airport("FRA")],  # noqa: SLF001 - builds fli filters through private helpers
+        [fli_api._airport("PMI")],  # noqa: SLF001 - builds fli filters through private helpers
         date(2027, 3, 5),
         None,
         settings,

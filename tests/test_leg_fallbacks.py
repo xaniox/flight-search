@@ -351,7 +351,7 @@ def test_two_threads_on_the_same_single_buy_it_once(flight_store, monkeypatch):
     entered, release = threading.Event(), threading.Event()
     asked: list[int] = []
     second_waits = threading.Event()
-    single_lock = fallback_chain._single_lock
+    single_lock = fallback_chain._single_lock  # noqa: SLF001 - wraps the private lock of fallback_chain
     monkeypatch.setattr(
         fallback_chain,
         "_single_lock",

@@ -753,7 +753,7 @@ language = "en"
 
 def _parsed_oneway(*extra):
     dates = ("--start", "2027-03-05", "--end", "2027-03-07")
-    return cli._build_parser(cli.load()).parse_args(
+    return cli._build_parser(cli.load()).parse_args(  # noqa: SLF001 - parses arguments with cli._build_parser
         ["oneway", "--origin", "FRA", *dates, *extra]
     )
 

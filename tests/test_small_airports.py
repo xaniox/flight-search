@@ -13,7 +13,7 @@ from flight_search.roundtrip import resolve_roundtrip_destinations
 
 
 def _roundtrip_args(*extra):
-    return cli._build_parser().parse_args(
+    return cli._build_parser().parse_args(  # noqa: SLF001 - runs private cli steps
         [
             "roundtrip",
             "--start",
@@ -26,7 +26,7 @@ def _roundtrip_args(*extra):
 
 
 def _search(*extra):
-    query = cli._roundtrip_query(_roundtrip_args(*extra))
+    query = cli._roundtrip_query(_roundtrip_args(*extra))  # noqa: SLF001 - runs private cli steps
     selection = resolve_roundtrip_destinations(
         query.origins,
         query.destination,
@@ -57,8 +57,8 @@ def test_roundtrip_small_origin_airport_raises_no_unknown_code_warning():
 
 
 def test_airports_command_lists_a_small_airport_given_by_dest(capsys):
-    args = cli._build_parser().parse_args(["airports", "--dest", "JNX"])
-    assert cli._run_airports(args) == 0
+    args = cli._build_parser().parse_args(["airports", "--dest", "JNX"])  # noqa: SLF001 - runs private cli steps
+    assert cli._run_airports(args) == 0  # noqa: SLF001 - runs private cli steps
     out = capsys.readouterr().out
     assert "JNX" in out.split()
     assert "1 airports" in out

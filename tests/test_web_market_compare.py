@@ -136,12 +136,12 @@ def test_a_comparison_prices_the_chosen_adult_count(monkeypatch):
 )
 def test_adults_field_rejects_values_outside_whole_ascii_1_to_9(value):
     with pytest.raises(ValueError, match="adults must be a whole number from 1 to 9."):
-        web._adults_field(value, 1)
+        web._adults_field(value, 1)  # noqa: SLF001 - calls web._adults_field
 
 
 @pytest.mark.parametrize(("value", "expected"), [("1", 1), ("9", 9), (2, 2), (None, 3)])
 def test_adults_field_accepts_whole_ascii_1_to_9(value, expected):
-    assert web._adults_field(value, 3) == expected
+    assert web._adults_field(value, 3) == expected  # noqa: SLF001 - calls web._adults_field
 
 
 def test_invalid_adults_are_400(monkeypatch):

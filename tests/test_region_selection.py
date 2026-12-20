@@ -35,8 +35,8 @@ def fake_airports(monkeypatch):
 
 
 def _search_codes(*extra):
-    args = cli._build_parser().parse_args([*COMMANDS["roundtrip"], *extra])
-    query = cli._roundtrip_query(args)
+    args = cli._build_parser().parse_args([*COMMANDS["roundtrip"], *extra])  # noqa: SLF001 - builds queries with private cli steps
+    query = cli._roundtrip_query(args)  # noqa: SLF001 - builds queries with private cli steps
     selection = resolve_roundtrip_destinations(
         query.origins,
         query.destination,
