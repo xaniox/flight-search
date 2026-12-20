@@ -14,6 +14,8 @@ perfection.
   Score from the matrix below.
 - Report a concrete problem with a recommended fix; do not repeat the diff or
   raise preferences the project checks already enforce.
+- A finding on tests or behaviour follows ADR 0019. A finding that removes or
+  merges tests names where each of their contracts stays guarded.
 
 ## Evaluation dimensions
 

@@ -8,8 +8,8 @@ Flight Search has two front ends: the CLI (`cli.py` with `render.py`,
 argparse and rich) and the local browser app (`web.py`, Flask and
 Waitress). Both run the same round-trip and one-way searches, the browser
 additionally as background jobs with progress, cancel and deep search
-(ADR 0009). Tests should reach each contract at the lowest layer
-(ADR 0001). The module layout is in
+(ADR 0009). Tests reach each requirement at the cheapest stable
+interface (ADR 0019). The module layout is in
 [docs/architecture.md](../architecture.md).
 
 ## Decision

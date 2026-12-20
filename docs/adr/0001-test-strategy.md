@@ -1,6 +1,8 @@
 # ADR 0001 · Test each contract at the lowest suitable layer
 
-**Status:** Accepted
+**Status:** Superseded
+
+**Superseded by:** [ADR 0019](0019-test-requirements-at-the-cheapest-stable-interface.md)
 
 ## Context
 

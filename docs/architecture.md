@@ -213,4 +213,4 @@ Modules log at DEBUG to `logging.getLogger(__name__)`. `--debug` (default on for
 | Request status (menu) | `web.status` and `_provider_status` (endpoint), `search_setup.off_reason` and `balance` in the paid clients (account lookup), `menu-status.js` (texts, levels), `format.js` (durations, times), `menu.js` and `index.html` (panel, dot), `store.endedJobs` (when to ask again) | `tests/test_paid_accounts.py`, `tests/test_web_status.py`, `tests/js/menu-status.test.js`, `tests/js/format.test.js`, `tests/js/store.test.js`, `tests/e2e/test_browser_menu.py` |
 | Run or deep-search lifecycle | `web.py` (registry, run state, actions, merge lock), `deep_search.py` (plan, run, merge per mode), `store.js` (start, poll, `showRun`/`applyAnswer`/`takeState`, cancel); keep revisions and per-city start counters | `tests/test_web.py`, `tests/test_web_deep_search.py`, `tests/js/store.test.js`, `tests/e2e/test_browser_deep_search.py`, `tests/e2e/test_browser_lifecycle.py` |
 
-Where tests go: [ADR 0001](adr/0001-test-strategy.md).
+Where tests go: [ADR 0019](adr/0019-test-requirements-at-the-cheapest-stable-interface.md).

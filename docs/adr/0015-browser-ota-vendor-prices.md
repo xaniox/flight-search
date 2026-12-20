@@ -66,7 +66,7 @@ only airline-direct rows, and reloading can reveal more or cheaper vendors.
 - **A third-party flight API.** A new paid dependency and a different
   provider; not chosen for a local single-user tool.
 - **Playwright versus Selenium or Puppeteer.** Playwright was already the
-  project's browser-test dependency (ADR 0001), so it adds no second browser
+  project's browser-test dependency (ADR 0019), so it adds no second browser
   stack and reuses the Chrome/Chromium install; Selenium and Puppeteer would
   each add another tool. Playwright is a runtime dependency only because the
   feature is requested explicitly.

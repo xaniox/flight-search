@@ -2,8 +2,8 @@
 
 Each client module reads the searches an API key has left with
 ``balance(api_key) -> int``: SerpApi from ``account.json``, SearchApi from
-``/api/v1/me`` (ADR 0001: the client layer sees request, mapping and
-failures). The request goes through the envelope the searches use, whose
+``/api/v1/me`` (ADR 0019: the client is the stable interface that sees
+request, mapping and failures). The request goes through the envelope the searches use, whose
 failures ``test_paid_providers`` holds; here only what the balance adds.
 ``urllib.request.urlopen`` is ``fake_paid.FakeHttp`` in every test; no test
 reaches a provider.

@@ -36,7 +36,7 @@ a build step before every release.
 Why: Flask serves the files as they are, so a Python install is the whole
 deployment. Vue's string templates give components and reactivity without a
 compiler step. Pure modules make keyboard and matrix logic testable in
-milliseconds instead of through Playwright (ADR 0001).
+milliseconds instead of through Playwright (ADR 0019).
 
 ## Considered options
 
