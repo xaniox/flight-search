@@ -32,6 +32,15 @@ uv run pytest -m e2e -n 4 tests/e2e/test_browser_oneway_matrix.py
 
 Locally pytest and Playwright run with `-n 4`; CI runs the same commands
 serially, in separate jobs.
+
+To look for untested branches and dead code, run coverage by hand; it is no
+check and has no threshold:
+
+```sh
+uv run pytest -n 4 --cov=flight_search --cov-branch --cov-report=term-missing:skip-covered
+node --test --experimental-test-coverage --test-coverage-exclude='tests/**' --test-coverage-exclude='**/vendor/**' tests/js
+```
+
 One job runs in CI only: on a pull request, `migrations` fails when a
 schema step under `src/flight_search/sql/migrations/` that is on `main`
 changed (AGENTS.md); add a new step instead.

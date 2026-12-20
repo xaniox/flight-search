@@ -21,3 +21,7 @@ results.json
 # Agent working notes; rule in AGENTS.md § Conventions.
 .superpowers/
 docs/superpowers/
+
+# Coverage data of a manual run (docs/development.md)
+.coverage
+.coverage.*
