@@ -30,9 +30,6 @@ class Region:
     within_km: float | None = None
 
 
-# Karlsruhe (city centre) — the home coordinate distances are measured from.
-KARLSRUHE = Coordinate(49.013, 8.404)
-
 DEFAULT_HOME_AIRPORTS = ("FKB", "STR", "SXB", "FRA")
 
 # The region europe: OurAirports' continent EU, which covers the European part

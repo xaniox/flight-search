@@ -6,10 +6,11 @@ from unittest.mock import Mock
 
 import pytest
 from fake_flights import fake_detail_results, use_provider
+from search_inputs import KARLSRUHE
 from test_web import AIRPORTS, app_for, start_search, wait_for_final_state
 
 from flight_search import web
-from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.leg_options import SearchCancelled
 from flight_search.oneway import run_oneway

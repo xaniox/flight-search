@@ -11,9 +11,10 @@ from datetime import date
 
 import pytest
 from airport_factory import airport
+from search_inputs import KARLSRUHE
 
 from flight_search import cli
-from flight_search.config import KARLSRUHE, Region
+from flight_search.config import Region
 from flight_search.destinations import DestinationChoice, select_destinations
 
 AIRPORTS = (

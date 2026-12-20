@@ -76,7 +76,7 @@ class RoundtripQuery:
     max_nights: int
     origins: tuple[str, ...]
     destination: DestinationChoice
-    center: Coordinate
+    center: Coordinate | None
     settings: SearchSettings
     max_requests: int
     depart_after: str | None = None
@@ -113,7 +113,7 @@ def resolve_roundtrip_destinations(
     origins: tuple[str, ...],
     choice: DestinationChoice,
     *,
-    center: Coordinate,
+    center: Coordinate | None,
     airport_loader: AirportLoader,
     warn_unknown_origins: bool = False,
 ) -> Selection:

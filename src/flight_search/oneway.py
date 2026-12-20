@@ -27,7 +27,6 @@ from flight_search.combine import (
     option_rank,
 )
 from flight_search.config import (
-    KARLSRUHE,
     WEEKDAY_NAMES,
     Coordinate,
     SearchSettings,
@@ -87,7 +86,8 @@ class OnewayQuery:
     depart_days: tuple[str, ...] = ()
     """Empty means every weekday."""
     destination: DestinationChoice = field(default_factory=DestinationChoice)
-    center: Coordinate = KARLSRUHE
+    center: Coordinate | None = None
+    """Where ``within_km`` counts from: the file's ``home``, if any."""
     depart_after: str | None = None
     depart_before: str | None = None
     airline_codes: tuple[str, ...] = ()

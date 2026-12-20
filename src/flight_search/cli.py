@@ -40,7 +40,6 @@ from flight_search.config import (
     DEFAULT_CURRENCY,
     DEFAULT_HOME_AIRPORTS,
     DEFAULT_LANGUAGE,
-    KARLSRUHE,
     Region,
     SearchSettings,
 )
@@ -774,7 +773,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
 
     for subparser in (roundtrip, oneway, airports):
         subparser.set_defaults(
-            center=settings.home or KARLSRUHE,
+            center=settings.home,
             regions=settings.regions,
             given=frozenset(),
             config_path=settings.path,
@@ -1607,15 +1606,15 @@ def _run_airports(args) -> int:
     table.add_column("City")
     table.add_column("Country")
     table.add_column("Airport")
-    table.add_column("km", justify="right")
+    # Distances need a centre; without ``home`` the column is left out.
+    center = args.center
+    if center is not None:
+        table.add_column("km", justify="right")
     for airport in selected:
-        table.add_row(
-            airport.iata,
-            display_city(airport),
-            airport.country,
-            airport.name,
-            f"{distance_km(airport, args.center):.0f}",
-        )
+        cells = [airport.iata, display_city(airport), airport.country, airport.name]
+        if center is not None:
+            cells.append(f"{distance_km(airport, center):.0f}")
+        table.add_row(*cells)
     console.print(f"{len(selected)} airports")
     console.print(table)
     return 0

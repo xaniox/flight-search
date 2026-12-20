@@ -68,15 +68,24 @@ def resolve_regions(
     return {name: known[name] for name in names}
 
 
-def in_region(airport: AirportInfo, region: Region, *, center: Coordinate) -> bool:
+def in_region(
+    airport: AirportInfo, region: Region, *, center: Coordinate | None
+) -> bool:
     """Whether ``airport`` lies on one of the region's continents, in one of
     its countries, or within its ``within_km`` of ``center``: the broad part of
-    the region, without the airports it names."""
+    the region, without the airports it names.
+
+    A region with ``within_km`` needs a ``center``; the config file refuses
+    one without ``home``.
+    """
+    if region.within_km is not None and center is None:
+        raise ValueError("A region with within_km needs a centre")
     return (
         airport.continent in region.continents
         or airport.country in region.countries
         or (
             region.within_km is not None
+            and center is not None
             and distance_km(airport, center) <= region.within_km
         )
     )
@@ -97,7 +106,7 @@ def select_destinations(
     choice: DestinationChoice,
     *,
     airports: tuple[AirportInfo, ...],
-    center: Coordinate,
+    center: Coordinate | None,
     origins: Iterable[str] = (),
 ) -> Selection:
     """The airports of ``choice``; ``center`` is where ``within_km`` counts from.

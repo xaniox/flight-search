@@ -6,9 +6,10 @@ import pytest
 from airport_factory import airport
 from cache_db import age, cache_file
 from fake_flights import fake_detail_results
+from search_inputs import KARLSRUHE
 
 from flight_search.airports import AirportInfo
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import SearchSettings
 from flight_search.dates import DatePair
 from flight_search.destinations import DestinationChoice
 from flight_search.fli_api import RequestBudget

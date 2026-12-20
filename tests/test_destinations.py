@@ -9,8 +9,9 @@ import inspect
 
 import pytest
 from airport_factory import airport
+from search_inputs import KARLSRUHE
 
-from flight_search.config import EUROPE, KARLSRUHE, Coordinate, Region
+from flight_search.config import EUROPE, Coordinate, Region
 from flight_search.destinations import (
     DestinationChoice,
     UnknownRegionError,

@@ -9,11 +9,13 @@ import pytest
 from airport_factory import airport
 
 from flight_search.airports import AirportInfo
-from flight_search.config import KARLSRUHE, SearchSettings
+from flight_search.config import Coordinate, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.oneway import OnewayError, OnewayQuery, prepare_oneway
 from flight_search.roundtrip import RoundtripError, RoundtripQuery, prepare_roundtrip
 
+# The tests' home coordinate, Karlsruhe city centre: where within_km counts from.
+KARLSRUHE = Coordinate(49.013, 8.404)
 TODAY = date(2026, 12, 1)
 ONEWAY_TODAY = date(2027, 4, 1)
 LISBON = AirportInfo(

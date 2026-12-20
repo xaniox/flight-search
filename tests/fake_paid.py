@@ -30,8 +30,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from airport_factory import airport
 from fake_flights import flight_leg, flight_option
+from search_inputs import KARLSRUHE
 
-from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.fallbacks import FallbackProvider, Fallbacks
 from flight_search.roundtrip import RoundtripQuery

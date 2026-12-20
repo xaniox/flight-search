@@ -54,8 +54,8 @@ missed-connection protection and no single-ticket open-jaw fare.
   ([Configuration](#configuration)).
 - `flight-search airports` lists the airports the same options select, e.g.
   `flight-search airports --region weekend` for an own region `weekend`
-  ([Configuration](#configuration)), with a km column measured from
-  Karlsruhe or the config file's `home`.
+  ([Configuration](#configuration)), with a km column measured from `home`
+  when the config file sets it.
 - `--countries` chooses from the worldwide dataset, e.g. `--countries IL`.
 - An airport, country or continent code the airport data does not know,
   whether from the command line or the config file, gives a warning such as
@@ -575,10 +575,13 @@ The config file `~/.config/flight-search/config.toml` (or
   list. `countries = ["IL", "LB", "JO"]` selects the airports of these
   countries worldwide, `continents = ["AF"]` those of a continent
   (OurAirports' codes `AF`, `AS`, `EU`, `NA`, `OC`, `SA`);
-  `within_km = 1200` selects every airport within that many km of `home`, or
-  of Karlsruhe without `home`; `airports = ["FAO", "TFS"]` names airports
-  like `--add-dest`, each fetched alone. A region with several keys unites
-  them. `home` also sets the km column of `flight-search airports`. Codes are
+  `within_km = 1200` selects every airport within that many km of `home`;
+  there is no built-in centre, so a region with `within_km` in a file without
+  `home` stops every command that reads the file with exit code 2.
+  `airports = ["FAO", "TFS"]` names airports like `--add-dest`, each fetched
+  alone. A region with several keys unites them. `home` also sets the km
+  column of `flight-search airports`; without `home` the list has no km
+  column. Codes are
   not checked against the airport data when the file is read; an unknown one
   warns per run ([Destinations](#destinations)).
 - A `region` of the file that names no known region stops `roundtrip`,

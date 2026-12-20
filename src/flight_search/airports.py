@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from importlib import resources
 
-from flight_search.config import KARLSRUHE, MEDIUM_LARGE, Coordinate
+from flight_search.config import MEDIUM_LARGE, Coordinate
 
 DATA_PACKAGE = "flight_search.data"
 AIRPORTS_FILE = "airports.csv"
@@ -205,8 +205,8 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * radius * math.asin(math.sqrt(a))
 
 
-def distance_km(airport: AirportInfo, center: Coordinate = KARLSRUHE) -> float:
-    """The great-circle distance from ``center`` (Karlsruhe by default)."""
+def distance_km(airport: AirportInfo, center: Coordinate) -> float:
+    """The great-circle distance from ``center``."""
     return haversine_km(center.lat, center.lon, airport.lat, airport.lon)
 
 
