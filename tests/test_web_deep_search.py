@@ -448,14 +448,14 @@ def test_cancel_after_the_last_fetch_reports_the_job_done(monkeypatch):
     cancel_url = f"{deep_url(path, LISBON)}/cancel"
     late = client.application.test_client()
     answers = []
-    original = web._SearchRun.action_progress
+    original = web._SearchRun.action_progress  # noqa: SLF001 - patches web._SearchRun
 
     def progress_then_cancel(self, city_key, done):
         original(self, city_key, done)
         if done == total:
             answers.append(late.post(cancel_url).status_code)
 
-    monkeypatch.setattr(web._SearchRun, "action_progress", progress_then_cancel)
+    monkeypatch.setattr(web._SearchRun, "action_progress", progress_then_cancel)  # noqa: SLF001 - patches web._SearchRun
 
     launch_all(client, path, LISBON)
 

@@ -357,7 +357,7 @@ def test_load_page_collects_every_booking_response():
     )
 
     bodies = asyncio.run(
-        BookingBrowser(SearchSettings(), settle=0)._load_page(
+        BookingBrowser(SearchSettings(), settle=0)._load_page(  # noqa: SLF001 - calls BookingBrowser._load_page
             page, make_item(), timeout=0.1
         )
     )
@@ -369,7 +369,7 @@ def test_load_page_returns_nothing_when_the_page_fails():
     page = FakePage(error=RuntimeError("bot check"))
 
     bodies = asyncio.run(
-        BookingBrowser(SearchSettings(), settle=0)._load_page(
+        BookingBrowser(SearchSettings(), settle=0)._load_page(  # noqa: SLF001 - calls BookingBrowser._load_page
             page, make_item(), timeout=0.1
         )
     )
