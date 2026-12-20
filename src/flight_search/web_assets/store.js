@@ -379,12 +379,12 @@ export const useStore = () => inject(storeKey);
 
 const cancelEstimates = new WeakMap();
 
-// The answer of the server to `fields` (with their `type`): an input error
+// The answer of the server to `fields` (with their `mode`): an input error
 // (400) with the form field it names, else a failure that does not hold the
 // search back. `searched` marks the answer to a search start.
 function answerOf(fields, error, searched = false) {
   return {
-    mode: fields.type,
+    mode: fields.mode,
     request: JSON.stringify(fields),
     searched,
     error: error.message,
@@ -397,7 +397,7 @@ function answerOf(fields, error, searched = false) {
 // its estimate concern.
 const estimateTarget = (fields) =>
   JSON.stringify([
-    fields.type,
+    fields.mode,
     ...destinationFields.map((name) => fields[name]),
   ]);
 
@@ -566,7 +566,7 @@ export async function submitSearch(store, fields, confirmCancellation) {
 
   if (store.runs[mode]) store.runs[mode].warnings = null;
   const controller = new AbortController();
-  const started = startSearch({ type: mode, ...fields });
+  const started = startSearch({ mode, ...fields });
   const job = { mode, controller, started };
   activeSearches.set(store, job);
   store.active = { mode };
@@ -608,7 +608,7 @@ export async function submitSearch(store, fields, confirmCancellation) {
     if (error.status === 400) {
       const current = searchFields(store.forms[mode], mode);
       if (JSON.stringify(current) === JSON.stringify(fields))
-        store.answer = answerOf({ type: mode, ...fields }, error, true);
+        store.answer = answerOf({ mode, ...fields }, error, true);
       store.statuses[mode] = { ...hiddenStatus };
     } else setStatus(store, mode, 'Search failed', error.message, null, true);
   } finally {

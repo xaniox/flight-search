@@ -246,7 +246,7 @@ def test_the_browser_answers_an_unusable_cache_with_its_path_and_runs_nothing(
     client, _ = cached_client(tmp_path)
     cache_file(tmp_path).write_bytes(GARBAGE)
 
-    response = client.post(endpoint, json={"type": "roundtrip"})
+    response = client.post(endpoint, json={"mode": "roundtrip"})
 
     body = response.get_json()
     if response.status_code == 202:
@@ -263,7 +263,7 @@ def test_a_deep_search_answers_an_unusable_cache_and_starts_once_it_is_fixed(
 ):
     recording(monkeypatch)
     client, _ = cached_client(tmp_path)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     assert wait_for_final_state(client, path)["status"] == "done"
     set_aside(tmp_path, "healthy")
     cache_file(tmp_path).write_bytes(GARBAGE)
@@ -288,7 +288,7 @@ def test_a_deep_search_of_a_kept_run_opens_its_own_store(monkeypatch, tmp_path):
     recording(monkeypatch)
     slow_close(monkeypatch)
     client, _ = cached_client(tmp_path)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     assert wait_for_final_state(client, path)["status"] == "done"
     assert sidecars(tmp_path) == []
     set_aside(tmp_path, "first")
@@ -305,12 +305,12 @@ def test_a_cache_file_renamed_between_two_browser_runs_is_created_anew(
 ):
     recorder = recording(monkeypatch)
     client, _ = cached_client(tmp_path)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     assert wait_for_final_state(client, path)["status"] == "done"
     first = set_aside(tmp_path, "first")
     fetched = len(recorder.calls)
 
-    again = start_search(client, type="roundtrip")
+    again = start_search(client, mode="roundtrip")
     assert wait_for_final_state(client, again)["status"] == "done"
 
     assert cache_file(tmp_path).is_file()
@@ -325,7 +325,7 @@ def test_a_failing_close_after_a_browser_run_keeps_its_result(
     recording(monkeypatch)
     failing_close(monkeypatch)
     client, start = cached_client(tmp_path)
-    fields = {"type": kind}
+    fields = {"mode": kind}
     if kind == "oneway":
         fields["end"] = (start + timedelta(days=3)).isoformat()
 
@@ -359,11 +359,11 @@ def test_two_parallel_browser_runs_log_their_own_cache_statistics(
     client, start = cached_client(tmp_path)
 
     first = start_search(
-        client, type="oneway", end=(start + timedelta(days=3)).isoformat()
+        client, mode="oneway", end=(start + timedelta(days=3)).isoformat()
     )
     try:
         assert blocked.wait(5)
-        second = start_search(client, type="roundtrip")
+        second = start_search(client, mode="roundtrip")
         assert wait_for_final_state(client, second)["status"] == "done"
     finally:
         release.set()
@@ -395,7 +395,7 @@ def test_a_deep_search_ending_on_a_store_error_keeps_what_it_fetched(
 ):
     recording(monkeypatch, lisbon_alone_cheaper)
     client, start = cached_client(tmp_path)
-    fields = {"type": kind}
+    fields = {"mode": kind}
     if kind == "oneway":
         fields["end"] = (start + timedelta(days=3)).isoformat()
     path = start_search(client, **fields)

@@ -117,7 +117,7 @@ def test_parallel_oneway_jobs_keep_both_city_updates_when_one_is_cancelled(monke
 
     use_provider(monkeypatch, transport)
     path = start_search(
-        client, type="oneway", end=(start + timedelta(days=3)).isoformat()
+        client, mode="oneway", end=(start + timedelta(days=3)).isoformat()
     )
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
@@ -179,7 +179,7 @@ def test_roundtrip_search_all_days_finds_a_pair_that_discovery_did_not_see(monke
         return fake_detail_results(origins, destinations, travel_date, *args, **kwargs)
 
     use_provider(monkeypatch, transport)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
     before = initial["result"]
@@ -218,7 +218,7 @@ def test_roundtrip_pair_check_estimates_two_requests_and_confirms_the_pair(
 ):
     client, start = browser_client()
     use_provider(monkeypatch, fake_detail_results)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
     before = initial["result"]
@@ -265,7 +265,7 @@ def test_roundtrip_pair_check_rejects_a_pair_the_date_rules_exclude(monkeypatch)
         return fake_detail_results(*args, **kwargs)
 
     use_provider(monkeypatch, transport)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
     before = initial["result"]
@@ -300,7 +300,7 @@ def test_roundtrip_pair_check_rejects_a_pair_the_date_rules_exclude(monkeypatch)
 def finished_roundtrip(monkeypatch, transport=fake_detail_results):
     client, _ = browser_client()
     use_provider(monkeypatch, transport)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
     return client, path, initial["result"]
@@ -480,7 +480,7 @@ def finished_oneway(monkeypatch, failing):
         return fake_detail_results(origins, destinations, travel_date, *args, **kwargs)
 
     use_provider(monkeypatch, transport)
-    path = start_search(client, type="oneway", end=days[-1].isoformat())
+    path = start_search(client, mode="oneway", end=days[-1].isoformat())
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
     return client, path, initial

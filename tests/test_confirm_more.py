@@ -314,7 +314,7 @@ def test_deep_search_endpoint_confirms_the_next_candidates_of_one_city(finished)
         "currency",
         "adults",
         "revision",
-        "type",
+        "mode",
         "query",
         "v",
         "priced",
@@ -324,7 +324,7 @@ def test_deep_search_endpoint_confirms_the_next_candidates_of_one_city(finished)
         "matrix",
         "actions",
     }
-    assert after["type"] == before["type"] == "roundtrip"
+    assert after["mode"] == before["mode"] == "roundtrip"
     assert after["query"] == before["query"]
     for field in ("v", "origins", "axis"):
         assert after[field] == before[field]

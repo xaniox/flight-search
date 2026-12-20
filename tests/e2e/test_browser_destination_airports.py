@@ -54,7 +54,7 @@ def search_with_destinations(
     assert response.status == 202, response.text()
     body = response.request.post_data_json
     assert body is not None
-    assert body["type"] == mode
+    assert body["mode"] == mode
     assert body["region"] == []
     assert body["countries"] == countries
     assert body["dest"] == airports

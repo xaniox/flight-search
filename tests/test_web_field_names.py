@@ -48,7 +48,7 @@ def test_old_field_names_are_unknown_search_fields(fetch, mode, name):
     runner = Mock()
     client = app_for(runner).test_client()
 
-    answer = rejected(client, {"type": mode, name: OLD_NAMES[name]})
+    answer = rejected(client, {"mode": mode, name: OLD_NAMES[name]})
 
     assert answer["error"] == f"Unknown search field: {name}."
     runner.assert_not_called()
@@ -60,7 +60,7 @@ def test_max_requests_is_an_unknown_search_field(fetch):
     runner = Mock()
     client = app_for(runner).test_client()
 
-    answer = rejected(client, {"type": "roundtrip", "max_requests": 100})
+    answer = rejected(client, {"mode": "roundtrip", "max_requests": 100})
 
     assert answer["error"] == "Unknown search field: max_requests."
     runner.assert_not_called()
@@ -72,7 +72,7 @@ def test_catalog_defaults_are_a_valid_request_body():
     client = client_for(Mock())
     defaults = client.get("/api/catalogs").get_json()["defaults"]
 
-    estimate = client.post("/api/estimate", json={"type": "roundtrip", **defaults})
+    estimate = client.post("/api/estimate", json={"mode": "roundtrip", **defaults})
 
     assert estimate.status_code == 200, estimate.get_json()
 
@@ -99,10 +99,10 @@ def test_invalid_airline_code_is_reported_under_the_api_field_name(
     runner = Mock()
     client = app_for(runner).test_client()
     if len(sentences) > 1:
-        plain = client.post("/api/estimate", json={"type": mode}).get_json()
+        plain = client.post("/api/estimate", json={"mode": mode}).get_json()
         sentences = [*sentences, *(f"{w}." for w in plain["warnings"])]
 
-    answer = rejected(client, {"type": mode, "airlines": airlines})
+    answer = rejected(client, {"mode": mode, "airlines": airlines})
 
     assert answer == {"error": " ".join(sentences), "field": "airlines"}
     runner.assert_not_called()
@@ -115,7 +115,7 @@ def test_an_unknown_region_is_reported_at_the_destination_field(fetch, mode):
     runner = Mock()
     client = app_for(runner).test_client()
 
-    answer = rejected(client, {"type": mode, "region": ["europe", "nowhere"]})
+    answer = rejected(client, {"mode": mode, "region": ["europe", "nowhere"]})
 
     assert answer == {
         "error": "Unknown region nowhere. Known regions: europe, transatlantic.",

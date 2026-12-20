@@ -5,7 +5,7 @@ import {
   updateEstimate,
 } from '../../src/flight_search/web_assets/store.js';
 
-const FIELDS = { type: 'roundtrip', max_nights: 2 };
+const FIELDS = { mode: 'roundtrip', max_nights: 2 };
 
 // Runs `body` with `answer` as fetch and mocked timers.
 async function withFetch(answer, body) {
@@ -136,7 +136,7 @@ test('a pending estimate makes the shown one stale only for another mode or dest
         [{ max_nights: 5, start: '2027-01-02' }, false],
         [{ countries: ['GR'] }, true],
         [{ dest: ['LIS'] }, true],
-        [{ type: 'oneway' }, true],
+        [{ mode: 'oneway' }, true],
       ]) {
         updateEstimate(store, { ...shown, ...edit });
         assert.equal(store.estimatePending, true);

@@ -95,7 +95,7 @@ def test_submitting_in_the_other_mode_asks_before_stopping_the_active_search(
     finish_roundtrip = False
 
     def start(route):
-        mode = route.request.post_data_json["type"]
+        mode = route.request.post_data_json["mode"]
         starts.append(mode)
         route.fulfill(status=202, json={"id": mode})
 
