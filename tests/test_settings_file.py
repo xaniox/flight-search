@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from airport_factory import airport
 
-from flight_search import cli
+from flight_search import cli, store
 
 MUC_LAT, MUC_LON = 48.354, 11.786
 
@@ -657,7 +657,7 @@ def test_help_shows_the_cache_dir_from_the_file(capsys, xdg_config_home):
     assert _run(["roundtrip", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
     assert f"(default: {Path('~/fs-cache').expanduser()})" in out
-    assert "~/.local/share/flight-search" not in out
+    assert str(store.default_data_dir()) not in out
 
 
 def _help_option_line(help_text: str, option: str) -> str:
@@ -732,7 +732,7 @@ def test_help_without_a_file_keeps_the_builtin_defaults(capsys, xdg_config_home)
     capsys.readouterr()
     assert _run(["roundtrip", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
-    assert "(default: ~/.local/share/flight-search)" in out
+    assert f"(default: {store.default_data_dir()})" in out
     # On without a file: the cache and both paid providers' fallbacks.
     on = re.findall(r"(--[\w-]+), --no-[\w-]+ [^()]*\(default: True\)", out)
     assert sorted(on) == ["--cache", "--searchapi-fallback", "--serpapi-fallback"]

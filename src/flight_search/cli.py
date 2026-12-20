@@ -445,7 +445,10 @@ def _add_output_and_cache_options(
         help=(
             "Cache directory (default: %(default)s)."
             if "cache_dir" in settings.options
-            else "Cache directory (default: ~/.local/share/flight-search)."
+            # The folder in effect, $XDG_DATA_HOME included; % is argparse's.
+            else f"Cache directory (default: {store.default_data_dir()}).".replace(
+                "%", "%%"
+            )
         ),
     )
     parser.add_argument(
@@ -519,7 +522,10 @@ def _add_paid_provider_options(
             type=_non_negative_int,
             default=table.max_requests,
             metavar="N",
-            help=f"Paid {name} requests per run at most (default: %(default)s).",
+            help=(
+                f"Paid {name} requests per run and per deep search at most "
+                "(default: %(default)s)."
+            ),
         )
 
 
