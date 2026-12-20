@@ -8,7 +8,7 @@ Google Flights returns departure and arrival as local times without a time
 zone. The browser shows the stay at the destination, which needs local times
 turned into instants across time zones and DST switches. The airport
 snapshot ([ADR 0008](0008-airport-data-snapshot.md)) carries coordinates but
-no time zone. Tests and the first start must work offline.
+no time zone. The time zones ship with the package like the airports.
 
 ## Decision
 
@@ -20,8 +20,8 @@ no time zone. Tests and the first start must work offline.
   offset is taken as it is; a local time without one that is ambiguous,
   falls into a DST gap or has an unverified zone gives an unknown stay.
 
-Why: an airport table with a plausibility check is small, offline and
-sufficient; an unknown stay is honest where a guessed one would mislead.
+Why: an airport table with a plausibility check is small, ships with the
+package and is sufficient; an unknown stay is honest where a guessed one would mislead.
 
 ## Considered options
 

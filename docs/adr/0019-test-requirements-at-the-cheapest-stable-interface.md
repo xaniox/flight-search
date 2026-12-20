@@ -30,8 +30,8 @@ rewriting tests, and reviews argued about layers instead of requirements.
   test. A finding that removes, merges or renames a test needs no regression
   path; it names where each contract stays guarded.
 - A rare case gets a test only if it would really hurt in use.
-- Automated tests stay offline and isolate their state, so each case runs
-  alone and in parallel. They wait on events, not on time.
+- Automated tests send no request to Google or a paid provider, download
+  nothing and isolate their state, so each case runs alone and in parallel. They wait on events, not on time.
 - pytest runs in parallel with pytest-xdist processes, because the provider
   fakes patch module state for the whole process (`tests/conftest.py`).
 - Browser defects that only Safari shows run in WebKit inside the normal e2e

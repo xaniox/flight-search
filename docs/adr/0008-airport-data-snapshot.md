@@ -6,8 +6,8 @@
 
 Every search starts from a set of airports: regions, countries, a region's
 radius, city grouping for open jaw, and display names. Google Flights
-(through fli) can query only airports in fli's airport enum. Tests and the
-first start must work offline. User view:
+(through fli) can query only airports in fli's airport enum. The data ships
+with the package, so neither a search nor a test downloads it. User view:
 [Airport data](../behaviour.md#airport-data).
 
 ## Decision
@@ -28,8 +28,8 @@ first start must work offline. User view:
 - **Filter the snapshot to Europe at refresh time.** Was built and replaced:
   `--countries` and own regions outside Europe then find nothing.
 - **Exception lists per airport.** Hide the rule behind single codes.
-- **Download airport data at runtime.** Breaks offline start and
-  reproducible tests.
+- **Download airport data at runtime.** Adds a download to a search and
+  makes tests depend on a changing source.
 
 ## Consequences
 

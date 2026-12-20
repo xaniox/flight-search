@@ -49,7 +49,7 @@ jobs:
       - run: uv run pytest -m e2e
 
   migrations:
-    # A schema step on main never changes (AGENTS.md); a pull request may
+    # A schema step on main never changes; a pull request may
     # only add steps under sql/migrations/.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
