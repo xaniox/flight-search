@@ -130,8 +130,8 @@ class OnewayDeepSearch:
                 break
             # A failed fetch does not end the job, unlike a round trip, whose
             # pairs need both legs. The city's cell for that day shows the
-            # failure unless another of its airports found a flight (ADR 0010),
-            # and nothing fetched is dropped.
+            # failure unless another of its airports found a flight, and
+            # nothing fetched is dropped.
             outcomes.append((day, code, outcome))
             progress(done)
         return outcomes

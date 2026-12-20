@@ -840,8 +840,8 @@ def _destination_query(args) -> dict:
     """The destination options in the JSON ``query``, alike in both modes.
 
     ``regions`` are the chosen regions, None when none is chosen. The
-    ``--dest`` codes go under ``dest``, as ``destinations`` names every
-    resolved target in the core (ADR 0007).
+    ``--dest`` codes keep the option's name ``dest``, because
+    ``destinations`` already names every resolved target in the core.
     """
     return {
         "regions": list(_destination_choice(args).regions) or None,
