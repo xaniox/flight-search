@@ -67,8 +67,7 @@ suppresses the one rule with its reason on the same line:
 
 ## Review fixes
 
-Reviews follow the [review policy](review-policy.md): every finding states its
-Likelihood, Severity and Risk Score, and only blocking findings gate the merge.
+Reviews follow the [review policy](review-policy.md).
 
 After `git commit --fixup=<sha>`, squash without an editor:
 `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>`.
