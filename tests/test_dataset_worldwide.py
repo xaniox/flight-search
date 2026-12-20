@@ -1,7 +1,9 @@
 """The shipped dataset is worldwide; the region europe within it."""
 
+from search_inputs import KARLSRUHE
+
 from flight_search.airports import build_city_groups, load_airports
-from flight_search.config import EUROPE, KARLSRUHE
+from flight_search.config import EUROPE
 from flight_search.destinations import DestinationChoice, in_region, select_destinations
 
 

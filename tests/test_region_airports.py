@@ -2,8 +2,9 @@
 
 import pytest
 from airport_factory import airport as _airport
+from search_inputs import KARLSRUHE
 
-from flight_search.config import EUROPE, KARLSRUHE
+from flight_search.config import EUROPE
 from flight_search.destinations import in_region
 
 

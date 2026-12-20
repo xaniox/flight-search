@@ -1,12 +1,12 @@
 import pytest
 from airport_factory import airport
+from search_inputs import KARLSRUHE
 
 from flight_search.airports import (
     AirportInfo,
     build_city_groups,
     load_airports,
 )
-from flight_search.config import KARLSRUHE
 from flight_search.destinations import DestinationChoice, select_destinations
 from flight_search.fli_api import MAX_AIRPORTS_PER_REQUEST
 from flight_search.roundtrip import MAX_ROUNDTRIP_ORIGINS

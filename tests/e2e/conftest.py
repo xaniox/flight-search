@@ -22,9 +22,10 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
 from local_test_server import FlightGates, local_server
+from search_inputs import KARLSRUHE
 
 from flight_search import web
-from flight_search.config import KARLSRUHE, Region, SearchSettings
+from flight_search.config import Region, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app

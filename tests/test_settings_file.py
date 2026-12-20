@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from airport_factory import airport
+from search_inputs import KARLSRUHE
 
 from flight_search import cli, store
 
@@ -40,6 +41,7 @@ AIRPORTS = (
 ALL_MEDIUM = {a.iata for a in AIRPORTS if a.type != "small_airport"}
 
 LEVANT = '[regions.levant]\ncountries = ["IL", "LB", "JO"]\n'
+KA_HOME = f"home = {{ lat = {KARLSRUHE.lat}, lon = {KARLSRUHE.lon} }}\n"
 
 
 class FrozenDate(date):
@@ -190,14 +192,17 @@ def test_config_exclude_countries_list_becomes_the_default(
 
 
 def test_config_region_becomes_the_default(monkeypatch, xdg_config_home):
-    _write_config(xdg_config_home, 'region = "near"\n[regions.near]\nwithin_km = 100\n')
+    _write_config(
+        xdg_config_home, KA_HOME + 'region = "near"\n[regions.near]\nwithin_km = 100\n'
+    )
     assert _destination_codes(monkeypatch, "--origin", "FRA") == {"FKB"}
 
 
 def test_the_files_region_and_countries_unite(monkeypatch, xdg_config_home):
     _write_config(
         xdg_config_home,
-        'region = "near"\ncountries = ["JO"]\n[regions.near]\nwithin_km = 100\n',
+        KA_HOME
+        + 'region = "near"\ncountries = ["JO"]\n[regions.near]\nwithin_km = 100\n',
     )
     assert _destination_codes(monkeypatch, "--origin", "FRA") == {"FKB", "AMM"}
 
@@ -262,11 +267,11 @@ MUC_HOME = f"home = {{ lat = {MUC_LAT}, lon = {MUC_LON} }}\n"
 
 @pytest.mark.parametrize(
     ("config", "expected"),
-    [(MUC_HOME, {"MUC", "AGB"}), ('currency = "USD"\n', {"FKB"})],
-    ids=["home", "karlsruhe"],
+    [(MUC_HOME, {"MUC", "AGB"}), (KA_HOME, {"FKB"})],
+    ids=["munich", "karlsruhe"],
 )
 @pytest.mark.parametrize("command", ["roundtrip", "oneway", "airports"])
-def test_within_km_is_measured_from_home_or_karlsruhe(
+def test_within_km_is_measured_from_home(
     monkeypatch, capsys, xdg_config_home, config, expected, command
 ):
     _write_config(xdg_config_home, config + "[regions.weekend]\nwithin_km = 100\n")
@@ -292,6 +297,29 @@ def test_config_home_moves_the_km_column_of_the_airports_command(
     rows = _listed(capsys, "--dest", "MUC,FKB")
     assert rows["MUC"] == "0"
     assert 250 < float(rows["FKB"]) < 300
+
+
+def test_without_home_the_airports_command_leaves_out_the_km_column(
+    capsys, xdg_config_home
+):
+    capsys.readouterr()
+    assert _run(["airports", "--dest", "MUC,FKB"]) == 0
+    header = next(
+        line.split() for line in capsys.readouterr().out.splitlines() if "IATA" in line
+    )
+    assert header == ["IATA", "City", "Country", "Airport"]
+
+
+@pytest.mark.parametrize("command", ["roundtrip", "oneway", "airports", "web"])
+def test_within_km_without_home_ends_with_exit_2_naming_the_file(
+    capsys, xdg_config_home, command
+):
+    path = _write_config(xdg_config_home, "[regions.near]\nwithin_km = 100\n")
+    code, message = _error(capsys, [command])
+    assert code == 2
+    assert str(path) in message
+    assert "within_km" in message
+    assert "'home'" in message
 
 
 @pytest.mark.parametrize(

@@ -5,10 +5,11 @@ from unittest.mock import Mock
 import pytest
 import waitress
 from airport_factory import airport
+from search_inputs import KARLSRUHE
 from test_web import start_search, wait_for_final_state
 
 from flight_search import cli, web
-from flight_search.config import BUILT_IN_REGIONS, KARLSRUHE, Region, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, Region, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app

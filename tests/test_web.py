@@ -5,9 +5,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from airport_factory import airport
+from search_inputs import KARLSRUHE
 
 from flight_search.combine import FlightOption, Itinerary, LegInfo
-from flight_search.config import EUROPE, KARLSRUHE, Region, SearchSettings
+from flight_search.config import EUROPE, Region, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 

@@ -16,6 +16,7 @@ import pytest
 from airport_factory import airport
 from cache_db import age
 from fake_flights import fake_detail_results, use_provider
+from search_inputs import KARLSRUHE
 from test_cli_golden import BASE_ARGS, REGION_ARGS, offline  # noqa: F401
 from test_confirm_more import (
     BARCELONA,
@@ -32,7 +33,7 @@ from test_web_deep_search import deep_url, launch_all, wait_for_completion
 
 from flight_search import cli, detail, leg_options, roundtrip
 from flight_search.airports import build_city_groups
-from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, SearchSettings
 from flight_search.deep_search import deep_search_choices, plan_deep_search
 from flight_search.destinations import DestinationChoice
 from flight_search.discover import run_discovery
