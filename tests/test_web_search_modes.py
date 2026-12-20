@@ -31,7 +31,7 @@ def test_oneway_estimate_and_job_use_the_same_days_and_warn_without_a_budget(
     )
     days = 12
     fields = {
-        "type": "oneway",
+        "mode": "oneway",
         "start": start.isoformat(),
         "end": (start + timedelta(days=days - 1)).isoformat(),
         "region": [],
@@ -56,7 +56,7 @@ def test_oneway_estimate_and_job_use_the_same_days_and_warn_without_a_budget(
     state = wait_for_final_state(client, path)
 
     assert state["status"] == "done", state
-    assert state.get("type", state["result"].get("type")) == "oneway"
+    assert state.get("mode", state["result"].get("mode")) == "oneway"
     assert fetch.call_count == days
     assert {call.args[2] for call in fetch.call_args_list} == {
         start + timedelta(days=i) for i in range(days)
@@ -75,9 +75,9 @@ def test_oneway_estimate_and_job_use_the_same_days_and_warn_without_a_budget(
 @pytest.mark.parametrize(
     ("fields", "invalid_field"),
     [
-        ({"type": "oneway", "min_nights": 2}, "min_nights"),
-        ({"type": "oneway", "return_days": ["sun"]}, "return_days"),
-        ({"type": "oneway", "return_depart_after": "10:00"}, "return_depart_after"),
+        ({"mode": "oneway", "min_nights": 2}, "min_nights"),
+        ({"mode": "oneway", "return_days": ["sun"]}, "return_days"),
+        ({"mode": "oneway", "return_depart_after": "10:00"}, "return_depart_after"),
     ],
 )
 def test_start_and_estimate_reject_fields_not_supported_by_the_mode(
@@ -166,8 +166,8 @@ def test_cancel_stops_queued_fetches_and_discards_the_main_search_result(
         airport_loader=lambda *, include_small: AIRPORTS,
         cache_enabled=False,
     ).test_client()
-    # Keep exercising untyped legacy starts while covering the typed choice.
-    path = start_search(client, **({"type": mode} if mode == "oneway" else {}))
+    # Keep exercising starts without a mode while covering the chosen mode.
+    path = start_search(client, **({"mode": mode} if mode == "oneway" else {}))
 
     try:
         assert entered.wait(5), client.get(path).get_json()

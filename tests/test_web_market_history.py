@@ -54,7 +54,7 @@ def history_client(monkeypatch, tmp_path, *, cache_enabled=True):
     monkeypatch.setattr(market_compare, "load_markets", lambda: (MARKET_DE, MARKET_US))
     monkeypatch.setattr(market_compare, "BookingBrowser", FakeBookingBrowser)
     client = app.test_client()
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     state = wait_for_final_state(client, path)
     assert state["status"] == "done", state
     return client, path, state["result"]["pairs"][0], recorder

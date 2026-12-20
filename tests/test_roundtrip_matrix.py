@@ -74,7 +74,7 @@ def test_roundtrip_matrix_keeps_estimates_per_outbound_origin_and_prefers_checke
         ),
         cache_enabled=False,
     ).test_client()
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     state = wait_for_final_state(client, path)
 
     assert state["status"] == "done", state

@@ -62,7 +62,7 @@ def client_for(cache_dir, query=None, airports=AIRPORTS, **options):
 
 
 def finished_result(client, search_type):
-    state = wait_for_final_state(client, start_search(client, type=search_type))
+    state = wait_for_final_state(client, start_search(client, mode=search_type))
     assert state["status"] == "done", state
     return state["result"]
 

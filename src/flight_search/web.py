@@ -90,7 +90,7 @@ class _SearchRun:
     def __init__(
         self,
         plan: RoundtripPlan | OnewayPlan,
-        search_type: str,
+        mode: str,
         per_city: int,
         max_requests: int,
     ) -> None:
@@ -98,7 +98,7 @@ class _SearchRun:
         self.loading = Lock()
         self.cancel = Event()
         self.plan = plan
-        self.type = search_type
+        self.mode = mode
         self.per_city = per_city
         self.max_requests = max_requests
         self._actions: dict[str, dict] = {}
@@ -110,7 +110,7 @@ class _SearchRun:
         self._revision = 0
         self._state: dict[str, Any] = {
             "status": "running",
-            "type": self.type,
+            "mode": self.mode,
             "phase": "Preparing",
             "done": 0,
             "total": 0,
@@ -151,12 +151,12 @@ class _SearchRun:
     ) -> None:
         with self._lock:
             if self.cancel.is_set() or state["status"] == "cancelled":
-                logger.debug("Search cancelled (%s)", self.type)
-                self._state = {"status": "cancelled", "type": self.type}
+                logger.debug("Search cancelled (%s)", self.mode)
+                self._state = {"status": "cancelled", "mode": self.mode}
                 return
             if "result" in state:
                 self._stamp_result(state["result"])
-            self._state = {**state, "type": self.type}
+            self._state = {**state, "mode": self.mode}
             self._outbound = outbound
             self.result = result_source
 
@@ -317,7 +317,7 @@ class _SearchRun:
 
     def _stamp_result(self, payload: dict) -> None:
         self._revision += 1
-        payload.update(revision=self._revision, type=self.type, query=self.query)
+        payload.update(revision=self._revision, mode=self.mode, query=self.query)
 
     def booking_url(self, outbound_id: str, return_id: str) -> str | None:
         with self._lock:
@@ -494,11 +494,11 @@ def _parse_fields(
     defaults: RoundtripQuery,
     known_regions: Mapping[str, Region],
     *,
-    search_type: str,
+    mode: str,
 ) -> RoundtripQuery:
     changes = {}
     for name, value in fields.items():
-        if search_type == "oneway" and name in _ROUNDTRIP_FIELDS:
+        if mode == "oneway" and name in _ROUNDTRIP_FIELDS:
             raise ValueError(f"Unknown search field: {name}.")
         if name in _LIST_FIELDS or name in _DESTINATION_FIELDS:
             if not isinstance(value, list) or not all(
@@ -776,19 +776,19 @@ def create_app(
         fields = request.get_json(silent=True)
         if not isinstance(fields, dict):
             return jsonify(error="Send a JSON object with search fields."), 400
-        search_type = fields.pop("type", "roundtrip")
-        if search_type not in ("oneway", "roundtrip"):
-            return jsonify(error="Unknown search type."), 400
+        mode = fields.pop("mode", "roundtrip")
+        if mode not in ("oneway", "roundtrip"):
+            return jsonify(error="Unknown search mode."), 400
         try:
             today = date.today()
             query_defaults = current_defaults(today)
-            if search_type == "oneway":
+            if mode == "oneway":
                 query_defaults = replace(query_defaults, depart_days=())
             query = _parse_fields(
                 fields,
                 query_defaults,
                 known_regions,
-                search_type=search_type,
+                mode=mode,
             )
             plan = (
                 prepare_oneway(
@@ -797,7 +797,7 @@ def create_app(
                     airport_loader=airport_loader,
                     airline_source="airlines",
                 )
-                if search_type == "oneway"
+                if mode == "oneway"
                 else prepare_roundtrip(
                     query,
                     today=today,
@@ -831,7 +831,7 @@ def create_app(
         search_id = uuid4().hex
         run = _SearchRun(
             plan,
-            search_type,
+            mode,
             max(1, query.per_city),
             query.max_requests,
         )

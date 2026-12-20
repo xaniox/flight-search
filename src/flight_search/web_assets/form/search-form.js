@@ -162,7 +162,7 @@ export default {
             catalogForm.unknownMessages,
           ),
         ];
-        const request = { type: store.mode, ...fields.value };
+        const request = { mode: store.mode, ...fields.value };
         const check = JSON.stringify([request, findings]);
         if (check === checked) return;
         checked = check;
