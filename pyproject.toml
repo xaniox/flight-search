@@ -51,7 +51,7 @@ addopts = "-q -m 'not e2e'"
 markers = ["e2e: browser tests with Playwright, see docs/development.md"]
 
 [tool.ruff.lint]
-extend-select = ["TID251", "SLF001"]
+extend-select = ["TID251", "SLF001", "BLE001", "RUF100"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "fli".msg = "Import fli only in src/flight_search/fli_api.py (ADR 0018)."
