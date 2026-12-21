@@ -134,3 +134,139 @@ def test_index_check_detects_broken_examples(tmp_path, index, expected):
     (tmp_path / "INDEX.md").write_text(index)
     (tmp_path / "0001-a.md").write_text("# ADR 0001 · Same title\n")
     assert len(index_mismatches(tmp_path)) == expected
+
+
+ADR_FILE = re.compile(r"(\d{4})-.*\.md")
+ADR_STATUS = re.compile(
+    r"\*\*Status:\*\* (Proposed|Accepted|Superseded)\s*$", re.MULTILINE
+)
+ADR_SUPERSEDES = re.compile(r"\*\*Supersedes:\*\* \[?ADR (\d{4})")
+ADR_SUPERSEDED_BY = re.compile(r"\*\*Superseded by:\*\* \[?ADR (\d{4})")
+ADR_CITE = re.compile(r"\bADR\s+(\d{4})\b")
+ADR_SECTIONS = ("## Context", "## Decision", "## Considered options", "## Consequences")
+# docs/adr/TEMPLATE.md: "about 60 lines at most". A superseded ADR is history
+# and stays as it was, so the limit holds for the others.
+ADR_MAX_LINES = 60
+
+
+def adr_form_problems(root: Path, names: list[str]) -> list[str]:
+    """Status, sections, length and supersede links of docs/adr/INDEX.md."""
+    adrs = {}
+    for name in names:
+        if name.startswith("docs/adr/") and (m := ADR_FILE.fullmatch(name[9:])):
+            adrs[m.group(1)] = (name, (root / name).read_text(encoding="utf-8"))
+    problems = []
+    supersedes, superseded_by = {}, {}
+    for number, (name, text) in adrs.items():
+        lines = text.splitlines()
+        status = ADR_STATUS.search(text)
+        if status is None:
+            problems.append(f"{name}: no Status line")
+        if [line for line in lines if line in ADR_SECTIONS] != list(ADR_SECTIONS):
+            problems.append(f"{name}: sections not {ADR_SECTIONS}")
+        superseded = status is not None and status.group(1) == "Superseded"
+        if not superseded and len(lines) > ADR_MAX_LINES:
+            problems.append(f"{name}: {len(lines)} lines > {ADR_MAX_LINES}")
+        if m := ADR_SUPERSEDES.search(text):
+            supersedes[number] = m.group(1)
+        if m := ADR_SUPERSEDED_BY.search(text):
+            superseded_by[number] = m.group(1)
+        if (status is not None and status.group(1) == "Superseded") != (
+            number in superseded_by
+        ):
+            problems.append(f"{name}: status Superseded without Superseded by")
+    for new, old in supersedes.items():
+        if superseded_by.get(old) != new:
+            problems.append(f"ADR {new} supersedes ADR {old}, not linked back")
+    for old, new in superseded_by.items():
+        if supersedes.get(new) != old:
+            problems.append(f"ADR {old} superseded by ADR {new}, not linked back")
+    # A superseded ADR is cited only by itself, INDEX.md and its successor.
+    for name in names:
+        if name in ("docs/adr/INDEX.md", "tests/test_docs.py"):
+            continue
+        try:
+            text = (root / name).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, FileNotFoundError):
+            continue
+        for old in set(ADR_CITE.findall(text)) & superseded_by.keys():
+            if name not in (adrs[old][0], adrs.get(superseded_by[old], ("",))[0]):
+                problems.append(f"{name}: cites superseded ADR {old}")
+    return problems
+
+
+def test_adrs_keep_the_template_form():
+    assert adr_form_problems(ROOT, tracked_files(ROOT)) == []
+
+
+GOOD_ADR = (
+    "# ADR {n} · T\n\n**Status:** {status}\n\n{links}\n\n"
+    "## Context\n\n## Decision\n\n## Considered options\n\n## Consequences\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "other", "expected"),
+    [
+        (
+            GOOD_ADR.format(
+                n="0001", status="Superseded", links="**Superseded by:** ADR 0002"
+            ),
+            GOOD_ADR.format(
+                n="0002", status="Accepted", links="**Supersedes:** ADR 0001"
+            ),
+            "See ADR 0002.",
+            0,
+        ),
+        (
+            GOOD_ADR.format(n="0001", status="Accepted", links=""),
+            GOOD_ADR.format(
+                n="0002", status="Accepted", links="**Supersedes:** ADR 0001"
+            ),
+            "",
+            1,
+        ),
+        (
+            GOOD_ADR.format(n="0001", status="Superseded", links=""),
+            GOOD_ADR.format(n="0002", status="Done", links=""),
+            "",
+            2,
+        ),
+        (
+            GOOD_ADR.format(
+                n="0001", status="Superseded", links="**Superseded by:** ADR 0002"
+            ),
+            GOOD_ADR.format(
+                n="0002", status="Accepted", links="**Supersedes:** ADR 0001"
+            ),
+            "See ADR 0001.",
+            1,
+        ),
+        (
+            GOOD_ADR.format(
+                n="0001", status="Superseded", links="**Superseded by:** ADR 0002"
+            ),
+            GOOD_ADR.format(
+                n="0002", status="Accepted", links="**Supersedes:** ADR 0001"
+            ),
+            "See ADR\n0001.",
+            1,
+        ),
+        (
+            GOOD_ADR.format(n="0001", status="Accepted", links="").replace(
+                "## Decision\n\n## Considered options",
+                "## Considered options\n\n## Decision",
+            ),
+            GOOD_ADR.format(n="0002", status="Accepted", links="") + "x\n" * 60,
+            "",
+            2,
+        ),
+    ],
+)
+def test_adr_form_check_detects_broken_examples(tmp_path, old, new, other, expected):
+    (tmp_path / "docs" / "adr").mkdir(parents=True)
+    (tmp_path / "docs" / "adr" / "0001-a.md").write_text(old)
+    (tmp_path / "docs" / "adr" / "0002-b.md").write_text(new)
+    (tmp_path / "README.md").write_text(other)
+    names = ["docs/adr/0001-a.md", "docs/adr/0002-b.md", "README.md"]
+    assert len(adr_form_problems(tmp_path, names)) == expected
