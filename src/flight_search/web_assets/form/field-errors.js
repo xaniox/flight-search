@@ -9,7 +9,7 @@ const wholeNumber = 'Enter a whole number, 0 or more.';
 // The text of a control of `type` ('date', 'number' or 'time') with the
 // flags of `validity`; '' for a valid one. `beforeStart` marks an End date
 // below its `min`, the Start date, and reads like the error of the core.
-export function validityText(type, validity) {
+function validityText(type, validity) {
   if (type === 'date') {
     if (validity.rangeUnderflow && validity.beforeStart)
       return 'End date is before the start date.';

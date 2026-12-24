@@ -9,7 +9,7 @@ export const MATRIX_PREVIEW_SIZE = 15;
 
 // A row of cells `[status, price, extra]` with its cheapest price, confirmed
 // or estimated; Infinity without a price.
-export function matrixRow(key, cells, city = null) {
+function matrixRow(key, cells, city = null) {
   const minimum = Object.values(cells).reduce(
     (lowest, [, price]) =>
       typeof price === 'number' ? Math.min(lowest, price) : lowest,
@@ -41,7 +41,7 @@ export function matrixAxis(data, view) {
 
 // Each destination of one origin with its cheapest price, confirmed or
 // estimated, the cheapest first, a tie by name.
-export function matrixCityRows(data, origin) {
+function matrixCityRows(data, origin) {
   const byOrigin = data.matrix[origin];
   const cellsByCity = data.mode === 'roundtrip' ? byOrigin.overview : byOrigin;
   return data.cities
