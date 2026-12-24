@@ -35,4 +35,4 @@ package and is sufficient; an unknown stay is honest where a guessed one would m
 
 - `airportsdata` and `tzdata` are runtime dependencies.
 - Stays are DST correct; some airports show no stay.
-- Enforced by `tests/test_airport_timezones.py`.
+- Enforced by `tests/unit/test_airport_timezones.py`.

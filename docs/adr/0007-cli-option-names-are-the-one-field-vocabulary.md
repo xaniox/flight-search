@@ -47,5 +47,5 @@ flight-search, so old stored data has no users to protect.
   means renaming its link parameter, API field and, when its `dest` changes,
   its config key by hand; old links and saved forms then stop working.
 - The config defaults rely on argparse internals.
-- Enforced for input names by `tests/test_web_field_names.py`, for output
-  names by the JSON goldens of `tests/test_cli_golden.py`.
+- Enforced for input names by `tests/integration/test_form_input.py`, for output
+  names by the JSON goldens of `tests/integration/test_output.py`.

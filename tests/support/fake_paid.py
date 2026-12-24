@@ -22,23 +22,14 @@ import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from email.message import Message
-from pathlib import Path
 from typing import Any, Self
 from urllib.parse import parse_qs, urlsplit
 
-from airport_factory import airport
 from fake_flights import flight_leg, flight_option
-from search_inputs import KARLSRUHE
 
-from flight_search.config import BUILT_IN_REGIONS, EUROPE, SearchSettings
-from flight_search.destinations import DestinationChoice
-from flight_search.fallbacks import FallbackProvider, Fallbacks
-from flight_search.roundtrip import RoundtripQuery
-from flight_search.settings_file import ProviderSettings
 from flight_search.store import Provider
-from flight_search.web import create_app
 
 KEY = "sk-test-secret"
 OTHER_KEY = "sa-test-secret"
@@ -342,51 +333,3 @@ def paid_config(**tables: str) -> str:
         f'[{name}]\napi_key = "{keys[name]}"\n{lines}\n'
         for name, lines in tables.items()
     )
-
-
-def chain(*transports: Paid, max_requests: int = 10) -> Fallbacks:
-    """The fallbacks of ``transports`` in their order, each with ``max_requests``."""
-    return Fallbacks(
-        providers=tuple(
-            FallbackProvider(name=paid.name, transport=paid, max_requests=max_requests)
-            for paid in transports
-        )
-    )
-
-
-def paid_client(cache_dir: Path, providers: dict[str, ProviderSettings], **options):
-    """A Flask test client of the browser server with ``providers``.
-
-    It knows FRA, LIS (Lisbon) and PMI (Palma) and searches from FRA on the
-    Friday two weeks ahead; ``options`` go to ``create_app``.
-    """
-    start = date.today() + timedelta(days=14)
-    start += timedelta(days=(4 - start.weekday()) % 7)
-    airports = (
-        airport("FRA", municipality="Frankfurt"),
-        airport("LIS", "PT", municipality="Lisbon"),
-        airport("PMI", "ES", municipality="Palma"),
-    )
-    defaults = RoundtripQuery(
-        start=start.isoformat(),
-        end=start.isoformat(),
-        depart_days=("fri",),
-        return_days=("sun",),
-        min_nights=2,
-        max_nights=2,
-        origins=("FRA",),
-        destination=DestinationChoice(regions={"europe": EUROPE}),
-        center=KARLSRUHE,
-        settings=SearchSettings(currency="EUR"),
-        max_requests=10,
-        per_city=1,
-        concurrency=1,
-    )
-    return create_app(
-        defaults,
-        known_regions=BUILT_IN_REGIONS,
-        airport_loader=lambda: airports,
-        cache_dir=cache_dir,
-        providers=providers,
-        **options,
-    ).test_client()

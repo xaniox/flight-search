@@ -147,22 +147,3 @@ def fetch_times(directory: Path) -> set[datetime]:
         datetime.fromtimestamp(seconds, UTC)
         for (seconds,) in query(directory, "SELECT fetched_at FROM leg_fetch")
     }
-
-
-def age_rows(
-    directory: Path,
-    where: str = "1",
-    params: tuple = (),
-    by: timedelta = timedelta(days=2),
-) -> None:
-    """Move the fetches of the queries matching ``where`` back by ``by``.
-
-    ``where`` is a condition on the columns of ``leg_query``.
-    """
-    changed = execute(
-        directory,
-        "UPDATE leg_fetch SET fetched_at = fetched_at - ? "
-        f"WHERE query_id IN (SELECT id FROM leg_query WHERE {where})",
-        (int(by.total_seconds()), *params),
-    )
-    assert changed, "no cache fetch matched"

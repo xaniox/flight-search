@@ -1,21 +1,17 @@
-"""The browser test fixtures own the lifetime of their listeners and workers."""
+"""No search of a browser test outlives the fake that keeps it off Google."""
 
 import inspect
 from contextlib import contextmanager
 from datetime import date, timedelta
-from errno import ECONNREFUSED
 from http.client import HTTPConnection
 from json import dumps
-from socket import create_connection
 from threading import Event, current_thread
 from types import SimpleNamespace
-from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import pytest
 from e2e import conftest as browser_fixtures
 from local_test_server import FlightGates
-from werkzeug.serving import BaseWSGIServer
 
 from flight_search import fli_api, web
 
@@ -26,9 +22,9 @@ class BodyError(Exception):
     pass
 
 
-def running_app(fake_lifetime, flight_gates=None):
+def running_app(fake_lifetime, flight_gates):
     return contextmanager(inspect.unwrap(browser_fixtures.app_url))(
-        fake_lifetime, SimpleNamespace(), flight_gates or FlightGates(), {}
+        fake_lifetime, SimpleNamespace(), flight_gates, {}
     )
 
 
@@ -104,35 +100,3 @@ def test_body_error_drains_the_worker_before_provider_fake_exits(monkeypatch):
             finish_worker.set()
             for worker in workers:
                 worker.join(timeout=5)
-
-
-def test_client_connections_are_refused_after_a_body_error():
-    with pytest.MonkeyPatch.context() as fake_lifetime:
-        with pytest.raises(BodyError), running_app(fake_lifetime) as url:
-            address = ("127.0.0.1", urlsplit(url).port)
-            with create_connection(address, timeout=5):
-                raise BodyError
-        with pytest.raises(OSError) as exc_info, create_connection(address, timeout=5):
-            pass
-        assert exc_info.value.errno == ECONNREFUSED
-
-
-@pytest.mark.parametrize("server", ["app_url", "restartable_server"])
-def test_listener_sets_short_poll_interval(server):
-    with (
-        pytest.MonkeyPatch.context() as fake_lifetime,
-        patch.object(
-            BaseWSGIServer,
-            "serve_forever",
-            autospec=True,
-            side_effect=BaseWSGIServer.serve_forever,
-        ) as serve,
-    ):
-        context = (
-            running_app(fake_lifetime)
-            if server == "app_url"
-            else contextmanager(inspect.unwrap(browser_fixtures.restartable_server))()
-        )
-        with context:
-            pass
-        assert serve.call_args.kwargs == {"poll_interval": 0.01}

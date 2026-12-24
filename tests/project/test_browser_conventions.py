@@ -8,7 +8,7 @@ marked templates.
 import re
 from pathlib import Path
 
-WEB_ASSETS = Path(__file__).resolve().parent.parent / "src/flight_search/web_assets"
+WEB_ASSETS = Path(__file__).resolve().parents[2] / "src/flight_search/web_assets"
 
 TEMPLATE = re.compile(r"\btemplate:\s*")
 MARKED = re.compile(r"\btemplate:\s*/\* HTML \*/\s*`")
