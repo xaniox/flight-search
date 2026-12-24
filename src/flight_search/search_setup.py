@@ -8,6 +8,7 @@ from typing import Literal, Protocol
 
 from flight_search import fli_api
 from flight_search.airports import AirportInfo
+from flight_search.config import SearchSettings
 from flight_search.dates import DateError
 from flight_search.fallbacks import (
     PAID_CLIENTS,
@@ -71,6 +72,21 @@ def checked_clock(
     if not value:
         return None
     return checked(error, field, parse_clock, value)
+
+
+def checked_settings(
+    error: Callable[..., ValueError], settings: SearchSettings
+) -> SearchSettings:
+    """The request settings, checked as the transport will check them.
+
+    An invalid one is raised as ``error`` without a field, as the form shows
+    none of them.
+    """
+    try:
+        fli_api.validate_settings(settings)
+    except ValueError as exc:
+        raise error(str(exc)) from exc
+    return settings
 
 
 class AirlineError(SearchInputError):

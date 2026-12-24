@@ -35,6 +35,7 @@ from flight_search.search_setup import (
     check_known_airline,
     checked,
     checked_clock,
+    checked_settings,
     parse_airline_codes,
 )
 from flight_search.store import FlightStore
@@ -144,6 +145,7 @@ def prepare_roundtrip(
     airline_source: str = "airline_codes",
 ) -> RoundtripPlan:
     """Resolve inputs and estimate a search without creating resources or running it."""
+    settings = checked_settings(RoundtripError, query.settings)
     start = checked(RoundtripError, "start", parse_date, query.start)
     end = checked(RoundtripError, "end", parse_date, query.end)
     depart_days = checked(
@@ -253,7 +255,7 @@ def prepare_roundtrip(
         pairs=tuple(pairs),
         depart_window=depart_window,
         return_window=return_window,
-        settings=query.settings,
+        settings=settings,
         batch_size=batch_size,
         concurrency=max(1, query.concurrency),
         max_candidates=query.max_candidates,

@@ -13,7 +13,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
-from flight_search import fli_api
 from flight_search.airports import (
     AirportInfo,
     CityGroup,
@@ -60,6 +59,7 @@ from flight_search.search_setup import (
     check_known_airline,
     checked,
     checked_clock,
+    checked_settings,
     parse_airline_codes,
 )
 from flight_search.store import FlightStore, LegQuery, StoreError
@@ -179,15 +179,6 @@ def _origins(values: tuple[str, ...]) -> tuple[str, ...]:
     return origins
 
 
-def _settings(settings: SearchSettings) -> SearchSettings:
-    """The request settings, checked as the transport will check them."""
-    try:
-        fli_api.validate_settings(settings)
-    except ValueError as exc:
-        raise OnewayError(str(exc)) from exc
-    return settings
-
-
 def _dates(
     query: OnewayQuery, today: date
 ) -> tuple[date, date, frozenset[int], tuple[date, ...]]:
@@ -231,7 +222,7 @@ def prepare_oneway(
     airline_source: str = "airline_codes",
 ) -> OnewayPlan:
     """Validate the query and plan its fetches without sending a request."""
-    settings = _settings(query.settings)
+    settings = checked_settings(OnewayError, query.settings)
     start, end, depart_days, days = _dates(query, today)
     window = checked(
         OnewayError,
