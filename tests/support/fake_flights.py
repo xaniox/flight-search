@@ -17,7 +17,6 @@ leg back has a 10:15 and a 20:05 departure.
 
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from flight_search import fli_api
@@ -217,43 +216,3 @@ def fake_detail_results(
 def empty_detail_results(*args, **kwargs):
     """Google answers every request without a single flight."""
     return []
-
-
-def with_airline(option, code, name, *, price=None) -> FlightOption:
-    """``option`` sold and operated by another airline, at ``price`` if given."""
-    legs = tuple(
-        replace(leg, airline=code, airline_name=name, operating_airline=code)
-        for leg in option.legs
-    )
-    return replace(option, legs=legs, price=option.price if price is None else price)
-
-
-FAILING_BATCH = frozenset({"LIS", "PMI"})
-
-
-FAILING_DAY = date(2027, 3, 12)
-
-
-def failing_batch_detail_results(
-    origins,
-    destinations,
-    travel_date,
-    restrictions,
-    settings,
-    *,
-    return_date=None,
-    top_n=1,
-):
-    """Like ``fake_detail_results``, but the outbound discovery batch of exactly
-    LIS and PMI fails on 12 March 2027 (by codes and day, not by call order)."""
-    if set(destinations) == FAILING_BATCH and travel_date == FAILING_DAY:
-        raise RuntimeError("fake outage for this batch")
-    return fake_detail_results(
-        origins,
-        destinations,
-        travel_date,
-        restrictions,
-        settings,
-        return_date=return_date,
-        top_n=top_n,
-    )

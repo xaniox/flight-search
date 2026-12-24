@@ -40,5 +40,5 @@ without a second copy of the validation rules.
 - A new input rule reachable from the browser must name its field, or its
   error appears below the form.
 - New texts use British spelling and the terms of `docs/glossary.md`.
-- Enforced by `tests/test_web_field_errors.py` and
+- Enforced by `tests/integration/test_form_input.py` and
   `tests/js/field-errors.test.js`.

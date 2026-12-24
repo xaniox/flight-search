@@ -45,5 +45,5 @@ out of order, and the user's selection must survive each refresh.
   browser; changing its shape changes both sides.
 - A changed price is a new id; the selection then falls back to the city's
   best row.
-- Enforced by `tests/test_web_results.py` and the `node --test` suite in
+- Enforced by `tests/integration/test_results_view.py` and the `node --test` suite in
   `tests/js/`.

@@ -1,4 +1,4 @@
-"""Relative Markdown links resolve, and no private track identifier is checked in.
+"""Links and named test files exist, and no private track identifier is checked in.
 
 AGENTS.md asks for one place per fact and links between the documents; a
 renamed file must not leave a dead link. Track notes stay outside the
@@ -11,16 +11,17 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+TEST_FILE = re.compile(r"\btests/[\w/.-]+\.(?:py|js)\b")
 FORBIDDEN = re.compile(
     r"LOG-DECISION-|LOG-REQUIREMENT-|LOG-QUESTION-|design note|\.qaware-harness",
     re.IGNORECASE,
 )
 SCANNED_ROOTS = ("src/", "tests/", "docs/", ".github/")
 SCANNED_FILES = {"AGENTS.md", "README.md", "CLAUDE.md"}
-EXCLUDED = ("src/flight_search/web_assets/vendor/", "tests/test_docs.py")
+EXCLUDED = ("src/flight_search/web_assets/vendor/", "tests/project/test_docs.py")
 
 
 def tracked_files(root: Path) -> list[str]:
@@ -46,6 +47,11 @@ def dead_links(root: Path, names: list[str]) -> list[str]:
             path = target.split("#", 1)[0]
             if path and not ((root / name).parent / path).exists():
                 dead.append(f"{name}: {target}")
+        dead += [
+            f"{name}: {path}"
+            for path in TEST_FILE.findall(text)
+            if not (root / path).exists()
+        ]
     return dead
 
 
@@ -66,7 +72,7 @@ def track_identifiers(root: Path, names: list[str]) -> list[str]:
     return hits
 
 
-def test_relative_links_resolve():
+def test_links_and_named_test_files_exist():
     assert dead_links(ROOT, tracked_files(ROOT)) == []
 
 
@@ -79,6 +85,7 @@ def test_no_private_track_identifiers():
     [
         ("AGENTS.md", "See [ADR](docs/adr/0099-gone.md#why).", 1, 0),
         ("docs/a.md", "See [here](b.md#x) and [web](https://x.org/y).", 0, 0),
+        ("docs/a.md", "Enforced by `tests/unit/test_gone.py`.", 1, 0),
         ("src/x.py", "# see LOG-DECISION-7 and the Design Note", 0, 1),
         ("README.md", "Notes in .qaware-harness/tracks.", 0, 1),
     ],
@@ -183,7 +190,7 @@ def adr_form_problems(root: Path, names: list[str]) -> list[str]:
             problems.append(f"ADR {old} superseded by ADR {new}, not linked back")
     # A superseded ADR is cited only by itself, INDEX.md and its successor.
     for name in names:
-        if name in ("docs/adr/INDEX.md", "tests/test_docs.py"):
+        if name in ("docs/adr/INDEX.md", "tests/project/test_docs.py"):
             continue
         try:
             text = (root / name).read_text(encoding="utf-8")
