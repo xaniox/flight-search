@@ -89,9 +89,7 @@ PENDING: dict[str, dict[str, str]] = {
         "tests/test_web.py": POLLS_STATE,
         "tests/test_web_deep_search.py": POLLS_STATE,
     },
-    "private patch": {
-        "tests/test_settings_file.py": "patches cli._run_roundtrip",
-    },
+    "private patch": {},
     "class locator": {},
 }
 
