@@ -6,6 +6,7 @@ cache closes at the end of a job is in test_cache.py.
 
 from datetime import timedelta
 from threading import Event
+from unittest.mock import Mock
 
 import pytest
 from cache_db import age
@@ -69,6 +70,27 @@ def test_a_running_search_shows_its_progress_and_stops_at_a_cancel(
     assert len(asked) == sent
     late = client.post(deep_url(path, LISBON), json={"kind": "all"})
     assert late.status_code == 409
+
+
+@pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
+def test_a_failed_search_says_why_and_leaves_the_others_alone(monkeypatch, mode):
+    use_provider(monkeypatch, fake_detail_results)
+    client = web_client()
+    first = start_search(client, mode=mode)
+    first_state = wait_for_final_state(client, first)
+    assert first_state["status"] == "done"
+    use_provider(monkeypatch, Mock(side_effect=RuntimeError("fake outage")))
+
+    failed = start_search(client, mode=mode)
+
+    state = wait_for_final_state(client, failed)
+    assert state["status"] == "error"
+    assert "fake outage" in state["error"]
+    assert client.get(first).get_json() == first_state
+    deep = client.post(deep_url(failed, LISBON), json={"kind": "all"})
+    assert deep.status_code == 409
+    # The page would otherwise tell the user to wait.
+    assert "not finished" not in deep.get_json()["error"]
 
 
 @pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
