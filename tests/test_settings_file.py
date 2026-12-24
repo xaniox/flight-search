@@ -56,7 +56,7 @@ class _Stop(Exception):
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", lambda: AIRPORTS)
     monkeypatch.setattr(cli, "date", FrozenDate)
     # A wide, colourless console, so a long file path stays on one line.
     monkeypatch.setenv("COLUMNS", "1000")

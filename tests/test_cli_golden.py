@@ -62,7 +62,7 @@ KNOWN_COUNTRIES = tuple(
 )
 
 
-def load_golden_airports(include_small=False):
+def load_golden_airports():
     """The stand-in for ``cli.load_airports``: AIRPORTS and KNOWN_COUNTRIES."""
     return AIRPORTS + KNOWN_COUNTRIES
 

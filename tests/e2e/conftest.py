@@ -114,7 +114,7 @@ def app_url(monkeypatch, request, flight_gates, app_options):
     app = create_app(
         _defaults(**getattr(request, "param", {})),
         known_regions=REGIONS,
-        airport_loader=lambda *, include_small: AIRPORTS,
+        airport_loader=lambda: AIRPORTS,
         **options,
     )
     with local_server(
@@ -133,7 +133,7 @@ def restartable_server():
             _defaults(**changes),
             known_regions=REGIONS,
             search_runner=no_search,
-            airport_loader=lambda *, include_small: AIRPORTS,
+            airport_loader=lambda: AIRPORTS,
             cache_enabled=False,
         )
 

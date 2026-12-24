@@ -28,7 +28,7 @@ AIRPORTS = (
 
 @pytest.fixture(autouse=True)
 def fake_airports(monkeypatch):
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", lambda: AIRPORTS)
 
 
 # A code that looks like Rich markup is printed as it is, not parsed.

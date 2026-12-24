@@ -163,7 +163,7 @@ def test_cancel_stops_queued_fetches_and_discards_the_main_search_result(
         ),
         known_regions=BUILT_IN_REGIONS,
         search_runner=roundtrip_runner,
-        airport_loader=lambda *, include_small: AIRPORTS,
+        airport_loader=lambda: AIRPORTS,
         cache_enabled=False,
     ).test_client()
     # Keep exercising starts without a mode while covering the chosen mode.

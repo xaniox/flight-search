@@ -116,6 +116,6 @@ def oneway_error(today=ONEWAY_TODAY, **changes) -> OnewayError:
         prepare_oneway(
             OnewayQuery(**values),
             today=today,
-            airport_loader=lambda *, include_small: CATALOGUE,
+            airport_loader=lambda: CATALOGUE,
         )
     return caught.value

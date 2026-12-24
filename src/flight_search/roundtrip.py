@@ -117,7 +117,7 @@ def resolve_roundtrip_destinations(
     airport_loader: AirportLoader,
     warn_unknown_origins: bool = False,
 ) -> Selection:
-    airports = airport_loader(include_small=True)
+    airports = airport_loader()
     warnings = []
     if warn_unknown_origins:
         known = {airport.iata for airport in airports}

@@ -54,7 +54,7 @@ def client_for(cache_dir, query=None, airports=AIRPORTS, **options):
     app = create_app(
         replace(defaults, **(query or {})),
         known_regions=BUILT_IN_REGIONS,
-        airport_loader=lambda *, include_small: airports,
+        airport_loader=lambda: airports,
         cache_dir=cache_dir,
         **options,
     )

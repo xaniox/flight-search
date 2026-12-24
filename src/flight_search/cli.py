@@ -1591,7 +1591,7 @@ def _provider_settings(args, settings: Settings) -> dict[str, ProviderSettings]:
 def _run_airports(args) -> int:
     console = Console()
     try:
-        airports = load_airports(include_small=True)
+        airports = load_airports()
     except AirportDataError as exc:
         console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         return 2

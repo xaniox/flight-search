@@ -90,9 +90,7 @@ def test_web_search_logs_phases_and_actual_city_load_requests(
     )
 
     def offline_app(*args, **kwargs):
-        return create_app(
-            *args, airport_loader=lambda *, include_small: airports, **kwargs
-        )
+        return create_app(*args, airport_loader=lambda: airports, **kwargs)
 
     monkeypatch.setattr(web, "create_app", offline_app)
     attempts = []
