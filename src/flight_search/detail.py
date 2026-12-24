@@ -178,13 +178,14 @@ def reuse_singles(
     airports: tuple[str, ...],
     singles: Mapping[SingleKey, Sequence[FlightOption]],
 ) -> tuple[tuple[FlightOption, ...], tuple[str, ...]]:
-    """The reused single-fetch options of one city key and the codes left to fetch.
+    """The reused discovery options of one city key and the codes left to fetch.
 
     An airport whose single fetch in discovery succeeded is not fetched again
-    (ADR 0004); the city's other airports are fetched together. A
-    failed single fetch is not reused: it is refetched here and charged to the
-    budget, so the request estimate of an all-explicit run is a lower bound.
-    A single fetch whose fallback stayed open is not reused either.
+    (ADR 0004), nor are the city's other airports when they were a batch of
+    their own; else these are fetched together. A failed fetch is not reused:
+    it is refetched here and charged to the budget, so the request estimate of
+    an all-explicit run is a lower bound. A fetch whose fallback stayed open is
+    not reused either.
     """
     _, day, direction = key
     reused: list[FlightOption] = []
@@ -219,8 +220,9 @@ def confirm_options(
     without the cache (ADR 0005); candidates that share one share its options.
 
     The options of an explicit airport come from its successful single fetch
-    in discovery (``singles``), also with the cache off; the fetch asks only
-    for the city's other airports, or is left out when none remain. The
+    in discovery (``singles``), also with the cache off, and so do those of a
+    batch of exactly the city's other airports; the fetch asks only for the
+    airports left, or is left out when none remain. The
     options of both go under the same city, day and direction.
 
     Phase 1 only returns the cheapest page rows, so its prices are an upper

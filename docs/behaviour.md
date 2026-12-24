@@ -22,8 +22,8 @@ default in effect is listed by `flight-search <command> --help`. Terms:
 3. **Confirmation.** For each shortlisted city/date pair, complete searches
    (all city airports × all origins) are run for both legs and cross-combined,
    open jaws included. Pairs whose legs are known without a request, fresh in
-   the cache or fetched alone in discovery, are confirmed as well, so more
-   pairs than `--max-candidates` can appear at no extra cost.
+   the cache or fetched for this city alone in discovery, are confirmed as
+   well, so more pairs than `--max-candidates` can appear at no extra cost.
 
 Discovery prices are an estimate, so the result is the best of the confirmed
 shortlist, not a proven global optimum; raise `--max-candidates` to widen it.

@@ -121,11 +121,11 @@ class SearchResult:
     candidates: tuple[Candidate, ...] = ()
     """Every ranked phase-1 candidate; the shortlist is the confirmed part."""
     discovery: DiscoveryResult | None = None
-    """Phase 1: prices, failed fetches and reusable single fetches."""
+    """Phase 1: prices, failed fetches and reusable options."""
 
     @property
     def singles(self) -> Mapping[SingleKey, tuple[FlightOption, ...]]:
-        """The unfiltered options of the successful single fetches of discovery."""
+        """The unfiltered options discovery got for a city's confirmation."""
         return self.discovery.singles if self.discovery else {}
 
     def itineraries(
@@ -195,6 +195,7 @@ def run_search(
             airlines=request.airlines,
             allow_codeshare=request.allow_codeshare,
             explicit=explicit,
+            city_airports=[city.codes for city in cities],
             cancel=cancel,
             transport=transport,
         )
@@ -281,7 +282,7 @@ def load_known(
     pair both of whose directions are known then; sends no request.
 
     Only cities with a phase-1 candidate count. A key is known when all its
-    airports have a successful single fetch from discovery, or when its fetch
+    airports have reusable options from discovery, or when its fetch
     is fresh in the cache, as an earlier search or deep search left it. A key
     known in one direction only is added as well, so a deep search no longer
     counts it as a request.
@@ -352,8 +353,8 @@ def missing_fetches(
 ) -> list[tuple[Candidate, OptionKey]]:
     """Each (city, day, direction) the candidates need that costs a fetch.
 
-    A key that is confirmed already, or whose airports all have a successful
-    single fetch from discovery, needs none.
+    A key that is confirmed already, or whose airports all have reusable
+    options from discovery (``reuse_singles``), needs none.
     """
     missing: dict[OptionKey, Candidate] = {}
     for candidate, key in _unconfirmed(result, candidates):
@@ -405,7 +406,7 @@ def fetch_unconfirmed(
 
     Only the days and directions that are not confirmed yet are fetched, so
     the cost matches ``missing_fetches`` with or without the cache. The
-    successful single fetches of discovery are reused, as in
+    reusable options of discovery count as fetched, as in
     ``confirm_options``. Once ``cancel`` is set, no further fetch starts and
     the options fetched so far are returned. ``progress`` receives the number
     of fetches done. As in ``confirm_options``, only the fetch of a city with

@@ -384,6 +384,27 @@ def test_a_deep_search_buys_what_a_failing_provider_did_not_answer(
     assert city["rows"]
 
 
+def test_a_deep_search_buys_for_the_one_airport_of_a_country(
+    monkeypatch, transport, providers, xdg_config_home
+):
+    """The run does not buy for a batch, and its empty answer is not kept for
+    the deep search: the flights a paid provider has would go missing."""
+    write_config(xdg_config_home, paid_config(serpapi=""))
+    transport.answer = alone_empty
+    client = client_from_cli(monkeypatch, airports=AIRPORTS)
+    path = start_search(client, **first_days("roundtrip"), countries=["PT"])
+    assert wait_for_final_state(client, path)["status"] == "done"
+    assert bought(providers) == (0, 0)
+
+    launch_all(client, path, LISBON)
+    result = wait_for_completion(client, path, LISBON, "done")
+
+    # One day out and one back.
+    assert providers["serpapi"].airports == ["LIS", "LIS"]
+    [city] = result["cities"]
+    assert city["rows"]
+
+
 def test_a_cancelled_search_buys_nothing_more_and_logs_what_it_bought(
     monkeypatch, transport, providers, caplog
 ):
