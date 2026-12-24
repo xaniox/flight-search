@@ -35,5 +35,5 @@ with the package, so neither a search nor a test downloads it. User view:
 
 - The snapshot goes stale; a refresh is a manual command and a commit, and
   it re-reads the queryable airports from fli.
-- Enforced by `tests/test_region_airports.py` (region) and
-  `tests/test_airports.py` (city groups).
+- Enforced by `tests/integration/test_airport_data.py` (region) and
+  `tests/unit/test_airports.py` (city groups).
