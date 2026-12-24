@@ -105,15 +105,6 @@ function readSaved(mode) {
   }
 }
 
-// Whether storage holds a form of `mode` that readSaved does not read.
-function unreadSaved(mode) {
-  try {
-    return localStorage.getItem(formKeys[mode]) !== null && !readSaved(mode);
-  } catch {
-    return false;
-  }
-}
-
 // The picker fields whose saved codes stay even when the catalogs do not
 // know them, so the form names them as an error at their field (ADR 0016
 // decision 5). They restore upper-cased, as server and CLI read them.
@@ -176,8 +167,6 @@ export function restoreForm(
   }
   const form = restoredForm(mode, defaults, choices, entries, source);
   store.forms[mode] = form;
-  // A stored form that is not read gives way to the restored one.
-  if (!entries && unreadSaved(mode)) saveForm(store);
   return form;
 }
 
@@ -363,8 +352,8 @@ export function createStore() {
     marketDialog: null,
     switchingSearch: false,
     // Counts the ends the store sets on runs, deep searches and market
-    // comparisons; the menu asks the status again on each (docs/behaviour.md,
-    // Menu).
+    // comparisons; the menu asks the status again on each
+    // (docs/architecture.md, Status).
     endedJobs: 0,
     statuses: { oneway: { ...hiddenStatus }, roundtrip: { ...hiddenStatus } },
     views: { oneway: defaultView(), roundtrip: defaultView() },
@@ -453,7 +442,7 @@ export function bookingLink(runUrl, outboundId, returnId) {
   return `${runUrl}/booking?${query}`;
 }
 
-export function showRun(store, url, data, mode = store.mode, submitted = null) {
+function showRun(store, url, data, mode, submitted) {
   leaveRun(store.runs[mode]);
   // By city key: `loading` while a deep search starts, `errors` when it could
   // not start, `actions` its deep searches, local starts merged with what the
@@ -475,15 +464,14 @@ export function showRun(store, url, data, mode = store.mode, submitted = null) {
   store.views[mode] = defaultView();
 }
 
-export function applyAnswer(store, url, data) {
+function applyAnswer(store, url, data) {
   const run = Object.values(store.runs).find((entry) => entry?.url === url);
-  if (!run || run.url !== url || data.revision <= run.data.revision)
-    return false;
+  if (!run || data.revision <= run.data.revision) return false;
   run.data = data;
   return true;
 }
 
-export function openFolds(store, cityKey, mode = store.mode) {
+function openFolds(store, cityKey, mode) {
   for (const folds of Object.values(store.views[mode].folds))
     folds[cityKey] = true;
 }
@@ -664,13 +652,7 @@ function isStaleComparison(run, comparison) {
   return serverStart < localStart;
 }
 
-export function takeState(
-  store,
-  run,
-  mode,
-  { result, warnings, comparison },
-  sent,
-) {
+function takeState(store, run, mode, { result, warnings, comparison }, sent) {
   if (comparison && !isStaleComparison(run, comparison)) {
     if (run.comparison?.status === 'running' && comparison.status !== 'running')
       store.endedJobs += 1;

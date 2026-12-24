@@ -23,7 +23,7 @@ export function currencyOf(data) {
 
 // Orders rows by `keys[sort.key]` in the chosen direction; a tie goes to the
 // lower price, then to the lower rank of the search core, in either direction.
-export function resultOrder({ key, ascending }) {
+function resultOrder({ key, ascending }) {
   const direction = ascending ? 1 : -1;
   return (a, b) =>
     direction * (a.keys[key] - b.keys[key]) ||
