@@ -18,7 +18,7 @@ def combobox(page: Page, name: str) -> Locator:
 
 def field(page: Page, name: str) -> Locator:
     """The visible field around the chips and the search text."""
-    return page.locator(".combo-field").filter(has=combobox(page, name))
+    return page.get_by_role("group", name=name, exact=True)
 
 
 def listbox(page: Page, name: str) -> Locator:
@@ -44,21 +44,12 @@ def option(page: Page, name: str, label: str | re.Pattern) -> Locator:
 
 
 def chips(page: Page, name: str) -> Locator:
-    return field(page, name).locator(".selected-chip")
+    remove = page.get_by_role("button", name=re.compile("^Remove "))
+    return field(page, name).locator("span", has=remove)
 
 
 def chip_remove(page: Page, name: str, chip: str) -> Locator:
     return field(page, name).get_by_role("button", name=f"Remove {chip}", exact=True)
-
-
-def toggle(page: Page, name: str, label: str | re.Pattern, query: str = "") -> None:
-    """Opens the picker, searches ``query`` and clicks the option."""
-    box = combobox(page, name)
-    box.click(timeout=5000)
-    box.fill(query)
-    row = option(page, name, label)
-    expect(row).to_be_visible(timeout=2000)
-    row.click()
 
 
 def choose(page: Page, name: str, label: str | re.Pattern, query: str = "") -> None:
