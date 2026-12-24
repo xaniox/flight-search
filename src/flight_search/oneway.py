@@ -439,7 +439,7 @@ def run_oneway(
     A failed fetch is recorded and the run continues, as in discovery, until
     ``min_consecutive_failures`` fail in a row or, after 20 fetches, more than
     ``failure_ratio`` of them failed: then no further fetch starts and
-    OnewayAborted is raised. Once ``cancel`` is set,
+    OnewayAborted is raised, as it is when every fetch failed. Once ``cancel`` is set,
     no further fetch starts; running ones finish, then OnewayCancelled is raised.
     A cancel set only after every fetch has started does not discard the result;
     the caller (the web server) checks the event itself before publishing.
@@ -500,7 +500,8 @@ def run_oneway(
     finally:
         if progress:
             progress.stop()
-    if tally.aborted.is_set():
+    # A small search may end before eight failures in a row.
+    if tally.aborted.is_set() or 0 < tally.failed == len(fetches):
         first = tally.first_failure
         assert first is not None  # the tally aborts only after a failure
         raise OnewayAborted(
