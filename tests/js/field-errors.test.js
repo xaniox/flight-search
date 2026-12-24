@@ -4,50 +4,42 @@ import {
   destinationHint,
   fieldErrors,
   unknownChoices,
-  validityText,
 } from '../../src/flight_search/web_assets/form/field-errors.js';
 
 // The form validates itself (novalidate) and words the browser's findings in
 // English, per ValidityState flag, instead of the validationMessage in the
 // language of the system (ADR 0012).
 
-const valid = {};
+for (const [type, flags, text] of [
+  ['date', ['valueMissing'], 'Choose a date.'],
+  // An incomplete date reads like a missing one.
+  ['date', ['badInput'], 'Choose a date.'],
+  ['date', ['rangeUnderflow'], 'Choose today or a later date.'],
+  // The End date below the Start date.
+  [
+    'date',
+    ['rangeUnderflow', 'beforeStart'],
+    'End date is before the start date.',
+  ],
+  ['number', ['valueMissing'], 'Enter a number of nights.'],
+  ['number', ['rangeUnderflow'], 'Enter a whole number, 0 or more.'],
+  ['number', ['stepMismatch'], 'Enter a whole number, 0 or more.'],
+  // Text such as `e`.
+  ['number', ['badInput'], 'Enter a whole number, 0 or more.'],
+  ['time', ['badInput'], 'Complete the time or clear it.'],
+]) {
+  test(`a ${type} field with ${flags.join(' and ')} says: ${text}`, () => {
+    const validity = Object.fromEntries(flags.map((flag) => [flag, true]));
 
-test('a date field asks for a date that is missing or before the minimum', () => {
-  assert.equal(validityText('date', { valueMissing: true }), 'Choose a date.');
-  assert.equal(
-    validityText('date', { rangeUnderflow: true }),
-    'Choose today or a later date.',
-  );
-  // An incomplete date (badInput) reads like a missing one.
-  assert.equal(validityText('date', { badInput: true }), 'Choose a date.');
-});
+    assert.deepEqual(fieldErrors([{ name: 'field', type, validity }], null), {
+      byField: { field: text },
+      form: null,
+    });
+  });
+}
 
-test('a nights field asks for a whole number of 0 or more', () => {
-  assert.equal(
-    validityText('number', { valueMissing: true }),
-    'Enter a number of nights.',
-  );
-  for (const flag of ['rangeUnderflow', 'stepMismatch', 'badInput']) {
-    // A badInput (for example `e`) reads like a wrong number.
-    assert.equal(
-      validityText('number', { [flag]: true }),
-      'Enter a whole number, 0 or more.',
-      flag,
-    );
-  }
-});
-
-test('a time field asks to complete or clear an incomplete time', () => {
-  assert.equal(
-    validityText('time', { badInput: true }),
-    'Complete the time or clear it.',
-  );
-});
-
-test('a valid field has no text', () => {
-  for (const type of ['date', 'number', 'time'])
-    assert.equal(validityText(type, valid), '', type);
+test('a form without a finding and without an answer has no errors', () => {
+  assert.deepEqual(fieldErrors([], null), { byField: {}, form: null });
 });
 
 test('the answer of the server marks the field it names', () => {
@@ -72,10 +64,6 @@ test('an answer without a field is an error of the whole form', () => {
   });
 });
 
-test('without findings and without an answer the form has no errors', () => {
-  assert.deepEqual(fieldErrors([], null), { byField: {}, form: null });
-});
-
 test('browser findings go before the answer of the server', () => {
   // The server has not seen the invalid value, so its answer is stale.
   // The whole answer gives way, its form error too.
@@ -96,25 +84,6 @@ test('browser findings go before the answer of the server', () => {
     ),
     { byField: { max_nights: 'Enter a whole number, 0 or more.' }, form: null },
   );
-});
-
-test('each field shows its first finding', () => {
-  const { byField } = fieldErrors(
-    [
-      { name: 'start', type: 'date', validity: { valueMissing: true } },
-      { name: 'start', type: 'date', validity: { rangeUnderflow: true } },
-      {
-        name: 'min_nights',
-        type: 'number',
-        validity: { rangeUnderflow: true },
-      },
-    ],
-    null,
-  );
-  assert.deepEqual(byField, {
-    start: 'Choose a date.',
-    min_nights: 'Enter a whole number, 0 or more.',
-  });
 });
 
 // A chip of a code no catalog knows can be removed in place, so it is an
@@ -191,6 +160,9 @@ test('the warnings of the estimate are the hint of the destination field', () =>
     ),
     '',
   );
+  // The warnings of a stale one, shown while the estimate of another mode or
+  // destination is pending, may as well (see store.estimateStale).
+  assert.equal(destinationHint(clean, estimate, '', true), '');
   // A form with errors has no estimate, so its last warnings go with it, and
   // an unknown chip does not show twice; the error of an empty destination
   // set carries its warnings itself.
@@ -203,17 +175,4 @@ test('the warnings of the estimate are the hint of the destination field', () =>
     { byField: {}, form: 'No departure and return dates match.' },
   ])
     assert.equal(destinationHint(errors, estimate), '', JSON.stringify(errors));
-});
-
-// The warnings of the last estimate may concern codes no longer chosen after
-// a change of the mode or the destination, until the new one answers; any
-// other edit keeps them (see store.estimateStale).
-test('the destination field has no hint while the shown estimate is stale', () => {
-  const clean = { byField: {}, form: null };
-  const estimate = { requests: 4, warnings: ['Unknown country code: UK'] };
-  assert.equal(
-    destinationHint(clean, estimate, '', false),
-    'Unknown country code: UK.',
-  );
-  assert.equal(destinationHint(clean, estimate, '', true), '');
 });

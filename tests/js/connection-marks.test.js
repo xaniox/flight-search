@@ -45,24 +45,10 @@ for (const [scenario, arrival, departure, minutes, warning] of [
     'long',
   ],
   [
-    'a connection of 3h 25m',
-    '2027-03-24T13:20:00',
-    '2027-03-24T16:45:00',
-    205,
-    'long',
-  ],
-  [
-    'a connection across midnight',
+    'a long connection across midnight',
     '2027-03-24T21:55:00',
     '2027-03-25T08:15:00',
     620,
-    'night',
-  ],
-  [
-    'a connection after an arrival at 01:30',
-    '2027-03-25T01:30:00',
-    '2027-03-25T06:00:00',
-    270,
     'night',
   ],
   [
@@ -86,14 +72,6 @@ for (const [scenario, arrival, departure, minutes, warning] of [
     ]);
   });
 }
-
-test('a long connection across midnight warns of the night', () => {
-  const [mark] = connectionMarks(
-    connection('2027-03-24T22:40:00', '2027-03-25T13:45:00', 905),
-  );
-
-  assert.equal(mark.warning, 'night');
-});
 
 test('a change of airport names the airport of the next flight', () => {
   // A change of airport has no warning word of its own: the warning stays

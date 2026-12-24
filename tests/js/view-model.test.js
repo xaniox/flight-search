@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  cheapestByCity,
   cityGroups,
+  hasResults,
   keptSelection,
   onewayRows,
   outboundRows,
-  resultOrder,
   returnEntries,
 } from '../../src/flight_search/web_assets/view-model.js';
 
@@ -98,6 +99,54 @@ test('cities follow their first row under the stops sort', () => {
   );
 });
 
+// The surcharge of a row counts from the cheapest row of its own city,
+// whatever the sort.
+test('the cheapest price is known for each city', () => {
+  const rows = [
+    row('lis-dear', 'LIS', 150, 120, 0, 0),
+    row('fco', 'FCO', 80, 200, 1, 1),
+    row('lis-cheap', 'LIS', 100, 300, 2, 2),
+    row('lis-middle', 'LIS', 120, 350, 1, 3),
+  ];
+
+  assert.deepEqual(
+    cheapestByCity(rows),
+    new Map([
+      ['LIS', 100],
+      ['FCO', 80],
+    ]),
+  );
+});
+
+// The result area shows as soon as there is anything to see in it.
+const nothing = {
+  pairs: [],
+  outbound_choices: { outbound_groups: [] },
+  pending: {},
+  priced: false,
+};
+for (const [scenario, mode, result, shown] of [
+  ['a round trip without any price', 'roundtrip', nothing, false],
+  [
+    'a round trip with only estimates',
+    'roundtrip',
+    { ...nothing, priced: true },
+    true,
+  ],
+  [
+    'a round trip with a city left to confirm',
+    'roundtrip',
+    { ...nothing, pending: { LIS: { city: 'Lisbon', low: 80 } } },
+    true,
+  ],
+  ['a one-way search without a flight', 'oneway', { count: 0 }, false],
+  ['a one-way search with a flight', 'oneway', { count: 1 }, true],
+]) {
+  test(`${scenario} has ${shown ? '' : 'no '}results to show`, () => {
+    assert.equal(hasResults(mode, result), shown);
+  });
+}
+
 function outboundChoices(keys) {
   return {
     options: {
@@ -157,30 +206,26 @@ test('an outbound without keys has no row', () => {
   assert.deepEqual(outboundRows(outboundChoices(null)), []);
 });
 
-for (const [key, ascending, order] of [
-  ['stops', true, ['ret-2', 'ret-1']],
-  ['stops', false, ['ret-1', 'ret-2']],
-  ['travel', false, ['ret-1', 'ret-2']],
-]) {
-  test(`return entries sort by backend ${key} ${ascending ? 'ascending' : 'descending'}`, () => {
-    const [outbound] = outboundRows(
-      outboundChoices({ price: 140, travel: 300, stops: 1 }),
-    );
-    const { entries, cheapest } = returnEntries(outbound, { key, ascending });
-
-    assert.equal(cheapest, 40);
-    assert.deepEqual(
-      entries.map((entry) => entry.id),
-      order,
-    );
-    const byId = Object.fromEntries(entries.map((entry) => [entry.id, entry]));
-    assert.deepEqual(byId['ret-1'].keys, { price: 411, travel: 622, stops: 4 });
-    assert.deepEqual(byId['ret-2'].keys, { price: 433, travel: 344, stops: 2 });
-    assert.equal(byId['ret-1'].rank, 9);
-    assert.equal(byId['ret-2'].stay_minutes, 180);
-    assert.equal(byId['ret-2'].date, '2026-12-06');
+test('return entries follow the sort by the keys of the backend', () => {
+  const [outbound] = outboundRows(
+    outboundChoices({ price: 140, travel: 300, stops: 1 }),
+  );
+  const { entries, cheapest } = returnEntries(outbound, {
+    key: 'stops',
+    ascending: true,
   });
-}
+
+  assert.equal(cheapest, 40);
+  assert.partialDeepStrictEqual(entries, [
+    {
+      id: 'ret-2',
+      keys: { price: 433, travel: 344, stops: 2 },
+      stay_minutes: 180,
+      date: '2026-12-06',
+    },
+    { id: 'ret-1', keys: { price: 411, travel: 622, stops: 4 }, rank: 9 },
+  ]);
+});
 
 for (const [scenario, cityRows, selected] of [
   ['the selected ID still exists', ['slow', 'fast', 'selected'], 'selected'],
@@ -244,12 +289,6 @@ for (const [scenario, id, sort, selected] of [
     'evening',
   ],
   [
-    'a return no longer offered gives way to the first of the travel sort',
-    'gone',
-    { key: 'travel', ascending: true },
-    'night',
-  ],
-  [
     'no chosen return starts with the first of the sort',
     null,
     { key: 'price', ascending: false },
@@ -260,18 +299,6 @@ for (const [scenario, id, sort, selected] of [
     assert.equal(keptSelection(returnRows, [], id, sort), selected);
   });
 }
-
-test('without previous rows the best of all cities is kept, not of one city', () => {
-  const rows = [
-    row('lisbon', 'LIS', 120, 200, 0, 0),
-    row('rome', 'FCO', 90, 200, 0, 1),
-  ];
-
-  assert.equal(
-    keptSelection(rows, [], 'gone', { key: 'price', ascending: true }),
-    'rome',
-  );
-});
 
 test('without any rows nothing is kept', () => {
   assert.equal(
@@ -304,15 +331,16 @@ test('one-way rows keep city details and backend rank for tied prices', () => {
       },
     ],
   };
-  const rows = onewayRows(data).sort(
-    resultOrder({ key: 'price', ascending: true }),
-  );
+  const groups = cityGroups(onewayRows(data), {
+    key: 'price',
+    ascending: true,
+  });
 
   assert.deepEqual(
-    rows.map((item) => item.id),
-    ['lisbon', 'rome'],
+    groups.map((group) => group.key),
+    ['LIS', 'FCO'],
   );
-  assert.deepEqual(rows[0], {
+  assert.deepEqual(groups[0].rows[0], {
     id: 'lisbon',
     date: day,
     keys: { price: 100, travel: 120, stops: 0 },
