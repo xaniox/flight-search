@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 from airport_factory import airport
-from cache_db import age, cache_file
+from cache_db import age_rows, cache_file
 from fake_flights import fake_detail_results
 from search_inputs import KARLSRUHE
 
@@ -125,7 +125,7 @@ def test_create_search_resources_uses_the_supplied_cache_settings_and_limit(
         settings=SearchSettings(),
     )
     cache.put_leg(leg, fake_detail_results(["FRA"], ["LIS"], TODAY, None, None))
-    age(tmp_path, by=fetch_age)
+    age_rows(tmp_path, by=fetch_age)
 
     assert isinstance(cache, FlightStore)
     assert cache.active is True

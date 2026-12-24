@@ -10,7 +10,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Generator
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from flight_search.store import MIN_READABLE_FORMAT, FlightStore, open_store
@@ -81,20 +81,36 @@ def fetch_count(directory: Path) -> int:
 
 def age(
     directory: Path,
-    where: str = "1",
-    params: tuple = (),
+    *,
     by: timedelta = timedelta(days=2),
+    day: date | str | None = None,
+    direction: str | None = None,
+    destinations: tuple[str, ...] | None = None,
 ) -> None:
-    """Move the fetches of the queries matching ``where`` back by ``by``.
+    """Make the stored fetches older by ``by``.
 
-    ``where`` is a condition on the columns of ``leg_query``.
+    All of them, compared fares too, or those of one flight ``day``, one ``direction`` (``out``,
+    ``ret``) or asked for exactly these trip ``destinations``.
     """
+    conditions = {
+        "day": None if day is None else str(day),
+        "direction": direction,
+        "trip_destinations": destinations and ",".join(sorted(destinations)),
+    }
+    chosen = {name: value for name, value in conditions.items() if value is not None}
+    where = " AND ".join(["1", *(f"{name} = ?" for name in chosen)])
     changed = execute(
         directory,
         "UPDATE leg_fetch SET fetched_at = fetched_at - ? "
         f"WHERE query_id IN (SELECT id FROM leg_query WHERE {where})",
-        (int(by.total_seconds()), *params),
+        (int(by.total_seconds()), *chosen.values()),
     )
+    if not chosen:
+        execute(
+            directory,
+            "UPDATE roundtrip_fetch SET fetched_at = fetched_at - ?",
+            (int(by.total_seconds()),),
+        )
     assert changed, "no cache fetch matched"
 
 
@@ -131,3 +147,22 @@ def fetch_times(directory: Path) -> set[datetime]:
         datetime.fromtimestamp(seconds, UTC)
         for (seconds,) in query(directory, "SELECT fetched_at FROM leg_fetch")
     }
+
+
+def age_rows(
+    directory: Path,
+    where: str = "1",
+    params: tuple = (),
+    by: timedelta = timedelta(days=2),
+) -> None:
+    """Move the fetches of the queries matching ``where`` back by ``by``.
+
+    ``where`` is a condition on the columns of ``leg_query``.
+    """
+    changed = execute(
+        directory,
+        "UPDATE leg_fetch SET fetched_at = fetched_at - ? "
+        f"WHERE query_id IN (SELECT id FROM leg_query WHERE {where})",
+        (int(by.total_seconds()), *params),
+    )
+    assert changed, "no cache fetch matched"
