@@ -9,8 +9,8 @@ https://serpapi.com/google-flights-api (its first two legs), SearchApi's of
 https://www.searchapi.io/docs/google-flights-api, each in the envelope
 ``search_metadata``, ``search_parameters``, ``best_flights``.
 
-``Paid`` stands in for a provider's whole transport in the chain;
-``paid_client`` is a browser server with paid providers.
+``Paid`` stands in for a provider's whole transport; ``paid_config`` is the part
+of the config file that switches the providers on.
 """
 
 from __future__ import annotations
@@ -241,7 +241,7 @@ def answer(
     return data
 
 
-# --- The paid transports of the chain -----------------------------------------
+# --- The paid transports ------------------------------------------------------
 
 # The price tells which provider a row came from.
 PAID_PRICE = {"serpapi": 70.0, "searchapi": 75.0}
@@ -298,6 +298,52 @@ class Paid:
         )
 
 
+# --- The free account endpoints ---------------------------------------------
+# SerpApi's ``account.json`` echoes the API key in plain text; SearchApi's
+# ``/api/v1/me`` keeps the balance under ``account``.
+
+
+def serpapi_account(api_key: str, left: int) -> dict[str, Any]:
+    """SerpApi's ``account.json`` with ``left`` searches left in total.
+
+    ``plan_searches_left`` and ``extra_credits`` add up to ``left`` without
+    either being ``left``, so a client reading the wrong field shows it.
+    """
+    return {
+        "api_key": api_key,
+        "plan_searches_left": left - 3,
+        "extra_credits": 3,
+        "total_searches_left": left,
+    }
+
+
+def searchapi_me(remaining: int) -> dict[str, Any]:
+    """SearchApi's ``/api/v1/me`` with ``remaining`` searches left in total."""
+    return {
+        "account": {
+            "monthly_allowance": 100,
+            "remaining_credits": 5,
+            "remaining_searches": remaining,
+        }
+    }
+
+
+# --- The config file of the paid providers -------------------------------------
+
+
+def paid_config(**tables: str) -> str:
+    """The provider tables of ``config.toml``, each with its key.
+
+    ``tables`` maps a provider to the further lines of its table; a provider
+    left out has no table and so no key.
+    """
+    keys = {"serpapi": KEY, "searchapi": OTHER_KEY}
+    return "".join(
+        f'[{name}]\napi_key = "{keys[name]}"\n{lines}\n'
+        for name, lines in tables.items()
+    )
+
+
 def chain(*transports: Paid, max_requests: int = 10) -> Fallbacks:
     """The fallbacks of ``transports`` in their order, each with ``max_requests``."""
     return Fallbacks(
@@ -344,33 +390,3 @@ def paid_client(cache_dir: Path, providers: dict[str, ProviderSettings], **optio
         providers=providers,
         **options,
     ).test_client()
-
-
-# --- The free account endpoints ---------------------------------------------
-# SerpApi's ``account.json`` echoes the API key in plain text; SearchApi's
-# ``/api/v1/me`` keeps the balance under ``account``.
-
-
-def serpapi_account(api_key: str, left: int) -> dict[str, Any]:
-    """SerpApi's ``account.json`` with ``left`` searches left in total.
-
-    ``plan_searches_left`` and ``extra_credits`` add up to ``left`` without
-    either being ``left``, so a client reading the wrong field shows it.
-    """
-    return {
-        "api_key": api_key,
-        "plan_searches_left": left - 3,
-        "extra_credits": 3,
-        "total_searches_left": left,
-    }
-
-
-def searchapi_me(remaining: int) -> dict[str, Any]:
-    """SearchApi's ``/api/v1/me`` with ``remaining`` searches left in total."""
-    return {
-        "account": {
-            "monthly_allowance": 100,
-            "remaining_credits": 5,
-            "remaining_searches": remaining,
-        }
-    }
