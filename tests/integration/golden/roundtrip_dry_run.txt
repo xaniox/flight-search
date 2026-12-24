@@ -1,0 +1,13 @@
+
+Round trips from FRA, STR
+Fri 05 Mar 2027 – Sun 21 Mar 2027 · depart fri · return mon, tue, sat, sun · 2–3 nights
+depart 15:00–23:59 · return depart ≥ 10:00 · arrive ≤ 22:00 (local times)
+6 destination airports in 4 cities · 5 date pairs · up to ~128 requests (3 depart + 5 return dates × 1 batches)
+
+--- stderr ---
+Dry run — no requests made.
+  2027-03-05 → 2027-03-07 (2 nights)
+  2027-03-05 → 2027-03-08 (3 nights)
+  2027-03-12 → 2027-03-14 (2 nights)
+  2027-03-12 → 2027-03-15 (3 nights)
+  2027-03-19 → 2027-03-21 (2 nights)
