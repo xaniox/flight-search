@@ -288,6 +288,8 @@ def test_a_new_search_cancels_the_running_deep_searches_of_the_replaced_run(
     with deep_search_started(page) as started:
         start_all_days(page, rome)
     assert fetch.entered.wait(5), "the old job did not reach its flight fetch"
+    notice = deep_search_notice(page, "Rome", "One-way")
+    expect(notice).to_be_visible()
 
     with deep_search_cancelled(page, started.value) as cancelled:
         submit.click()
@@ -295,4 +297,4 @@ def test_a_new_search_cancels_the_running_deep_searches_of_the_replaced_run(
     fetch.release.set()
 
     expect(deep_button(rome)).to_be_enabled(timeout=5000)
-    expect(deep_search_notice(page, "Rome")).to_have_count(0)
+    expect(notice).to_have_count(0)
