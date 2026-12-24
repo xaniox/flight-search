@@ -24,3 +24,5 @@ Google Flights links:
 2. https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDUE1JKgJMSDIDNTQ3agcIARIDRlJBcgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
 3. https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDTElTKgJWWTIDNTQ5agcIARIDRlJBcgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
 4. https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDQkNOKgJWWTIDNTI4agcIARIDRlJBcgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
+--- stderr ---
+One-way search: 6/6
