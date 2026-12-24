@@ -246,12 +246,14 @@ export const PriceBox = {
       <span class="price-line"
         ><price-age v-if="stale && !ageInMarks" :fetched-at="fetchedAt" /><span
           class="total"
+          data-testid="price"
           >{{ sum() }}</span
         ></span
       >
       <span class="marks"
-        ><span v-if="cheapest()" class="best">cheapest</span
-        ><span v-else class="delta">{{ delta() }}</span
+        ><span v-if="cheapest()" class="best" data-testid="price-mark"
+          >cheapest</span
+        ><span v-else class="delta" data-testid="price-mark">{{ delta() }}</span
         ><price-age v-if="stale && ageInMarks" :fetched-at="fetchedAt"
       /></span>
     </span>

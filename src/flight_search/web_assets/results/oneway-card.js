@@ -19,6 +19,7 @@ export default {
   },
   template: /* HTML */ `
     <flight-card
+      :aria-label="dateLabel(row.date)"
       :outbound="row.option"
       :links="[[row.option.booking_url, 'Outbound']]"
     >

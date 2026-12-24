@@ -46,7 +46,13 @@ export default {
   },
   template: /* HTML */ `
     <div class="toasts">
-      <div v-for="toast in toasts" :key="toast.id" class="toast">
+      <div
+        v-for="toast in toasts"
+        :key="toast.id"
+        class="toast"
+        role="group"
+        :aria-label="'Deep search ' + toast.city"
+      >
         <template v-if="toast.action.status === 'running'">
           <span
             ><strong>{{ toast.city }}</strong> · {{ toast.label }} · Deep search
