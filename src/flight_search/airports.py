@@ -1,6 +1,6 @@
 """Airport metadata, city grouping and filtering.
 
-The vendored CSV is generated from OurAirports by ``scripts/refresh_airports.py``
+The vendored CSV is generated from OurAirports by ``flight-search refresh-airports``
 and holds the scheduled-service airports worldwide that also exist in ``fli``'s
 ``Airport`` enum. Regions are applied at runtime (``destinations.in_region``).
 """
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from importlib import resources
 
-from flight_search.config import MEDIUM_LARGE, Coordinate
+from flight_search.config import Coordinate
 
 DATA_PACKAGE = "flight_search.data"
 AIRPORTS_FILE = "airports.csv"
@@ -69,15 +69,12 @@ def _open_data(name: str):
 
 
 @lru_cache(maxsize=4)
-def load_airports(include_small: bool = False) -> tuple[AirportInfo, ...]:
-    """Load the vendored airport snapshot."""
-    allowed_types = MEDIUM_LARGE | ({"small_airport"} if include_small else set())
+def load_airports() -> tuple[AirportInfo, ...]:
+    """Load the vendored airport snapshot, small airports included."""
     rows: list[AirportInfo] = []
     with _open_data(AIRPORTS_FILE) as fh:
         reader = csv.DictReader(fh.read().decode("utf-8").splitlines())
         for row in reader:
-            if row["type"] not in allowed_types:
-                continue
             try:
                 lat = float(row["latitude_deg"])
                 lon = float(row["longitude_deg"])

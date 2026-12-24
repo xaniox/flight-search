@@ -12,21 +12,19 @@ def _codes(airports) -> set[str]:
 
 
 def test_shipped_dataset_contains_the_aegean_and_tel_aviv_codes():
-    codes = _codes(load_airports(include_small=True))
+    codes = _codes(load_airports())
     assert {"RHO", "KGS", "LCA", "PFO", "TFS", "TLV"} <= codes
 
 
 def test_europe_contains_the_missing_aegean_destinations():
     region = _codes(
-        a
-        for a in load_airports(include_small=True)
-        if in_region(a, EUROPE, center=KARLSRUHE)
+        a for a in load_airports() if in_region(a, EUROPE, center=KARLSRUHE)
     )
     assert {"RHO", "KGS", "LCA", "PFO", "TFS"} <= region
 
 
 def test_europe_excludes_tel_aviv_and_new_york():
-    airports = load_airports(include_small=True)
+    airports = load_airports()
     codes = _codes(airports)
     assert {"TLV", "JFK"} <= codes
     region = _codes(a for a in airports if in_region(a, EUROPE, center=KARLSRUHE))
@@ -38,12 +36,12 @@ def test_the_shipped_dataset_knows_every_code_of_europe():
     """Else every search of europe warns about an unknown code (ADR 0016)."""
     selection = select_destinations(
         DestinationChoice(regions={"europe": EUROPE}),
-        airports=load_airports(include_small=True),
+        airports=load_airports(),
         center=KARLSRUHE,
     )
     assert selection.warnings == ()
 
 
 def test_tenerife_metro_group_holds_tfs():
-    groups = {g.key: g for g in build_city_groups(load_airports(include_small=True))}
+    groups = {g.key: g for g in build_city_groups(load_airports())}
     assert "TFS" in groups["metro:tenerife"].codes

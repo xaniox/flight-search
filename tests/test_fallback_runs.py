@@ -73,7 +73,7 @@ def _alone_empty(origins, destinations) -> bool:
     return len(destinations) == 1 or len(origins) == 1
 
 
-def _loader(*, include_small: bool):
+def _loader():
     return CATALOGUE
 
 

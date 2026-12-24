@@ -38,7 +38,6 @@ def test_dataset_contains_expected_airports(airports):
         "EVN",
     } <= codes
     assert len(airports) > 400
-    assert all(not a.is_small for a in airports)
 
 
 def test_turkey_and_caucasus_countries_are_included(airports):
@@ -62,13 +61,9 @@ def test_turkey_and_caucasus_countries_are_included(airports):
     }
 
 
-def test_small_airports_are_opt_in():
-    assert len(load_airports(include_small=True)) >= len(load_airports())
-
-
 def test_every_city_group_fits_one_request_with_all_origins():
     # Confirmation sends a whole city group with all origin airports at once.
-    groups = build_city_groups(load_airports(include_small=True))
+    groups = build_city_groups(load_airports())
     largest = max(len(group.codes) for group in groups)
     assert largest + MAX_ROUNDTRIP_ORIGINS <= MAX_AIRPORTS_PER_REQUEST
 

@@ -47,7 +47,7 @@ def app_for(runner, *, per_city=None, **options):
             "transatlantic": Region(countries=frozenset({"US"})),
         },
         search_runner=runner,
-        airport_loader=lambda *, include_small: AIRPORTS,
+        airport_loader=lambda: AIRPORTS,
         **options,
     )
 

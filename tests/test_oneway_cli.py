@@ -91,7 +91,7 @@ def transport(monkeypatch):
 
 @pytest.fixture
 def cache_dir(monkeypatch, tmp_path, transport):
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", lambda: AIRPORTS)
     monkeypatch.setattr(cli, "date", FrozenDate)
     monkeypatch.setenv("COLUMNS", "120")
     monkeypatch.setenv("LINES", "40")
@@ -794,7 +794,7 @@ def test_command_line_beats_the_cache_and_market_keys_of_the_config(
 def test_config_cache_dir_is_where_oneway_caches(
     capsys, monkeypatch, tmp_path, transport, xdg_config_home
 ):
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", lambda: AIRPORTS)
     monkeypatch.setattr(cli, "date", FrozenDate)
     cache = tmp_path / "config-cache"
     _write_config(xdg_config_home, f'cache_dir = "{cache}"\ncurrency = "USD"\n')

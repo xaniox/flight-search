@@ -230,7 +230,7 @@ def real_app(*, extra_airports=(), **options):
     return create_app(
         query,
         known_regions=BUILT_IN_REGIONS,
-        airport_loader=lambda *, include_small: airports,
+        airport_loader=lambda: airports,
         cache_enabled=False,
         **options,
     )

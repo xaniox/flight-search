@@ -8,7 +8,7 @@ from flight_search.destinations import in_region
 
 @pytest.fixture(scope="module")
 def by_iata():
-    return {a.iata: a for a in load_airports(include_small=True)}
+    return {a.iata: a for a in load_airports()}
 
 
 @pytest.mark.parametrize(

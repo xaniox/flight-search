@@ -45,7 +45,7 @@ def test_roundtrip_dest_selects_naxos_without_include_small():
 
 def test_roundtrip_countries_without_include_small_contain_no_small_airport():
     # Guard: without --include-small a country selection has no small airport.
-    types = {a.iata: a.type for a in load_airports(include_small=True)}
+    types = {a.iata: a.type for a in load_airports()}
     destinations, _ = _search("--origin", "FRA", "--countries", "GR")
     assert destinations
     assert all(types[a.iata] != "small_airport" for a in destinations)

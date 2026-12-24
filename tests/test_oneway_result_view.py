@@ -69,7 +69,7 @@ def one_way_search():
     plan = prepare_oneway(
         query,
         today=FIRST_DAY,
-        airport_loader=lambda *, include_small: DESTINATIONS,
+        airport_loader=lambda: DESTINATIONS,
     )
     cities = {city.display: city for city in build_city_groups(plan.destinations)}
     friday, _, _, monday, tuesday = DEPARTURES

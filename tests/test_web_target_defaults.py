@@ -46,7 +46,7 @@ def browser_with_target(choice, runner):
         ),
         known_regions={**BUILT_IN_REGIONS, "near": NEAR},
         search_runner=runner,
-        airport_loader=lambda *, include_small: AIRPORTS,
+        airport_loader=lambda: AIRPORTS,
     ).test_client()
 
 
@@ -95,7 +95,7 @@ def test_the_form_opens_with_any_configured_dest_airports_as_chips(
             *args,
             **kwargs,
             search_runner=runner,
-            airport_loader=lambda *, include_small: AIRPORTS,
+            airport_loader=lambda: AIRPORTS,
         )
 
     serve = Mock()

@@ -248,7 +248,7 @@ def prepare_oneway(
         raise OnewayError(str(exc), field=exc.field) from exc
     origins = _origins(query.origins)
 
-    catalogue = airport_loader(include_small=True)
+    catalogue = airport_loader()
     selection = _destinations(query, origins, catalogue)
     warnings = (*airline_warnings, *selection.warnings)
     if not selection.destinations:
