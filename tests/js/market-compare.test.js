@@ -13,6 +13,29 @@ import {
   vendorPagesLabel,
   winnerText,
 } from '../../src/flight_search/web_assets/market-compare.js';
+import {
+  closeMarketCompare,
+  createStore,
+  currentRun,
+  openMarketCompare,
+  reopenMarketCompare,
+  setMarketCompareAdults,
+  setMarketCompareThorough,
+  startMarketCompare,
+} from '../../src/flight_search/web_assets/store.js';
+import {
+  answer,
+  answerPoll,
+  compareMarkets,
+  held,
+  openDialog,
+  result,
+  runState,
+  searched,
+  serveRun,
+} from './fakes.js';
+
+// The market comparison: the texts of its rows, then its dialog.
 
 const market = {
   code: 'US',
@@ -128,3 +151,153 @@ test('the winner text names the market and the saving', () => {
     'no market with a price',
   );
 });
+
+// The dialog of a comparison, opened from a card or from the notice of the
+// run. Its estimate belongs to the chosen adults and thoroughness.
+
+const PAIR = { kind: 'pair', row: 'row' };
+const PAIR_TARGET = { kind: 'pair', id: 'row', adults: 2, label: 'FRA → LIS' };
+const COMBINATION = { kind: 'combination', outbound: 'out', return: 'ret' };
+const COMBINATION_TARGET = {
+  kind: 'combination',
+  outbound_id: 'out',
+  return_id: 'ret',
+  adults: 2,
+  label: 'FRA → LIS → FRA',
+};
+
+// A server that starts comparisons of `target`, and a store whose finished
+// search was for two adults.
+async function comparing(t, target, options = {}) {
+  const server = serveRun(t, {
+    start: () => answer({ target, total: 6, passes: 2 }, 202),
+    ...options,
+  });
+  const store = createStore();
+  await searched(store, result(1, 'Rome', { adults: 2 }));
+  return { server, store };
+}
+
+for (const [other, fields, target, open] of [
+  ['another pair', PAIR, PAIR_TARGET, { kind: 'pair', row: 'other' }],
+  ['a combination', PAIR, PAIR_TARGET, COMBINATION],
+  [
+    'another return flight',
+    COMBINATION,
+    COMBINATION_TARGET,
+    { ...COMBINATION, return: 'other' },
+  ],
+  ['another number of adults', PAIR, PAIR_TARGET, { ...PAIR, adults: 1 }],
+]) {
+  test(`while a comparison runs, the dialog of ${other} is blocked and names it`, async (t) => {
+    const { server, store } = await comparing(t, target);
+    await compareMarkets(store, fields);
+    closeMarketCompare(store);
+    const asked = server.estimates.length;
+
+    await openMarketCompare(store, open);
+
+    assert.equal(openDialog(store).blocked, true);
+    assert.match(openDialog(store).error, /already running/);
+    assert.ok(openDialog(store).error.includes(target.label));
+    assert.equal(server.estimates.length, asked);
+  });
+}
+
+test('the dialog of a running comparison opens with the adults it runs for', async (t) => {
+  const target = { ...PAIR_TARGET, adults: 3 };
+  const { server, store } = await comparing(t, target);
+  await openMarketCompare(store, PAIR);
+  await setMarketCompareAdults(store, 3);
+  await startMarketCompare(store);
+  closeMarketCompare(store);
+
+  await openMarketCompare(store, PAIR);
+
+  assert.equal(openDialog(store).adults, 3);
+  assert.equal(openDialog(store).blocked, undefined);
+  assert.match(server.estimates.at(-1), /adults=3/);
+});
+
+for (const [fields, target] of [
+  [PAIR, PAIR_TARGET],
+  [COMBINATION, COMBINATION_TARGET],
+]) {
+  test(`a finished comparison of a ${fields.kind} reopens with its choices, before its estimate answers`, async (t) => {
+    const late = held();
+    const { server, store } = await comparing(t, target, {
+      estimate: () =>
+        server.estimates.length > 2 ? late.response : answer({ markets: 1 }),
+    });
+    await openMarketCompare(store, fields);
+    await setMarketCompareThorough(store, true);
+    await startMarketCompare(store);
+    closeMarketCompare(store);
+    const comparison = { status: 'done', target, passes: 2, markets: [] };
+    await answerPoll(t, server, runState({ comparison }));
+
+    const reopening = reopenMarketCompare(store, currentRun(store));
+
+    assert.partialDeepStrictEqual(openDialog(store), {
+      ...fields,
+      adults: 2,
+      thorough: true,
+      target,
+    });
+    late.release(answer({ markets: 3 }));
+    await reopening;
+    assert.equal(openDialog(store).estimate.markets, 3);
+  });
+}
+
+test('changing the adults discards the old estimate and keeps the itinerary', async (t) => {
+  const late = held();
+  const { server, store } = await comparing(t, PAIR_TARGET, {
+    estimate: () =>
+      server.estimates.length > 1
+        ? late.response
+        : answer({ markets: 7, target: PAIR_TARGET }),
+  });
+  await openMarketCompare(store, PAIR);
+  assert.equal(openDialog(store).estimate.markets, 7);
+
+  const changing = setMarketCompareAdults(store, 3);
+
+  assert.equal(openDialog(store).estimate, null);
+  assert.deepEqual(openDialog(store).target, PAIR_TARGET);
+  late.release(answer({ markets: 2 }));
+  await changing;
+  assert.equal(openDialog(store).estimate.markets, 2);
+  assert.deepEqual(openDialog(store).target, PAIR_TARGET);
+  assert.match(server.estimates.at(-1), /adults=3/);
+});
+
+// The answer to the current choice clears the error of an earlier one, and an
+// answer to an earlier choice arrives without effect.
+for (const [name, field, choose, earlier, current] of [
+  ['adult count', 'adults', setMarketCompareAdults, 1, 3],
+  ['thorough toggle', 'thorough', setMarketCompareThorough, true, false],
+]) {
+  test(`the dialog shows the estimate of the current ${name}, not an old error or a late estimate`, async (t) => {
+    const waiting = [held(), held()];
+    const { server, store } = await comparing(t, PAIR_TARGET, {
+      estimate: () =>
+        server.estimates.length === 1
+          ? answer({ error: 'old failure' }, 500)
+          : waiting[server.estimates.length - 2].response,
+    });
+    await openMarketCompare(store, PAIR);
+    assert.equal(openDialog(store).error, 'old failure');
+
+    const outdated = choose(store, earlier);
+    const latest = choose(store, current);
+    waiting[1].release(answer({ markets: 2 }));
+    await latest;
+    waiting[0].release(answer({ markets: 9 }));
+    await outdated;
+
+    assert.equal(openDialog(store)[field], current);
+    assert.equal(openDialog(store).estimate.markets, 2);
+    assert.equal(openDialog(store).error, undefined);
+  });
+}
