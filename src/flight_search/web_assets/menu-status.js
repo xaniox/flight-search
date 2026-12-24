@@ -1,6 +1,6 @@
 // The texts and levels of the menu from `GET /api/status`: the paid
 // providers with their balance, the read-only settings and the dot on the
-// menu button (docs/behaviour.md, Menu). Pure, so `node --test` checks it.
+// menu button (docs/architecture.md, Status). Pure, so `node --test` checks it.
 
 import { durationText } from './format.js';
 
