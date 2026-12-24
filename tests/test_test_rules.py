@@ -83,9 +83,6 @@ PENDING: dict[str, dict[str, str]] = {
         "tests/test_oneway_cli.py": (
             "slows each fake request so an interrupt lands during the run"
         ),
-        "tests/test_store_runs.py": (
-            "delays the store close to catch a job that reports its end early"
-        ),
         "tests/test_web.py": POLLS_STATE,
         "tests/test_web_deep_search.py": POLLS_STATE,
     },

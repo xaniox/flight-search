@@ -25,7 +25,7 @@ from unittest.mock import Mock
 
 import pytest
 from airport_factory import airport
-from cache_db import age
+from cache_db import age_rows
 from fake_flights import (
     empty_detail_results,
     failing_batch_detail_results,
@@ -174,7 +174,9 @@ def test_a_stale_price_is_marked_in_the_table(offline, capsys, monkeypatch):
     args = [*BASE_ARGS, *REGION_ARGS, "--cache-dir", str(offline)]
     assert cli.main([*args, "--format", "json", "--quiet"]) == 0
     capsys.readouterr()
-    age(offline, "direction = 'out' AND day = ?", (STALE_DAY,), by=timedelta(hours=25))
+    age_rows(
+        offline, "direction = 'out' AND day = ?", (STALE_DAY,), by=timedelta(hours=25)
+    )
 
     assert cli.main(args) == 0
     captured = capsys.readouterr()
