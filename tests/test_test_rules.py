@@ -84,7 +84,6 @@ PENDING: dict[str, dict[str, str]] = {
             "slows each fake request so an interrupt lands during the run"
         ),
         "tests/test_web.py": POLLS_STATE,
-        "tests/test_web_deep_search.py": POLLS_STATE,
     },
     "private patch": {},
     "class locator": {},
