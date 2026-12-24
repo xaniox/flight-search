@@ -251,6 +251,20 @@ def test_without_a_cache_trips_that_share_a_day_share_its_request(transport, cac
     assert len(transport.calls) == len(set(transport.calls))
 
 
+def test_a_comparison_asks_for_the_fare_of_each_city_and_dates_once(
+    transport, cache_dir
+):
+    """All trips of a city and weekend share its fare, also without a cache."""
+    trip = ("--dest", "PMI,LIS", "--top", "100", NO_CACHE)
+    assert run_quiet(cache_dir, *trip, base=SEARCH) == 0
+    search = len(transport.calls)
+    transport.calls.clear()
+
+    assert run_quiet(cache_dir, *trip, "--compare-roundtrip", base=SEARCH) == 0
+
+    assert len(transport.calls) - search == 2 * len(WEEKENDS)
+
+
 def test_a_shortlist_of_zero_asks_for_no_confirmation(transport, cache_dir, capsys):
     selection = ("--countries", "ES,PT", "--max-candidates", "0")
 

@@ -346,14 +346,23 @@ def add_roundtrip_comparison(
     cache: FlightStore,
     budget: RequestBudget,
 ) -> None:
-    """Fill ``roundtrip_price`` for each itinerary, reusing per city/date results."""
+    """Fill ``roundtrip_price`` for each itinerary.
+
+    The fare of a city's airports and dates is asked once, with or without the
+    cache (ADR 0005); the itineraries that share them share it.
+    """
+    fares: dict[tuple[tuple[str, ...], date, date], float | None] = {}
     for itinerary in itineraries:
-        itinerary.roundtrip_price = _roundtrip(
-            origins=origins,
-            airports=itinerary.city_codes,
-            depart_date=itinerary.depart_date,
-            return_date=itinerary.return_date,
-            settings=settings,
-            cache=cache,
-            budget=budget,
-        )
+        trip = (itinerary.city_codes, itinerary.depart_date, itinerary.return_date)
+        if trip not in fares:
+            airports, depart_date, return_date = trip
+            fares[trip] = _roundtrip(
+                origins=origins,
+                airports=airports,
+                depart_date=depart_date,
+                return_date=return_date,
+                settings=settings,
+                cache=cache,
+                budget=budget,
+            )
+        itinerary.roundtrip_price = fares[trip]

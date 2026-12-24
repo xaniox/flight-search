@@ -72,7 +72,7 @@ Imports mostly point from the adapters towards the data, but this is no strict l
    - **Shortlist** `candidates.build_candidates` + `select_candidates`.
    - **Confirmation** `detail.confirm_options`: sequential, each city, day and direction of the shortlist once, with or without the cache; reuses discovery single fetches, otherwise fetches the city's airports. A single fetch whose paid fallback stayed open is neither reused nor stored, so its candidate stays unconfirmed and a deep search asks it again.
    - **Cached pairs** `search.load_known`: for cities with a discovery candidate, adds each (day, direction) known without a request, from successful single fetches of the run or fresh cache entries, and confirms pairs whose both directions are known. Skipped after a cancel.
-5. `detail.rank_itineraries` combines legs, `links.attach_links` adds booking links, optionally `detail.add_roundtrip_comparison` fetches round-trip fares (budgeted, outside the estimate); `render` prints or writes JSON.
+5. `detail.rank_itineraries` combines legs, `links.attach_links` adds booking links, optionally `detail.add_roundtrip_comparison` fetches the round-trip fare of each city and date pair once, with or without the cache (budgeted, outside the estimate); `render` prints or writes JSON.
 
 ### One-way
 
