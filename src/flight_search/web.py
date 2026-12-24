@@ -1437,7 +1437,9 @@ def create_app(
                 logger.exception("Deep search failed")
                 run.end_action(city_key, "error", error=str(exc) or type(exc).__name__)
 
-        Thread(target=execute, name=f"deep-search-{search_id[:8]}", daemon=True).start()
+        Thread(
+            target=execute, name=f"deep-search-{search_id[:8]}-{city_key}", daemon=True
+        ).start()
         return jsonify(status="running", total=job.requests), 202
 
     @app.post("/api/searches/<search_id>/cities/<path:city_key>/deep-search/cancel")
