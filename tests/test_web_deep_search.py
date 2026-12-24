@@ -223,13 +223,18 @@ def test_roundtrip_pair_check_estimates_two_requests_and_confirms_the_pair(
     assert initial["status"] == "done"
     before = initial["result"]
 
-    # The search confirms one Lisbon pair on another roundtrip, so neither the
-    # outbound nor the return day of this estimated pair was fetched alone.
-    depart = start + timedelta(days=7)
+    # The search confirms one Lisbon weekend. Which one is the cheapest depends
+    # on the date, so the test takes a weekend that is still an estimate: neither
+    # its outbound nor its return day was fetched alone.
+    def cell(result, depart):
+        out_index = result["axis"]["depart"].index(depart.isoformat())
+        ret = (depart + timedelta(days=2)).isoformat()
+        ret_index = result["axis"]["ret"].index(ret)
+        return roundtrip_cell(result, "FRA", LISBON, out_index, ret_index)[0]
+
+    weekends = [start + timedelta(days=7 * week) for week in range(3)]
+    depart = next(day for day in weekends if cell(before, day) == "estimate")
     ret = depart + timedelta(days=2)
-    out_index = before["axis"]["depart"].index(depart.isoformat())
-    ret_index = before["axis"]["ret"].index(ret.isoformat())
-    assert roundtrip_cell(before, "FRA", LISBON, out_index, ret_index)[0] == "estimate"
     pair = {"kind": "pair", "depart": depart.isoformat(), "ret": ret.isoformat()}
 
     estimate = client.get(deep_url(path, LISBON), query_string=pair)
@@ -250,7 +255,7 @@ def test_roundtrip_pair_check_estimates_two_requests_and_confirms_the_pair(
     assert response.status_code == 202, response.get_json()
     after = wait_for_completion(client, path, LISBON, "done", newer_than=revision)
 
-    assert roundtrip_cell(after, "FRA", LISBON, out_index, ret_index)[0] == "found"
+    assert cell(after, depart) == "found"
     assert after["revision"] > before["revision"]
 
 
