@@ -351,24 +351,18 @@ def combine_itineraries(
             else _best_compatible_pairs(all_outbound, all_return, compatible)
         )
 
-    itineraries: list[Itinerary] = []
-    seen: set[tuple[tuple[str, ...], tuple[str, ...]]] = set()
-    for outbound, inbound in combinations:
-        signature = (outbound.signature, inbound.signature)
-        if signature in seen:
-            continue
-        seen.add(signature)
-        itineraries.append(
-            Itinerary(
-                city_key=city_key,
-                city=city,
-                country=country,
-                city_codes=city_codes,
-                depart_date=depart_date,
-                return_date=return_date,
-                out=outbound,
-                ret=inbound,
-            )
+    itineraries = [
+        Itinerary(
+            city_key=city_key,
+            city=city,
+            country=country,
+            city_codes=city_codes,
+            depart_date=depart_date,
+            return_date=return_date,
+            out=outbound,
+            ret=inbound,
         )
+        for outbound, inbound in combinations
+    ]
     itineraries.sort(key=lambda item: item.sort_key)
     return itineraries
