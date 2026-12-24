@@ -18,7 +18,7 @@ from collections import Counter
 from datetime import timedelta
 
 import pytest
-from cli_runs import AIRPORTS, ONEWAY_ARGS, run_quiet, write_config
+from cli_runs import AIRPORTS, BASE_ARGS, ONEWAY_ARGS, run_quiet, write_config
 from fake_flights import empty_detail_results, fake_detail_results
 from fake_paid import (
     KEY,
@@ -231,6 +231,26 @@ def test_two_searches_at_the_same_time_buy_an_airport_once(
 
     assert providers["serpapi"].airports == ["LIS"]
     assert [len(result["cities"]) for result in results] == [1, 1]
+
+
+def test_trips_on_the_same_day_ask_a_failing_provider_once(
+    cache_dir, transport, providers
+):
+    """A failing request may cost a credit too."""
+    transport.answer = alone_empty
+    for provider in providers.values():
+        provider.answer = RuntimeError("busy")
+
+    # Two or three nights, back on Sunday or Monday: each Friday has two trips.
+    args = ("--countries", "ES", "--return-days", "sun,mon", "--end", "2027-03-22")
+    run_quiet(cache_dir, *args, "--serpapi-max-requests", "100", base=BASE_ARGS)
+
+    asked = Counter(
+        (origins, destinations, day)
+        for origins, destinations, day, _window in providers["serpapi"].calls
+    )
+    assert asked
+    assert set(asked.values()) == {1}
 
 
 # --- Limit and switch -------------------------------------------------------------
