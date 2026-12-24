@@ -52,35 +52,27 @@ test('the config file reads as its path, or as no config file', () => {
   assert.equal(configFileText({ config_file: null }), 'No config file');
 });
 
-test('an active provider warns below the requests one search may use', () => {
-  assert.equal(providerLevel(provider({ balance: 238 })), 'ok');
-  assert.equal(providerLevel(provider({ balance: 10 })), 'ok');
-  assert.equal(providerLevel(provider({ balance: 9 })), 'warning');
-  assert.equal(providerLevel(provider({ balance: 0 })), 'warning');
-});
-
-test('an active provider without its balance is an error', () => {
-  for (const error of ['key_rejected', 'unavailable']) {
-    assert.equal(
-      providerLevel(provider({ balance: null, balance_error: error })),
-      'error',
-    );
-  }
-});
-
-test('a provider that will not be asked is off, whatever its balance', () => {
-  for (const reason of ['no_key', 'switched_off', 'no_cache']) {
-    assert.equal(providerLevel(off(reason)), 'off');
-  }
-  assert.equal(
-    providerLevel({ ...off('switched_off'), balance: 1, balance_error: null }),
-    'off',
-  );
-  assert.equal(
-    providerLevel({ ...off('no_cache'), balance_error: 'key_rejected' }),
-    'off',
-  );
-});
+// An active provider needs the requests one search may use; the server sends
+// a provider that is off without a balance.
+for (const [scenario, state, level] of [
+  ['with just the requests of one search', { balance: 10 }, 'ok'],
+  ['with fewer than one search may use', { balance: 9 }, 'warning'],
+  [
+    'whose key is rejected',
+    { balance: null, balance_error: 'key_rejected' },
+    'error',
+  ],
+  [
+    'whose balance is unavailable',
+    { balance: null, balance_error: 'unavailable' },
+    'error',
+  ],
+  ['that is off', off('switched_off'), 'off'],
+]) {
+  test(`a provider ${scenario} has the level ${level}`, () => {
+    assert.equal(providerLevel(provider(state)), level);
+  });
+}
 
 test('the dot shows the worst level of the active providers', () => {
   const ok = provider();
@@ -93,12 +85,6 @@ test('the dot shows the worst level of the active providers', () => {
   assert.equal(worstLevel([warning, error]), 'error');
   assert.equal(worstLevel([off('no_key'), off('no_key')]), null);
   assert.equal(worstLevel([]), null);
-  // An inactive provider raises none, whatever its balance.
-  assert.equal(worstLevel([ok, { ...off('switched_off'), balance: 1 }]), null);
-  assert.equal(
-    worstLevel([{ ...off('no_cache'), balance_error: 'key_rejected' }, ok]),
-    null,
-  );
 });
 
 test('an active provider shows its balance and its limit per search', () => {

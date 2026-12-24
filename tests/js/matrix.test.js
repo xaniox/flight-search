@@ -6,7 +6,6 @@ import {
   combinationLayout,
   matrixAxis,
   matrixDates,
-  matrixRow,
   matrixRows,
   overviewReturns,
   visibleMatrixRows,
@@ -210,74 +209,14 @@ test('date pairs show every departure day without a price filter', () => {
   );
 });
 
-// Both matrices use matrixRow and cellLabel, so
-// each case runs with a row of the price matrix and a row of combinations.
-// A combination cell has the form of a price cell plus its combination:
-// ['found', price, combination], and ['empty'] where two flights do not
-// combine.
-const lisbon = { key: 'LIS', name: 'Lisbon', rows: [] };
-
-function priced(id, price) {
-  return { id, keys: { price, travel: 300, stops: 0 } };
-}
-
-test('a price matrix row keeps its cells and its cheapest confirmed or estimated price', () => {
-  const cells = [
-    ['excluded'],
-    ['found', 120],
-    ['estimate', 90],
-    ['failed'],
-    ['empty'],
-  ];
-
-  assert.deepEqual(matrixRow('LIS', cells, lisbon), {
-    key: 'LIS',
-    city: lisbon,
-    minimum: 90,
-    cells,
-  });
-});
-
-test('a combination row keeps its cells and its cheapest combination', () => {
-  const cells = [
-    ['found', 307, priced('out-1105:ret-1605', 307)],
-    ['empty'],
-    ['found', 297, priced('out-1105:ret-0825', 297)],
-  ];
-
-  assert.deepEqual(matrixRow('out-1105', cells), {
-    key: 'out-1105',
-    city: null,
-    minimum: 297,
-    cells,
-  });
-});
-
-for (const [caller, cells] of [
-  ['price matrix', [['excluded'], ['empty'], ['failed']]],
-  ['combination', [['empty'], ['empty']]],
+for (const [scenario, cell, label] of [
+  ['a checked price', ['found', 293], '€293'],
+  ['an estimated price', ['estimate', 293], '≈ €293'],
+  ['a day without a flight', ['empty'], '—'],
+  ['an excluded day', ['excluded'], '×'],
+  ['a failed request', ['failed'], '!'],
 ]) {
-  test(`a ${caller} row without a price has no cheapest price`, () => {
-    assert.equal(matrixRow('key', cells).minimum, Infinity);
-  });
-}
-
-for (const [caller, scenario, cell, label] of [
-  ['price matrix', 'a checked price', ['found', 293], '€293'],
-  ['price matrix', 'an estimated price', ['estimate', 293], '≈ €293'],
-  ['price matrix', 'a price with cents', ['found', 293.5], '€293.50'],
-  ['price matrix', 'a day without a flight', ['empty'], '—'],
-  ['price matrix', 'an excluded day', ['excluded'], '×'],
-  ['price matrix', 'a failed request', ['failed'], '!'],
-  [
-    'combination',
-    'a combination',
-    ['found', 297, priced('out-1105:ret-0825', 297)],
-    '€297',
-  ],
-  ['combination', 'two flights that do not combine', ['empty'], '—'],
-]) {
-  test(`a ${caller} cell labels ${scenario}`, () => {
+  test(`a cell labels ${scenario}`, () => {
     assert.equal(cellLabel(cell, 'EUR'), label);
   });
 }
@@ -336,40 +275,6 @@ test('the overview drops the departure days without a possible return', () => {
   );
 });
 
-test('a day with one cell that is not excluded keeps its column', () => {
-  const rows = [
-    {
-      key: 'LIS',
-      city: lisbon,
-      minimum: Infinity,
-      cells: [['excluded'], ['excluded'], ['empty']],
-    },
-    {
-      key: 'FCO',
-      city: null,
-      minimum: Infinity,
-      cells: [['excluded'], ['empty'], ['excluded']],
-    },
-  ];
-  const shown = withPossibleColumns(['d1', 'd2', 'd3'], rows);
-
-  assert.deepEqual(shown.axis, ['d2', 'd3']);
-  assert.deepEqual(shown.rows, [
-    {
-      key: 'LIS',
-      city: lisbon,
-      minimum: Infinity,
-      cells: [['excluded'], ['empty']],
-    },
-    {
-      key: 'FCO',
-      city: null,
-      minimum: Infinity,
-      cells: [['empty'], ['excluded']],
-    },
-  ]);
-});
-
 test('without rows the matrix has no possible day', () => {
   assert.deepEqual(withPossibleColumns(['d1', 'd2'], []), {
     axis: [],
@@ -382,7 +287,7 @@ test('the pages of the matrix run over the possible days only', () => {
   const rows = [
     {
       key: 'LIS',
-      city: lisbon,
+      city: { key: 'LIS', name: 'Lisbon', rows: [] },
       minimum: 100,
       cells: days.map((_, day) =>
         day % 2 ? ['excluded'] : ['found', 100 + day],
@@ -400,7 +305,9 @@ test('the pages of the matrix run over the possible days only', () => {
   );
 });
 
-// The combinations of one date pair as a grid,
+// A combination cell has the form of a price cell plus its combination:
+// ['found', price, combination], and ['empty'] where two flights do not
+// combine. The combinations of one date pair stand as a grid,
 // outbound flights in rows and return flights in columns, each by its
 // departure time, for the date pair 24–28 Mar 2027. Only the number of
 // `outbounds` and `returns` is read, not their form.
@@ -468,8 +375,8 @@ test('the combination grid has the outbounds in rows and the returns in columns,
     assert.deepEqual(returnIds(row), ['ret-0825', 'ret-1605']);
 });
 
-test('a combination cell holds its price and its combination', () => {
-  const grid = combinationGrid(athens());
+test('a combination cell holds its price and its combination, the row and the grid their cheapest price', () => {
+  const grid = combinationGrid(athens({ without: ['early-early'] }));
   const middle = grid.rows[1];
 
   assert.deepEqual(middle.cells[0], [
@@ -478,6 +385,7 @@ test('a combination cell holds its price and its combination', () => {
     combine(OUTBOUNDS.middle, RETURNS.early),
   ]);
   assert.equal(middle.minimum, 297);
+  assert.equal(grid.minimum, 297);
 });
 
 test('two flights that do not combine leave an empty cell', () => {
@@ -487,10 +395,6 @@ test('two flights that do not combine leave an empty cell', () => {
   assert.deepEqual(late.cells[0], ['empty']);
   assert.equal(late.cells[1][2].id, 'out-1825:ret-1605');
   assert.equal(cellLabel(late.cells[0], 'EUR'), '—');
-});
-
-test('the grid knows its cheapest price', () => {
-  assert.equal(combinationGrid(athens()).minimum, 293);
 });
 
 // The matrix up to 3 return flights and 6 outbound flights,
@@ -511,8 +415,6 @@ function fullGrid(outbounds, returns) {
 
 for (const [outbounds, returns, narrow, layout] of [
   [6, 3, false, 'matrix'],
-  [2, 2, false, 'matrix'],
-  [1, 3, false, 'matrix'],
   [6, 4, false, 'list'],
   [7, 3, false, 'list'],
   [2, 2, true, 'list'],

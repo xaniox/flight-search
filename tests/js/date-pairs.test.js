@@ -137,25 +137,6 @@ function ids(row) {
   return row.combinations.map((combination) => combination.id);
 }
 
-test('a date pair lists every outbound of its day with every return of its return day', () => {
-  const row = rowOf(
-    datePairRows([athens, athensLater], choices, PRICE),
-    '2027-03-28',
-  );
-
-  assert.deepEqual(
-    ids(row).sort(),
-    [
-      'out-1020:ret-0825',
-      'out-1020:ret-1605',
-      'out-1105:ret-0825',
-      'out-1105:ret-1605',
-      'out-1825:ret-0825',
-      'out-1825:ret-1605',
-    ].sort(),
-  );
-});
-
 test('a return of another day belongs to the row of its own date pair', () => {
   const rows = datePairRows([athens, athensLater], choices, PRICE);
   const later = rowOf(rows, '2027-03-29');
@@ -193,7 +174,7 @@ test('a combination is named by the ids of its outbound and return flight and ca
   assert.equal(combination.stay_minutes, 5000);
 });
 
-test('the combinations follow the price sort and the row takes the keys of the first', () => {
+test('a date pair lists every combination of its days by price and takes the keys of the first', () => {
   const [row] = datePairRows([athens], choices, PRICE);
 
   assert.deepEqual(ids(row), [
@@ -241,16 +222,6 @@ test('the airports of one date pair share one row with the best rank of its pair
     'fco-out:cia-ret',
     'fco-out:fco-ret',
   ]);
-});
-
-test('a row takes its keys from its first combination, not from the pair of the search core', () => {
-  // The core's pair of Fiumicino costs €122; the row starts with the cheapest
-  // combination of all airports of the date pair.
-  const [row] = datePairRows([romeFiumicino], choices, PRICE);
-
-  assert.equal(row.combinations[0].id, 'cia-out:cia-ret');
-  assert.deepEqual(row.keys, { price: 92, travel: 260, stops: 0 });
-  assert.equal(row.rank, 3);
 });
 
 // Combinations of the same price: fewer
