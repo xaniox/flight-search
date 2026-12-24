@@ -92,8 +92,6 @@ PENDING: dict[str, dict[str, str]] = {
         "tests/test_web_market_history.py": POLLS_STATE,
     },
     "private patch": {
-        "tests/test_fallback_web.py": "patches web._oneway_warnings to fail",
-        "tests/test_leg_fallbacks.py": "wraps the private lock of fallback_chain",
         "tests/test_settings_file.py": "patches cli._run_roundtrip",
     },
     "class locator": {},
