@@ -4,21 +4,14 @@ import re
 from datetime import date, timedelta
 
 import pytest
+from page_helpers import (
+    filters_summary,
+    open_form,
+    submit_button,
+    watch_search_requests,
+)
 from picker_controls import chips, choose, combobox, unchoose
 from playwright.sync_api import Browser, Page, expect
-
-
-def submit_button(page: Page):
-    return page.get_by_role("button", name="Search flights")
-
-
-def open_form(page: Page, url: str) -> None:
-    page.goto(url)
-    expect(submit_button(page)).to_be_enabled()
-
-
-def advanced_filters(page: Page) -> None:
-    page.locator("summary", has_text="More search filters").click()
 
 
 def form_values(page: Page, name: str) -> list[str]:
@@ -27,24 +20,13 @@ def form_values(page: Page, name: str) -> list[str]:
     )
 
 
-def watch_search_requests(page: Page) -> list:
-    requests = []
-    page.on(
-        "request",
-        lambda request: (
-            requests.append(request) if "/api/searches" in request.url else None
-        ),
-    )
-    return requests
-
-
 @pytest.mark.parametrize(
     "app_url", [{"depart_after": "09:00", "allow_codeshare": True}], indirect=True
 )
 def test_unsent_edits_and_empty_selections_survive_reload(page: Page, app_url: str):
     searches = watch_search_requests(page)
     open_form(page, app_url)
-    advanced_filters(page)
+    filters_summary(page).click()
     page.get_by_label("Clear outbound after").click()
     page.get_by_label("Return after", exact=True).fill("15:35")
     page.get_by_label("Allow codeshares").uncheck()
@@ -96,7 +78,7 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
     )
     submit_button(page).click()
     # A 400 without a field stands below the form.
-    expect(page.locator(".form-error")).to_have_text("Test answer")
+    expect(page.locator("#error-form")).to_have_text("Test answer")
     assert len(searches) == 1
 
     page.reload()
@@ -111,12 +93,14 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
     assert len(searches) == 1
 
     submit_button(page).click()
-    expect(page.locator(".form-error")).to_have_text("Test answer")
+    expect(page.locator("#error-form")).to_have_text("Test answer")
     assert len(searches) == 2
-    assert searches[-1].post_data_json["origin"] == ["BCN"]
-    assert searches[-1].post_data_json["airlines"] == ["LH"]
-    assert searches[-1].post_data_json["region"] == []
-    assert searches[-1].post_data_json["countries"] == ["IT"]
+    body = searches[-1].post_data_json
+    assert body is not None
+    assert body["origin"] == ["BCN"]
+    assert body["airlines"] == ["LH"]
+    assert body["region"] == []
+    assert body["countries"] == ["IT"]
 
 
 def test_restarted_server_restores_dates_and_uses_its_current_date_constraints(
@@ -170,7 +154,7 @@ def test_unavailable_storage_still_allows_using_the_form(page: Page, app_url: st
         """
     )
     open_form(page, app_url)
-    advanced_filters(page)
+    filters_summary(page).click()
     page.get_by_label("Max. nights").fill("4")
     page.route(
         "**/api/searches",

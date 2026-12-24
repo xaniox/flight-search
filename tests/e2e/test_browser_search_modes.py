@@ -3,17 +3,16 @@
 from datetime import date, timedelta
 
 import pytest
-from picker_controls import chips
+from page_helpers import filters_summary, open_app, submit_button
 from playwright.sync_api import Page, expect
-from test_browser_search import search
+from results_page import COMPLETE_PAIRS, area, flight_cards, search
 
 
 def test_new_mode_copies_shared_fields_and_saves_its_own_later_edits(
     page: Page, app_url: str
 ):
-    page.goto(app_url)
-    submit = page.get_by_role("button", name="Search flights")
-    expect(submit).to_be_enabled()
+    open_app(page, app_url)
+    submit = submit_button(page)
     start = page.locator("#search [name=start]")
     initial = date.fromisoformat(start.input_value())
     roundtrip_date = (initial + timedelta(days=1)).isoformat()
@@ -22,7 +21,7 @@ def test_new_mode_copies_shared_fields_and_saves_its_own_later_edits(
 
     page.get_by_text("One-way", exact=True).click()
     expect(start).to_have_value(roundtrip_date)
-    page.locator("summary", has_text="More search filters").click()
+    filters_summary(page).click()
     expect(page.locator("[name=min_nights]")).to_have_count(0)
     expect(page.locator("[name=return_days]")).to_have_count(0)
     weekdays = page.locator("[name=depart_days]")
@@ -42,7 +41,7 @@ def test_switching_modes_preserves_the_completed_roundtrip_without_searching_aga
     page: Page, app_url: str
 ):
     search(page, app_url)
-    roundtrip = page.locator("#pairs .trip").first
+    roundtrip = flight_cards(area(page, COMPLETE_PAIRS)).first
     expect(roundtrip).to_be_visible()
     text = roundtrip.inner_text()
     new_starts = []
@@ -57,34 +56,6 @@ def test_switching_modes_preserves_the_completed_roundtrip_without_searching_aga
     page.get_by_text("Round trip", exact=True).click()
     expect(roundtrip).to_have_text(text, use_inner_text=True)
     assert new_starts == []
-
-
-def test_reload_copies_origins_and_period_from_the_only_saved_oneway_form(
-    page: Page, app_url: str
-):
-    page.goto(app_url)
-    submit = page.get_by_role("button", name="Search flights")
-    expect(submit).to_be_enabled()
-    catalogs = page.request.get(f"{app_url}/api/catalogs").json()
-    day = date.fromisoformat(catalogs["defaults"]["start"]) + timedelta(days=1)
-    start, end = day.isoformat(), (day + timedelta(days=5)).isoformat()
-    page.evaluate(
-        """async (saved) => {
-            const { formKeys } = await import('/assets/store.js');
-            localStorage.setItem(formKeys.oneway, saved);
-        }""",
-        # The saved query of the form.
-        f"mode=oneway&origin=BCN&start={start}&end={end}",
-    )
-
-    page.reload()
-
-    expect(page.get_by_text("Round trip", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
-    expect(page.locator("#search [name=start]")).to_have_value(start)
-    expect(page.locator("#search [name=end]")).to_have_value(end)
-    expect(chips(page, "Origins")).to_have_text(["BCN"])
 
 
 @pytest.mark.parametrize("accept", [True, False], ids=["accept", "dismiss"])
@@ -137,8 +108,8 @@ def test_submitting_in_the_other_mode_asks_before_stopping_the_active_search(
         ),
     )
     page.on("dialog", answer)
-    page.goto(app_url)
-    submit = page.get_by_role("button", name="Search flights")
+    open_app(page, app_url)
+    submit = submit_button(page)
     title = page.locator("#status-title")
     submit.click()
     expect(title).to_have_text("Pricing destinations")

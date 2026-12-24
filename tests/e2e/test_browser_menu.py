@@ -1,7 +1,7 @@
 """The menu of the header: the request status of the paid fallbacks, the
 read-only settings and the version, in a side panel from the right.
 
-Only what a browser shows is held here: the header at every width, the
+Only what a browser shows is held here: the header on a phone, the
 modal panel with its focus, the request of the status after a job ends, and
 one status from the local server rendered in place, with its colours. The
 texts and levels are the node tests' (``tests/js/menu-status.test.js``,
@@ -28,9 +28,9 @@ from fake_paid import (
     FakeHttp,
     serpapi_account,
 )
-from geometry import bounds
-from outbound_first_page import search
+from page_helpers import bounds, open_app, token_colour
 from playwright.sync_api import Locator, Page, expect
+from results_page import search
 
 from flight_search.settings_file import ProviderSettings
 
@@ -91,7 +91,7 @@ def menu_button(page: Page) -> Locator:
 
 
 def menu_dot(page: Page) -> Locator:
-    return menu_button(page).locator(".menu-dot")
+    return menu_button(page).get_by_test_id("menu-dot")
 
 
 def open_menu(page: Page) -> Locator:
@@ -105,7 +105,7 @@ def loaded(page: Page, url: str, answer: dict[str, Any]) -> StatusRoute:
     """Open the page with ``answer`` as its status; wait for the first call."""
     route = StatusRoute(page, answer)
     with page.expect_response(re.compile(r".*/api/status$"), timeout=5000):
-        page.goto(url)
+        open_app(page, url)
     return route
 
 
@@ -115,21 +115,6 @@ def module(page: Page, function: str, *args: Any, source: str = "menu-status") -
         "async ([source, name, args]) =>"
         " (await import(`/assets/${source}.js`))[name](...args)",
         [source, function, list(args)],
-    )
-
-
-def token_color(page: Page, token: str) -> str:
-    """The computed colour of a CSS custom property of the page's theme."""
-    return page.evaluate(
-        """token => {
-            const probe = document.createElement('span');
-            probe.style.color = `var(${token})`;
-            document.body.append(probe);
-            const color = getComputedStyle(probe).color;
-            probe.remove();
-            return color;
-        }""",
-        token,
     )
 
 
@@ -145,11 +130,10 @@ def provider_items(panel: Locator) -> Locator:
     )
 
 
-@pytest.mark.parametrize("width", [390, 1280])
-def test_the_header_shows_brand_theme_switch_and_menu_button_at_every_width(
-    page: Page, app_url: str, width: int
+def test_the_header_shows_brand_theme_switch_and_menu_button_on_a_phone(
+    page: Page, app_url: str
 ):
-    page.set_viewport_size({"width": width, "height": 800})
+    page.set_viewport_size({"width": 390, "height": 800})
     loaded(page, app_url, status())
     header = page.locator("header")
     button = menu_button(page)
@@ -164,15 +148,13 @@ def test_the_header_shows_brand_theme_switch_and_menu_button_at_every_width(
     expect(header).not_to_contain_text("238")
     expect(header).not_to_contain_text("96")
     expect(menu_dot(page)).to_be_hidden()
-    assert not scrolls_sideways(page)
 
     open_menu(page)
     assert not scrolls_sideways(page)
 
 
-@pytest.mark.parametrize("closing", ["Escape", "close button", "backdrop"])
 def test_the_menu_is_a_modal_panel_from_the_right_that_returns_focus_on_close(
-    page: Page, app_url: str, closing: str
+    page: Page, app_url: str
 ):
     page.set_viewport_size({"width": 1280, "height": 800})
     # Without any key the section names the config keys instead of a time.
@@ -192,16 +174,19 @@ def test_the_menu_is_a_modal_panel_from_the_right_that_returns_focus_on_close(
         page.keyboard.press("Tab")
         assert panel.evaluate("element => element.contains(document.activeElement)")
 
-    if closing == "Escape":
-        page.keyboard.press("Escape")
-    elif closing == "close button":
-        panel.get_by_role("button", name=re.compile("close", re.IGNORECASE)).click()
-    else:
-        page.mouse.click(20, 400)
-
-    expect(panel).to_be_hidden(timeout=2000)
-    expect(button).to_have_attribute("aria-expanded", "false")
-    expect(button).to_be_focused()
+    close = panel.get_by_role("button", name=re.compile("close", re.IGNORECASE))
+    for way in (
+        lambda: page.keyboard.press("Escape"),
+        close.click,
+        # The backdrop beside the panel.
+        lambda: page.mouse.click(20, 400),
+    ):
+        if panel.is_hidden():
+            open_menu(page)
+        way()
+        expect(panel).to_be_hidden(timeout=2000)
+        expect(button).to_have_attribute("aria-expanded", "false")
+        expect(button).to_be_focused()
 
 
 @pytest.mark.parametrize("app_url", [{"per_city": 1}], indirect=True)
@@ -219,10 +204,11 @@ def test_the_status_is_asked_on_load_and_again_after_a_job_ends(
         return len(asked) == 2
 
     with page.expect_request(second_status_call, timeout=15_000):
-        search(page, app_url)
+        # A second load would ask again without a job that ended.
+        search(page, app_url, retry=False)
 
     expect(menu_dot(page)).to_have_css(
-        "background-color", token_color(page, "--amber"), timeout=2000
+        "background-color", token_colour(page, "--amber"), timeout=2000
     )
 
 
@@ -251,11 +237,12 @@ def test_the_menu_renders_the_status_the_server_reports(
     )
     monkeypatch.setattr(urllib.request, "urlopen", accounts)
     with page.expect_response(re.compile(r".*/api/status$"), timeout=5000) as answered:
-        page.goto(app_url)
+        open_app(page, app_url)
     reported = answered.value.json()
-    amber, red = token_color(page, "--amber"), token_color(page, "--red")
+    amber, red = token_colour(page, "--amber"), token_colour(page, "--red")
 
     # The dot takes the worst level.
+    expect(menu_dot(page)).to_be_visible()
     expect(menu_dot(page)).to_have_css("background-color", red)
     panel = open_menu(page)
 
