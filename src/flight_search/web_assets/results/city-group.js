@@ -82,7 +82,7 @@ export default {
     };
   },
   template: /* HTML */ `
-    <div class="city-group">
+    <div class="city-group" role="group" :aria-label="city">
       <div class="city-head">
         <strong>{{ city }}</strong>
         <small class="muted">{{ countryName(country) }}</small>
