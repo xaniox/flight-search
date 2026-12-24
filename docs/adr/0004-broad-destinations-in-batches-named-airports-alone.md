@@ -16,7 +16,8 @@ destination and can drop a named airport when the batch is full. The options:
    per date and direction, so a named airport never vanishes behind cheaper
    neighbours. Codes of `--dest` and `--add-dest` and a region's `airports`
    count as named (ADR 0016). A successful single fetch is reused, not
-   fetched again.
+   fetched again; so is a batch of exactly the airports the confirmation
+   would ask of one city.
 2. **`--add-dest` unites, `--dest` stands alone.** `--dest` replaces the
    selection, and an ambiguous combination is an error, not a guess, so the
    user gets the search asked for. The browser's `dest` field adds like
