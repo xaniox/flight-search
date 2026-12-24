@@ -52,6 +52,24 @@ def test_a_failed_request_is_reported_and_the_rest_is_shown(
     assert "fake outage" in err
 
 
+@pytest.mark.parametrize("mode", MODES)
+def test_a_run_whose_every_request_fails_ends_with_the_cause(
+    cache_dir, capsys, transport, mode
+):
+    def offline(*_args, **_kwargs):
+        raise ConnectionError("network is unreachable")
+
+    transport.answer = offline
+
+    code, out, err = run_printed(
+        capsys, *weekend_args(mode, "--dest", "PMI"), "--quiet", "--format", "json"
+    )
+
+    assert (code, out) == (2, "")
+    assert "network is unreachable" in err
+    assert "Google returned no" not in err
+
+
 def test_a_failed_comparison_keeps_the_results_and_the_prices_it_has(
     cache_dir, capsys, transport
 ):

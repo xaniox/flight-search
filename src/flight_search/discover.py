@@ -376,6 +376,10 @@ def run_discovery(
                 pool.shutdown(cancel_futures=True)
                 raise
 
+    if failures and len(failures) == len(all_jobs):
+        # A small search may end before eight failures in a row.
+        aborted = True
+
     logger.debug(
         "%s in %.0f ms · %d/%d batches processed, %d failed · Google requests: %d",
         "Aborted" if aborted else "Finished",
