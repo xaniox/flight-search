@@ -28,7 +28,7 @@ COMMANDS = {
 
 @pytest.fixture(autouse=True)
 def fake_airports(monkeypatch):
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", lambda: AIRPORTS)
     monkeypatch.setattr(cli, "run_search", lambda *_a, **_k: pytest.fail("searched"))
     monkeypatch.setattr(cli, "run_oneway", lambda *_a, **_k: pytest.fail("searched"))
     monkeypatch.setenv("COLUMNS", "1000")

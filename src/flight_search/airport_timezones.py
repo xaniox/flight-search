@@ -25,7 +25,7 @@ _MAX_MATCH_DISTANCE_KM = 60
 
 @cache
 def _snapshot_by_code() -> dict[str, AirportInfo]:
-    return airport_lookup(load_airports(include_small=True))
+    return airport_lookup(load_airports())
 
 
 @cache

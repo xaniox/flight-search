@@ -417,7 +417,7 @@ def _prepared_airlines(
             airline_codes=codes,
         ),
         today=ONEWAY_TODAY,
-        airport_loader=lambda *, include_small: CATALOGUE,
+        airport_loader=lambda: CATALOGUE,
     )
     return oneway_plan.warnings, oneway_plan.airlines
 

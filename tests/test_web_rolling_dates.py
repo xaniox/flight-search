@@ -28,7 +28,7 @@ def test_browser_cli_keeps_form_and_omitted_dates_current(monkeypatch):
             *args,
             **kwargs,
             search_runner=runner,
-            airport_loader=lambda *, include_small: AIRPORTS,
+            airport_loader=lambda: AIRPORTS,
         )
 
     monkeypatch.setattr(cli, "date", ClockDate)

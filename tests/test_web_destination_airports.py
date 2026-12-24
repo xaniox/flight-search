@@ -53,7 +53,7 @@ def client_for(runner, destination=None):
         ),
         known_regions=BUILT_IN_REGIONS,
         search_runner=runner,
-        airport_loader=lambda *, include_small: AIRPORTS,
+        airport_loader=lambda: AIRPORTS,
         cache_enabled=False,
     ).test_client()
 

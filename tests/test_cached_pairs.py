@@ -411,7 +411,7 @@ def test_roundtrip_estimate_counts_only_uncached_discovery_fetches(
     plan = prepare_roundtrip(
         roundtrip_query(date(2027, 3, 5)),
         today=date(2027, 1, 15),
-        airport_loader=lambda *, include_small: AIRPORTS,
+        airport_loader=lambda: AIRPORTS,
     )
     cache = open_store(tmp_path, ttl=HOUR)
     confirmations = plan.request.max_candidates * 2
@@ -435,7 +435,7 @@ def test_roundtrip_estimate_equals_the_discovery_requests_of_the_run(
     plan = prepare_roundtrip(
         roundtrip_query(date(2027, 3, 5)),
         today=date(2027, 1, 15),
-        airport_loader=lambda *, include_small: AIRPORTS,
+        airport_loader=lambda: AIRPORTS,
     )
     request = plan.request
     cache = open_store(tmp_path, ttl=HOUR)
@@ -504,7 +504,7 @@ def single_legs(kind):
             date(2027, 3, 5), destination=DestinationChoice(codes=("LIS",))
         ),
         today=date(2027, 1, 15),
-        airport_loader=lambda *, include_small: AIRPORTS,
+        airport_loader=lambda: AIRPORTS,
     )
     request = plan.request
     sides = (
@@ -567,7 +567,7 @@ def cached_client(tmp_path):
     app = create_app(
         roundtrip_query(start),
         known_regions=BUILT_IN_REGIONS,
-        airport_loader=lambda *, include_small: AIRPORTS,
+        airport_loader=lambda: AIRPORTS,
         cache_dir=tmp_path,
         cache_enabled=True,
     )

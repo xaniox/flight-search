@@ -47,7 +47,7 @@ def history_client(monkeypatch, tmp_path, *, cache_enabled=True):
     app = create_app(
         roundtrip_query(start),
         known_regions=BUILT_IN_REGIONS,
-        airport_loader=lambda *, include_small: AIRPORTS,
+        airport_loader=lambda: AIRPORTS,
         cache_dir=tmp_path,
         cache_enabled=cache_enabled,
     )

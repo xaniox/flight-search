@@ -48,7 +48,7 @@ def browser_client():
     app = create_app(
         defaults,
         known_regions=BUILT_IN_REGIONS,
-        airport_loader=lambda *, include_small: airports,
+        airport_loader=lambda: airports,
         cache_enabled=False,
     )
     return app.test_client(), start

@@ -78,7 +78,7 @@ class AirlineError(SearchInputError):
 
 
 class AirportLoader(Protocol):
-    def __call__(self, *, include_small: bool) -> tuple[AirportInfo, ...]: ...
+    def __call__(self) -> tuple[AirportInfo, ...]: ...
 
 
 def unknown_airline_message(code: str) -> str:

@@ -385,7 +385,7 @@ def paid_client(cache_dir: Path, providers: dict[str, ProviderSettings], **optio
     return create_app(
         defaults,
         known_regions=BUILT_IN_REGIONS,
-        airport_loader=lambda *, include_small: airports,
+        airport_loader=lambda: airports,
         cache_dir=cache_dir,
         providers=providers,
         **options,

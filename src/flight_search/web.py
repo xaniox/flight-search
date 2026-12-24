@@ -701,7 +701,7 @@ def create_app(
     @app.get("/api/catalogs")
     def catalogs():
         try:
-            airports = airport_loader(include_small=True)
+            airports = airport_loader()
         except AirportDataError as exc:
             return jsonify(error=str(exc)), 500
 

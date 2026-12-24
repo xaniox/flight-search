@@ -48,7 +48,7 @@ def _oneway():
 
 
 def _loader(catalogue=CATALOGUE):
-    def load(*, include_small: bool):
+    def load():
         return catalogue
 
     return load

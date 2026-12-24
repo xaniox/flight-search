@@ -23,7 +23,7 @@ AIRPORTS = (
 
 
 def test_exclude_countries_leaves_those_countries_out(capsys, monkeypatch):
-    monkeypatch.setattr(cli, "load_airports", lambda include_small=False: AIRPORTS)
+    monkeypatch.setattr(cli, "load_airports", lambda: AIRPORTS)
 
     args = ["airports", "--region", "europe", "--exclude-countries", "ru,By"]
     assert cli.main(args) == 0

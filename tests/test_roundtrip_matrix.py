@@ -66,7 +66,7 @@ def test_roundtrip_matrix_keeps_estimates_per_outbound_origin_and_prefers_checke
             max_candidates=1,
         ),
         known_regions=BUILT_IN_REGIONS,
-        airport_loader=lambda *, include_small: (
+        airport_loader=lambda: (
             airport("FRA", municipality="Frankfurt"),
             airport("STR", municipality="Stuttgart"),
             airport("LIS", "PT", municipality="Lisbon"),
