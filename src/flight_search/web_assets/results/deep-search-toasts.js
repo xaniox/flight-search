@@ -51,7 +51,7 @@ export default {
         :key="toast.id"
         class="toast"
         role="group"
-        :aria-label="'Deep search ' + toast.city"
+        :aria-label="'Deep search ' + toast.city + ' · ' + toast.label"
       >
         <template v-if="toast.action.status === 'running'">
           <span

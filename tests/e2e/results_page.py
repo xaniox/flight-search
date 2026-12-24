@@ -166,9 +166,10 @@ def confirm_next(page: Page, group: Locator) -> None:
     confirm.click()
 
 
-def deep_search_notice(page: Page, city: str) -> Locator:
-    """The notice of the city's deep search: its progress, then its outcome."""
-    return page.get_by_role("group", name=f"Deep search {city}", exact=True)
+def deep_search_notice(page: Page, city: str, mode: str = "Round trip") -> Locator:
+    """The notice of the city's deep search in the run of ``mode``: its
+    progress, then its outcome."""
+    return page.get_by_role("group", name=f"Deep search {city} · {mode}", exact=True)
 
 
 # The combinations of a pair card.
