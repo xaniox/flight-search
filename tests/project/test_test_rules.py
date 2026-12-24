@@ -1,10 +1,9 @@
-"""Tests wait for conditions, patch public names and find elements by role.
+"""Tests wait for conditions, use public names, share helpers through modules
+and find elements by role.
 
 AGENTS.md wants a rule a tool can check reliably to be checked by a tool. Ruff
-checks private attribute access in tests (SLF001; a remaining one carries
-``# noqa: SLF001`` with its reason, and RUF100 reports it once it is no longer
-needed); Ruff has no rule for the forms below, so this file scans the test code
-with ``ast``:
+checks private attribute access in tests (SLF001); it has no rule for the forms
+below, so this file scans the test code with ``ast``:
 
 - fixed wait, in ``tests/``: ``time.sleep``, ``from time import sleep`` and
   any ``.wait_for_timeout(...)`` call.
@@ -12,6 +11,10 @@ with ``ast``:
   ``monkeypatch``), ``patch``, ``mock.patch`` and ``patch.object`` on a private
   name given as a string, ``(module, "_name")`` or ``("package._module.name")``;
   the string form Ruff's SLF001 does not see.
+- private import, in ``tests/``: a private name or module imported from
+  ``flight_search``.
+- import from a test file, in ``tests/``: shared fakes and helpers live in
+  modules of their own, so a test file can be rebuilt without breaking others.
 - class locator, in ``tests/e2e/``: a Playwright selector that selects by a
   CSS class (``.price-matrix``, ``section.returns-col``), passed as a literal
   or f-string to ``locator``, ``query_selector(_all)``, ``wait_for_selector``,
@@ -20,10 +23,6 @@ with ``ast``:
   (``summary``), ids (``#results``), attributes (``[name=x]``) and the
   ``get_by_*`` locators do not count; neither does a selector the call gets
   through a variable.
-
-``PENDING`` lists the files that still break a rule, each with its reason. A
-file leaves the list once its test area is rebuilt; every other file, and
-every new one, is checked from now on.
 """
 
 from __future__ import annotations
@@ -35,7 +34,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 SELECTOR_METHODS = frozenset(
     {
@@ -72,17 +71,6 @@ SELECTOR_METHODS = frozenset(
 # Parts of a selector that may hold a dot without naming a class.
 NOT_A_CLASS = re.compile(r"\[[^\]]*\]|\"[^\"]*\"|'[^']*'")
 CLASS = re.compile(r"\.-?[A-Za-z_]")
-
-# Why a file is still on the list; it leaves once its area is rebuilt.
-POLLS_STATE = "polls the run state with a fixed pause between requests"
-POLLS_ROUTE = "polls for a held request with a fixed pause"
-CLASS_SELECTORS = "finds elements by CSS class instead of role, label or text"
-
-PENDING: dict[str, dict[str, str]] = {
-    "fixed wait": {},
-    "private patch": {},
-    "class locator": {},
-}
 
 
 def selects_a_class(selector: str) -> bool:
@@ -139,9 +127,26 @@ def is_patch(func: ast.expr) -> bool:
     )
 
 
+def imported_names(node: ast.AST) -> list[str]:
+    """The dotted names an import statement brings in, module first."""
+    if isinstance(node, ast.Import):
+        return [alias.name for alias in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return [f"{node.module or ''}.{alias.name}" for alias in node.names]
+    return []
+
+
 def rule_breaks(tree: ast.AST, *, e2e: bool) -> Counter[str]:
     found: Counter[str] = Counter()
     for node in ast.walk(tree):
+        for name in imported_names(node):
+            parts = name.split(".")
+            if parts[0] == "flight_search" and any(map(is_private, parts)):
+                found["private import"] += 1
+            if any(part.startswith("test_") for part in parts[:-1]) or (
+                isinstance(node, ast.Import) and parts[-1].startswith("test_")
+            ):
+                found["import from a test file"] += 1
         if (
             isinstance(node, ast.ImportFrom)
             and node.module == "time"
@@ -171,39 +176,21 @@ def rule_breaks(tree: ast.AST, *, e2e: bool) -> Counter[str]:
     return found
 
 
-def scan(root: Path) -> dict[str, dict[str, int]]:
-    """Rule -> test file -> number of places that break it."""
-    breaks: dict[str, dict[str, int]] = {rule: {} for rule in PENDING}
+def problems(root: Path) -> list[str]:
+    """One line per rule and test file that breaks it."""
+    found = []
     for path in sorted((root / "tests").rglob("*.py")):
         name = path.relative_to(root).as_posix()
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=name)
-        for rule, count in rule_breaks(tree, e2e=name.startswith("tests/e2e/")).items():
-            breaks[rule][name] = count
-    return breaks
-
-
-def problems(
-    breaks: dict[str, dict[str, int]], pending: dict[str, dict[str, str]]
-) -> list[str]:
-    found = []
-    for rule, files in breaks.items():
-        listed = pending.get(rule, {})
-        found += [
-            f"{rule}: {name} ({count} places)"
-            for name, count in sorted(files.items())
-            if name not in listed
-        ]
-        found += [
-            f"{rule}: {name} is listed in PENDING but clean; remove it"
-            for name in sorted(listed.keys() - files.keys())
-        ]
+        breaks = rule_breaks(tree, e2e=name.startswith("tests/e2e/"))
+        found += [f"{rule}: {name} ({n} places)" for rule, n in breaks.items()]
     return found
 
 
 def test_tests_keep_the_test_rules():
-    found = problems(scan(ROOT), PENDING)
+    found = problems(ROOT)
     assert not found, (
-        "Test code breaks a rule of tests/test_test_rules.py (module docstring):\n"
+        "Test code breaks a rule of tests/project/test_test_rules.py (module docstring):\n"
         + "\n".join(found)
         + "\nWait for a condition (expect, wait_for_function, an Event), patch "
         "a public name, and find elements by role, label, text or test id."
@@ -227,6 +214,20 @@ def test_tests_keep_the_test_rules():
             "private patch",
         ),
         ("tests/test_a.py", 'setattr(cli, "_run", fake)\n', "private patch"),
+        (
+            "tests/test_a.py",
+            "from flight_search.cli import _build_parser\n",
+            "private import",
+        ),
+        ("tests/test_a.py", "from flight_search import _data\n", "private import"),
+        ("tests/test_a.py", "import flight_search._data\n", "private import"),
+        ("tests/test_a.py", "from test_b import run\n", "import from a test file"),
+        (
+            "tests/e2e/test_a.py",
+            "def f():\n    from tests.test_b import run\n",
+            "import from a test file",
+        ),
+        ("tests/helper.py", "import test_b\n", "import from a test file"),
         ("tests/test_a.py", 'patch("flight_search.cli._run")\n', "private patch"),
         ("tests/test_a.py", 'mock.patch.object(cli, "_run", fake)\n', "private patch"),
         (
@@ -250,8 +251,7 @@ def test_tests_keep_the_test_rules():
 def test_the_scan_finds_a_constructed_break(tmp_path, name, code, rule):
     (tmp_path / name).parent.mkdir(parents=True)
     (tmp_path / name).write_text(code)
-    assert problems(scan(tmp_path), {}) == [f"{rule}: {name} (1 places)"]
-    assert problems(scan(tmp_path), {rule: {name: "pending"}}) == []
+    assert problems(tmp_path) == [f"{rule}: {name} (1 places)"]
 
 
 @pytest.mark.parametrize(
@@ -262,6 +262,8 @@ def test_the_scan_finds_a_constructed_break(tmp_path, name, code, rule):
         'page.get_by_role("button", name="Search")\n',
         'page.locator(":has-text(\\"1.5 h\\")")\n',
         'monkeypatch.setattr(cli, "load", fake)\n',
+        "from flight_search import __version__, cli\n",
+        "from fake_flights import test_flight\n",
         'monkeypatch.setattr(cli, "__doc__", "x")\n',
         'setattr(cli, "load", fake)\n',
         'patch.object(cli, "load", fake)\n',
@@ -273,13 +275,4 @@ def test_the_scan_finds_a_constructed_break(tmp_path, name, code, rule):
 def test_the_scan_leaves_allowed_forms(tmp_path, code):
     (tmp_path / "tests" / "e2e").mkdir(parents=True)
     (tmp_path / "tests" / "e2e" / "test_a.py").write_text(code)
-    assert problems(scan(tmp_path), {}) == []
-
-
-def test_a_listed_clean_file_must_leave_the_list(tmp_path):
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "test_a.py").write_text("x = 1\n")
-    pending = {"fixed wait": {"tests/test_a.py": "pending"}}
-    assert problems(scan(tmp_path), pending) == [
-        "fixed wait: tests/test_a.py is listed in PENDING but clean; remove it"
-    ]
+    assert problems(tmp_path) == []

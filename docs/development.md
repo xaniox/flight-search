@@ -23,8 +23,8 @@ Run the smallest selection that covers the change, then the full suites before
 review:
 
 ```sh
-uv run pytest -n 4 tests/test_oneway.py                      # a file
-uv run pytest -n 4 tests/test_web_deep_search.py -k cancel   # names matching a term
+uv run pytest -n 4 tests/integration/test_oneway.py                      # a file
+uv run pytest -n 4 tests/integration/test_deep_search.py -k cancel       # names matching a term
 node --test tests/js/store.test.js                           # one JS module
 uv run ty check src/flight_search/web.py                     # types of one file
 uv run pytest -m e2e -n 4 tests/e2e/test_browser_oneway_matrix.py
@@ -33,11 +33,25 @@ uv run pytest -m e2e -n 4 tests/e2e/test_browser_oneway_matrix.py
 Locally pytest and Playwright run with `-n 4`; CI runs the same commands
 serially, in separate jobs.
 
-Tests reach no provider: `use_provider` in `tests/fake_flights.py` feeds
-project `FlightOption`s to CLI and Flask, and the browser suite uses the
-`app_url` and `flight_gates` fixtures of `tests/e2e/conftest.py`. A
-maintainer runs the live check of an fli update (ADR 0018) and
+Tests reach no provider: `use_provider` in `tests/support/fake_flights.py` feeds
+project `FlightOption`s to CLI and Flask. A new test takes its helpers from:
+
+| Need | Where |
+|---|---|
+| a run of the command line, its JSON or approved output | fixture `cache_dir`, `tests/support/cli_runs.py` |
+| the browser server, its searches and their end | `tests/support/web_client.py` |
+| what Google was asked, and own flights as its answer | fixture `transport`, `tests/support/recorded_searches.py` |
+| an older or broken cache | `tests/support/cache_db.py`, `tests/support/cache_failures.py` |
+| paid providers, markets and booking pages | `tests/support/fake_paid.py`, `tests/support/fake_markets.py` |
+| a page in a real browser | fixtures `app_url` and `flight_gates` of `tests/e2e/conftest.py`, `open_app` of `tests/e2e/page_helpers.py` |
+
+A maintainer runs the live check of an fli update (ADR 0018) and
 `refresh-airports` deliberately.
+
+After a change of the page's looks, take the pictures of its main views on a
+wide window and a phone and look at them. The run
+empties `<folder>` first, so name a new one:
+`uv run pytest -m e2e -n 4 tests/e2e/test_browser_appearance.py --screenshot on --full-page-screenshot --output <folder>`.
 
 To look for untested branches and dead code, run coverage by hand; it is no
 check and has no threshold:
@@ -75,7 +89,7 @@ drop the entry once the release is a week old.
 baseline, so `--baseline` and `--add-ignore` stay unused (ADR 0014). Narrow
 the value where the code relies on it: an `isinstance` check, an
 `assert value is not None` that states the invariant, a shared test helper
-such as `bounds()` in `tests/e2e/geometry.py`, or an annotation such as
+such as `bounds()` in `tests/e2e/page_helpers.py`, or an annotation such as
 `dict[str, Any]` for a JSON payload. A test that breaks a type on purpose
 suppresses the one rule with its reason on the same line:
 `# ty: ignore[<rule>]  # <reason>`.

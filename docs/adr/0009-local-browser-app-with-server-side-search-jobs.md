@@ -51,4 +51,5 @@ cities to a finished result. Routes are in
 - Memory grows with each search until restart.
 - Thread, lock and registry ownership stays in the browser adapter, not in
   the core (ADR 0006).
-- Enforced by the Flask-client tests `tests/test_web_*.py`.
+- Enforced by `tests/integration/test_local_server.py`,
+  `tests/integration/test_jobs.py` and `tests/integration/test_deep_search.py`.
