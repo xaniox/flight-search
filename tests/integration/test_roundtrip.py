@@ -235,6 +235,36 @@ def test_a_deep_search_asks_a_city_only_for_its_airports_not_named(transport):
         assert ("BCN",) in (origins, destinations)
 
 
+@pytest.mark.parametrize(
+    ("selection", "requests"),
+    [
+        # The batch is Lisbon's one airport.
+        (("--countries", "PT"), 1),
+        # The batch is both airports of Rome.
+        (("--countries", "IT"), 1),
+        # One airport of Rome is asked alone, the batch is the other one.
+        (("--countries", "IT", "--add-dest", "CIA"), 2),
+    ],
+    ids=["one-airport", "two-airports", "rest-of-a-city"],
+)
+def test_a_batch_of_one_city_also_confirms_its_every_trip(
+    transport, cache_dir, capsys, selection, requests
+):
+    """The confirmation would send the same request again (ADR 0005), so all
+    trips show at no cost beyond ``--per-city``."""
+    payload = json_run(
+        cache_dir,
+        capsys,
+        *selection,
+        *("--per-city", "1", "--top", "100", NO_CACHE),
+        base=SEARCH,
+    )
+
+    assert {day for _, day, _ in trips(payload)} == {fri for fri, _ in WEEKENDS}
+    # Three Fridays out and three Sundays back, each fetch once.
+    assert len(transport.calls) == 6 * requests
+
+
 def test_a_batch_of_several_cities_confirms_none(transport, cache_dir):
     """A batch holds only the cheapest flights of its cities (ADR 0004)."""
     assert run_quiet(cache_dir, "--countries", "PT,IT", NO_CACHE, base=SEARCH) == 0
