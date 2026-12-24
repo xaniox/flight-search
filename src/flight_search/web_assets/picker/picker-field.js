@@ -178,6 +178,8 @@ export default {
       <div
         class="combo-field"
         :class="{ 'has-text': shown.clearable, invalid: error }"
+        role="group"
+        :aria-labelledby="labelId"
         @mousedown="onFieldDown"
       >
         <span

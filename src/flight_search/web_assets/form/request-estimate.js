@@ -27,7 +27,10 @@ export default {
     };
   },
   template: /* HTML */ `
-    <span class="request-estimate" :class="{ warning, pending, none }"
+    <span
+      class="request-estimate"
+      :class="{ warning, pending, none }"
+      data-testid="request-estimate"
       >{{ text }}</span
     >
   `,
