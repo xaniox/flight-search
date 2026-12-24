@@ -11,7 +11,6 @@ import csv
 from dataclasses import dataclass
 from functools import lru_cache
 from importlib import resources
-from pathlib import Path
 
 DATA_PACKAGE = "flight_search.data"
 MARKETS_FILE = "markets.csv"
@@ -27,14 +26,9 @@ def _malformed(detail: str) -> ValueError:
     return ValueError(f"Malformed market row in {MARKETS_FILE}: {detail}")
 
 
-def read_markets(path: Path) -> tuple[Market, ...]:
-    """Read and validate a market CSV, raising ``ValueError`` on a bad row."""
-    return _parse_markets(path.read_text(encoding="utf-8"))
-
-
 @lru_cache(maxsize=1)
 def load_markets() -> tuple[Market, ...]:
-    """Read the vendored Google Flights market snapshot."""
+    """Read and validate the vendored Google Flights market snapshot."""
     text = (
         resources.files(DATA_PACKAGE).joinpath(MARKETS_FILE).read_text(encoding="utf-8")
     )

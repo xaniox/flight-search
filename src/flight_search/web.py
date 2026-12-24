@@ -217,11 +217,9 @@ class _SearchRun:
         *,
         passes: int = 1,
         currency: str | None = None,
-    ) -> Event | None:
-        """Start the run's one market comparison; None if one runs already."""
+    ) -> Event:
+        """Start a market comparison; the caller lets only one run at a time."""
         with self._lock:
-            if self.comparison and self.comparison["status"] == "running":
-                return None
             cancel = Event()
             self.comparison = {
                 "status": "running",
@@ -365,27 +363,22 @@ def _oneway_warnings(result: OnewayResult) -> tuple[str, ...]:
     )
 
 
-def _result_payload(result, plan: RoundtripPlan, stale: StaleCheck):
+def _result_payload(
+    result: SearchResult, plan: RoundtripPlan, stale: StaleCheck
+) -> tuple[dict, OutboundProjection]:
     """The browser payload of a search result and its booking projection."""
     settings, per_city = plan.request.settings, plan.request.per_city
     pairs = confirmed_pairs(result, settings)
     payload = pair_payload(pairs, stale)
-    outbound = (
-        project_outbound_choices(result, stale)
-        if isinstance(result, SearchResult)
-        else OutboundProjection(settings, stale)
-    )
+    outbound = project_outbound_choices(result, stale)
     payload["outbound_choices"] = outbound.payload()
     payload["per_city"] = per_city
     payload["currency"] = settings.currency
     payload["adults"] = settings.adults
-    payload["pending"] = (
-        pending_by_city(result) if isinstance(result, SearchResult) else {}
+    payload["pending"] = pending_by_city(result)
+    payload.update(
+        build_roundtrip_matrix(result, pairs, start=plan.start, end=plan.end)
     )
-    if isinstance(result, SearchResult):
-        payload.update(
-            build_roundtrip_matrix(result, pairs, start=plan.start, end=plan.end)
-        )
     return payload, outbound
 
 
@@ -955,7 +948,7 @@ def create_app(
                 "status": "done",
                 "result": results,
                 "outbound": outbound,
-                "result_source": result if isinstance(result, SearchResult) else None,
+                "result_source": result,
                 "warnings": warnings,
             }
 
@@ -1114,10 +1107,6 @@ def create_app(
             passes=plan.passes,
             currency=settings.currency,
         )
-        if cancel is None:
-            _close_quietly(history)
-            release_slot()
-            return jsonify(error="A market comparison is already running."), 409
         attempt_id = uuid4()
         started_at = datetime.now(UTC)
 

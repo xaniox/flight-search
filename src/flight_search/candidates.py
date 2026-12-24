@@ -15,8 +15,6 @@ from flight_search.fli_api import destination_batch_size
 class Candidate:
     city: CityGroup
     pair: DatePair
-    out_price: float
-    ret_price: float
     estimate: float
 
 
@@ -52,15 +50,11 @@ def build_candidates(
             ]
             if not out_values or not ret_values:
                 continue
-            out_min = min(out_values)
-            ret_min = min(ret_values)
             candidates.append(
                 Candidate(
                     city=city,
                     pair=pair,
-                    out_price=out_min,
-                    ret_price=ret_min,
-                    estimate=out_min + ret_min,
+                    estimate=min(out_values) + min(ret_values),
                 )
             )
     candidates.sort(

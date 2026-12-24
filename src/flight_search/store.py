@@ -185,10 +185,6 @@ class LegQuery:
         """Whether the query has exactly one trip destination."""
         return len(self.trip_destinations) == 1
 
-    def for_destination(self, code: str) -> LegQuery:
-        """The same query for the trip destination ``code`` alone."""
-        return replace(self, trip_destinations=(code,))
-
     def for_fallback(self, provider: Provider) -> LegQuery:
         """The same query asked of a paid ``provider``, without a window.
 
@@ -558,18 +554,6 @@ class FlightStore:
         self._connection = connection
         self._lock = threading.Lock()
         self.stats = CacheStats()
-
-    @property
-    def directory(self) -> Path:
-        return self._directory
-
-    @property
-    def ttl(self) -> timedelta:
-        return self._ttl
-
-    @property
-    def enabled(self) -> bool:
-        return self._enabled
 
     @property
     def active(self) -> bool:
