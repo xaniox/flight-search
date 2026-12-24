@@ -3,7 +3,8 @@
 Tests fake the provider at the public functions of ``fli_api``:
 ``use_provider`` answers ``fli_api.detail_results`` (and through it
 ``fetch_leg``) and ``fli_api.roundtrip_price`` from one search callable that
-returns ``FlightOption`` values. Only ``test_fli_api`` sees provider rows.
+returns ``FlightOption`` values. Only ``test_google_requests`` and
+``test_provider_requests`` see provider rows.
 
 The fake options depend only on the origins, the destinations and the day
 (plus the return day of a round-trip search), never on the time restrictions:
@@ -106,13 +107,40 @@ def flight_option(
     )
 
 
-def with_airline(option, code, name, *, price=None) -> FlightOption:
-    """``option`` sold and operated by another airline, at ``price`` if given."""
-    legs = tuple(
-        replace(leg, airline=code, airline_name=name, operating_airline=code)
-        for leg in option.legs
+def timed_leg(
+    origin,
+    destination,
+    departure: str,
+    arrival: str,
+    airline=("LH", "Lufthansa"),
+    number: str = "100",
+    *,
+    operating=None,
+) -> LegInfo:
+    """One leg between two local ISO times; the clock gives its duration."""
+    start = datetime.fromisoformat(departure)
+    minutes = (datetime.fromisoformat(arrival) - start) // timedelta(minutes=1)
+    return flight_leg(
+        origin, destination, start, minutes, airline, number, operating=operating
     )
-    return replace(option, legs=legs, price=option.price if price is None else price)
+
+
+def direct_flight(
+    origin,
+    destination,
+    departure: str,
+    arrival: str,
+    price: float = 100.0,
+    airline=("LH", "Lufthansa"),
+    number: str = "100",
+    *,
+    operating=None,
+) -> FlightOption:
+    """A direct option between two local ISO times."""
+    leg = timed_leg(
+        origin, destination, departure, arrival, airline, number, operating=operating
+    )
+    return flight_option([leg], price)
 
 
 def fake_option(origin, destination, price, when, slot) -> FlightOption:
@@ -186,7 +214,23 @@ def fake_detail_results(
     return rows
 
 
+def empty_detail_results(*args, **kwargs):
+    """Google answers every request without a single flight."""
+    return []
+
+
+def with_airline(option, code, name, *, price=None) -> FlightOption:
+    """``option`` sold and operated by another airline, at ``price`` if given."""
+    legs = tuple(
+        replace(leg, airline=code, airline_name=name, operating_airline=code)
+        for leg in option.legs
+    )
+    return replace(option, legs=legs, price=option.price if price is None else price)
+
+
 FAILING_BATCH = frozenset({"LIS", "PMI"})
+
+
 FAILING_DAY = date(2027, 3, 12)
 
 
@@ -213,8 +257,3 @@ def failing_batch_detail_results(
         return_date=return_date,
         top_n=top_n,
     )
-
-
-def empty_detail_results(*args, **kwargs):
-    """Google answers every request without a single flight."""
-    return []
