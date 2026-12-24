@@ -225,3 +225,11 @@ def test_an_invalid_input_starts_nothing_and_names_its_form_field(
     assert answer.get("field") == field
     assert answer["error"]
     assert named in answer["error"]
+
+
+@pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
+def test_an_invalid_setting_of_the_server_has_no_form_field(monkeypatch, mode):
+    """The form does not show the number of adults, so the text names it alone."""
+    answer = rejected(monkeypatch, {"mode": mode}, settings=SearchSettings(adults=0))
+    assert answer.keys() == {"error"}
+    assert answer["error"].startswith("adults: ")

@@ -129,3 +129,29 @@ def test_two_plus_stops_mean_two_or_fewer_and_share_the_cache(cache_dir, google)
     google.reset_mock()
     assert run_quiet(cache_dir, "--dest", "PMI", "--max-stops", "2", base=WEEKEND) == 0
     google.assert_not_called()
+
+
+# The core checks the settings, the CLI reports its error.
+@pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
+@pytest.mark.parametrize(
+    ("flag", "value", "name"),
+    [
+        ("--max-stops", "many", "max_stops"),
+        ("--cabin", "sleeper", "cabin"),
+        ("--adults", "10", "adults"),
+    ],
+    ids=["stops", "cabin", "adults"],
+)
+def test_an_invalid_setting_fails_before_any_request(
+    cache_dir, google, capsys, mode, flag, value, name
+):
+    """A dry run names it too, as it checks what the run would send."""
+    base = (mode, *WEEKEND[1:])
+    for extra in ((), ("--dry-run",)):
+        code = run_quiet(cache_dir, "--dest", "PMI", flag, value, *extra, base=base)
+
+        printed = capsys.readouterr()
+        assert code == 2
+        assert printed.err.startswith(f"Error: {name}: ")
+        assert printed.out == ""
+    google.assert_not_called()
