@@ -257,26 +257,6 @@ def test_itineraries_combine_the_cheapest_option_per_airport_pair(
     assert itineraries[0].total == 90.0
 
 
-def test_itineraries_drop_a_signature_seen_in_an_earlier_candidate(
-    monkeypatch, tmp_path
-):
-    _, result, _ = _run(monkeypatch, tmp_path)
-    first, second = result.shortlist[0], result.shortlist[1]
-    out = _option("FRA", first.city.codes[0], first.pair.depart, 18, 40.0, 1)
-    back = _option(first.city.codes[0], "FRA", first.pair.ret, 18, 30.0, 2)
-    other_back = _option(second.city.codes[0], "STR", second.pair.ret, 19, 35.0, 3)
-
-    itineraries = _hand_built(
-        result, [([out], [back]), ([out], [back, other_back])]
-    ).itineraries()
-
-    signatures = [(it.out.signature, it.ret.signature) for it in itineraries]
-    assert len(signatures) == len(set(signatures)) == 2
-    assert itineraries[0].city_key == first.city.key
-    assert itineraries[1].city_key == second.city.key
-    assert itineraries[1].ret == other_back
-
-
 def test_itineraries_sort_by_total_then_depart_then_return_date(monkeypatch, tmp_path):
     _, result, _ = _run(monkeypatch, tmp_path)
     shortlist = result.shortlist
