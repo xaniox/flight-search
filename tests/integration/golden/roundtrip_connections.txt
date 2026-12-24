@@ -1,0 +1,24 @@
+
+Round trips from FRA
+Fri 05 Mar 2027 – Sun 07 Mar 2027 · depart fri · return sun · 1–4 nights
+Any departure / arrival time
+3 destination airports in 2 cities · 1 date pairs · up to ~122 requests (1 depart + 1 return dates × 1 batches)
+
+
+3 airports · 2 cities · 10 requests · cache 0 hits
+
+1  €115.75  Palma (ES)     · 2 nights · 3 segments · vs RT −€14.25
+            out  Fri 05.03.  FRA → MUC [1:20 h] → PMI        09:00 – 13:00     LH
+            in   Sun 07.03.  PMI → FRA                       20:05 – 22:07     LH
+
+2   €1,245  Barcelona (ES) · 2 nights · 4 segments · Open jaw: dest · vs RT +€45
+            out  Fri 05.03.  FRA → LGW [6:45 h] ⇢ STN → BCN  22:00 – 09:05 +1  LH/FR
+            in   Sun 07.03.  GRO → ZRH [13:10 h] → FRA       18:40 – 10:20 +1  OA/A3  self-transfer
+
+Google Flights links:
+1. https://www.google.com/travel/flights/booking?tfs=CBwQAhpgEgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDTVVDKgJMSDIDMTAxIh8KA01VQxIKMjAyNy0wMy0wNRoDUE1JKgJMSDIDMTAyagcIARIDRlJBcgcIARIDUE1JGj8SCjIwMjctMDMtMDciHwoDUE1JEgoyMDI3LTAzLTA3GgNGUkEqAkxIMgMxMDNqBwgBEgNQTUlyBwgBEgNGUkFAAUgBcAGCAQsI____________AZgBAQ&curr=EUR&hl=de-DE&gl=DE
+2. https://www.google.com/travel/flights/booking?tfs=CBwQAhpgEgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDTEdXKgJMSDIDOTAxIh8KA1NUThIKMjAyNy0wMy0wNhoDQkNOKgJGUjIDOTAyagcIARIDRlJBcgcIARIDQkNOGmASCjIwMjctMDMtMDciHwoDR1JPEgoyMDI3LTAzLTA3GgNaUkgqAk9BMgM2MDEiHwoDWlJIEgoyMDI3LTAzLTA4GgNGUkEqAkEzMgM2MDNqBwgBEgNHUk9yBwgBEgNGUkFAAUgBcAGCAQsI____________AZgBAQ&curr=EUR&hl=de-DE&gl=DE
+--- stderr ---
+Pricing destinations: 2/2
+Confirming candidates: 2/2
+Pricing round-trips: 2/2

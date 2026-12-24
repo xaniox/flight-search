@@ -1,0 +1,168 @@
+{
+  "query": {
+    "origins": [
+      "FRA"
+    ],
+    "depart_days": [
+      4
+    ],
+    "start": "2027-03-05",
+    "end": "2027-03-07",
+    "regions": null,
+    "countries": null,
+    "dest": [
+      "PMI"
+    ],
+    "added_destinations": null,
+    "airlines": [],
+    "allow_codeshare": false,
+    "settings": {
+      "cabin": "ECONOMY",
+      "max_stops": "ANY",
+      "adults": 1,
+      "currency": "EUR",
+      "country": "DE",
+      "language": "de-DE"
+    }
+  },
+  "windows": {
+    "departure": "any time"
+  },
+  "stats": {
+    "destination_airports": 1,
+    "cities": 1,
+    "departure_days": 1,
+    "batches": 0,
+    "single_airports": 1,
+    "estimated_requests": 1,
+    "cities_found": 1,
+    "requests": 1,
+    "cache_hits": 0,
+    "cache_misses": 1,
+    "failures": 0
+  },
+  "count": 1,
+  "results": [
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 60.5,
+      "currency": "EUR",
+      "outbound": {
+        "price": 60.5,
+        "currency": "EUR",
+        "departure": "2027-03-05T09:00:00",
+        "arrival": "2027-03-05T13:00:00",
+        "stops": 1,
+        "duration": 160,
+        "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
+        "segments": 2,
+        "layovers": [
+          {
+            "airport": "MUC",
+            "minutes": 80
+          }
+        ],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "LH",
+            "flight_number": "101",
+            "origin": "FRA",
+            "destination": "MUC",
+            "departure": "2027-03-05T09:00:00",
+            "arrival": "2027-03-05T09:45:00",
+            "duration": 45,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "operating_airline_reported": false,
+            "overnight": false
+          },
+          {
+            "airline": "LH",
+            "airline_name": "LH",
+            "flight_number": "102",
+            "origin": "MUC",
+            "destination": "PMI",
+            "departure": "2027-03-05T11:05:00",
+            "arrival": "2027-03-05T13:00:00",
+            "duration": 115,
+            "aircraft": null,
+            "operating_airline": "EN",
+            "operating_airline_reported": true,
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAhpgEgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDTVVDKgJMSDIDMTAxIh8KA01VQxIKMjAyNy0wMy0wNRoDUE1JKgJMSDIDMTAyagcIARIDRlJBcgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    }
+  ],
+  "best_per_city": [
+    {
+      "city": "Palma",
+      "country": "ES",
+      "city_codes": [
+        "PMI"
+      ],
+      "depart_date": "2027-03-05",
+      "total": 60.5,
+      "currency": "EUR",
+      "outbound": {
+        "price": 60.5,
+        "currency": "EUR",
+        "departure": "2027-03-05T09:00:00",
+        "arrival": "2027-03-05T13:00:00",
+        "stops": 1,
+        "duration": 160,
+        "self_transfer": false,
+        "fetched_at": "2027-01-15T09:00:00Z",
+        "segments": 2,
+        "layovers": [
+          {
+            "airport": "MUC",
+            "minutes": 80
+          }
+        ],
+        "legs": [
+          {
+            "airline": "LH",
+            "airline_name": "LH",
+            "flight_number": "101",
+            "origin": "FRA",
+            "destination": "MUC",
+            "departure": "2027-03-05T09:00:00",
+            "arrival": "2027-03-05T09:45:00",
+            "duration": 45,
+            "aircraft": null,
+            "operating_airline": "LH",
+            "operating_airline_reported": false,
+            "overnight": false
+          },
+          {
+            "airline": "LH",
+            "airline_name": "LH",
+            "flight_number": "102",
+            "origin": "MUC",
+            "destination": "PMI",
+            "departure": "2027-03-05T11:05:00",
+            "arrival": "2027-03-05T13:00:00",
+            "duration": 115,
+            "aircraft": null,
+            "operating_airline": "EN",
+            "operating_airline_reported": true,
+            "overnight": false
+          }
+        ]
+      },
+      "booking_url": "https://www.google.com/travel/flights/booking?tfs=CBwQAhpgEgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDTVVDKgJMSDIDMTAxIh8KA01VQxIKMjAyNy0wMy0wNRoDUE1JKgJMSDIDMTAyagcIARIDRlJBcgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE"
+    }
+  ],
+  "failed": []
+}
+--- stderr ---
+One-way search: 1/1

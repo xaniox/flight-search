@@ -79,11 +79,7 @@ POLLS_ROUTE = "polls for a held request with a fixed pause"
 CLASS_SELECTORS = "finds elements by CSS class instead of role, label or text"
 
 PENDING: dict[str, dict[str, str]] = {
-    "fixed wait": {
-        "tests/test_oneway_cli.py": (
-            "slows each fake request so an interrupt lands during the run"
-        ),
-    },
+    "fixed wait": {},
     "private patch": {},
     "class locator": {},
 }
