@@ -303,11 +303,9 @@ def rank_itineraries(
     """Combine each candidate's options inside the windows that pass the
     airline check, cheapest first.
 
-    An itinerary whose (outbound, return) signature an earlier candidate
-    already produced is dropped. Every call builds new Itinerary objects.
+    Every call builds new Itinerary objects.
     """
     results: list[Itinerary] = []
-    seen: set[tuple[tuple[str, ...], tuple[str, ...]]] = set()
     for candidate in candidates:
         city = candidate.city
         depart, ret = candidate.pair.depart, candidate.pair.ret
@@ -322,7 +320,7 @@ def rank_itineraries(
             )
             for key in ((city.key, depart, "out"), (city.key, ret, "ret"))
         )
-        for itinerary in combine_itineraries(
+        results += combine_itineraries(
             city_key=city.key,
             city=city.display,
             country=city.country,
@@ -332,12 +330,7 @@ def rank_itineraries(
             outbound_options=out_options,
             return_options=ret_options,
             compatible=compatible,
-        ):
-            signature = (itinerary.out.signature, itinerary.ret.signature)
-            if signature in seen:
-                continue
-            seen.add(signature)
-            results.append(itinerary)
+        )
 
     results.sort(key=lambda item: item.sort_key)
     return results
