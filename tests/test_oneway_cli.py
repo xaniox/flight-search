@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 from airport_factory import airport
-from cache_db import age, fetch_count
+from cache_db import age_rows, fetch_count
 from fake_flights import (
     empty_detail_results,
     fake_detail_results,
@@ -442,9 +442,9 @@ def test_a_price_older_than_stale_after_is_marked(
     assert _run(cache_dir, *extra, base=base) == 0
     capsys.readouterr()
     if aged_day is None:
-        age(cache_dir, by=timedelta(hours=2))
+        age_rows(cache_dir, by=timedelta(hours=2))
     else:
-        age(cache_dir, "day = ?", (aged_day.isoformat(),), by=timedelta(hours=2))
+        age_rows(cache_dir, "day = ?", (aged_day.isoformat(),), by=timedelta(hours=2))
 
     assert _run(cache_dir, *extra, f"--stale-after={stale_after}", base=base) == 0
 

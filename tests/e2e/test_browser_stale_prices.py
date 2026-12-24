@@ -88,7 +88,7 @@ def with_aged_start(page: Page, app_url: str, app_options: dict) -> dict:
     and return the run data of the second search."""
     finished_search(page, app_url)
     start = last_result(page)[1]["query"]["start"]
-    age(app_options["cache_dir"], "direction = 'out' AND day = ?", (start,))
+    age(app_options["cache_dir"], direction="out", day=start)
     finished_search(page, app_url)
     return run_data(page)
 
@@ -152,7 +152,7 @@ def test_a_oneway_card_shows_the_age_of_its_own_stale_flight(
     # A one-way card is named by its day.
     stale_day = attribute(shown_cards(cards)[0], "aria-label")
     day = datetime.strptime(stale_day, "%d %b %Y").date().isoformat()
-    age(app_options["cache_dir"], "direction = 'out' AND day = ?", (day,))
+    age(app_options["cache_dir"], direction="out", day=day)
 
     finished_search(page, app_url, oneway=True)
 
