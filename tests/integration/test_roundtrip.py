@@ -242,6 +242,15 @@ def test_a_batch_of_several_cities_confirms_none(transport, cache_dir):
     assert {("LIS",), ("CIA", "FCO")} <= set(transport.batches)
 
 
+def test_without_a_cache_trips_that_share_a_day_share_its_request(transport, cache_dir):
+    """Requests are the scarce resource (ADR 0005)."""
+    selection = ("--countries", "ES,PT", "--return-days", "sun,mon", NO_CACHE)
+    assert run_quiet(cache_dir, *selection, base=SEARCH) == 0
+
+    assert ("LIS",) in transport.batches
+    assert len(transport.calls) == len(set(transport.calls))
+
+
 def test_a_shortlist_of_zero_asks_for_no_confirmation(transport, cache_dir, capsys):
     selection = ("--countries", "ES,PT", "--max-candidates", "0")
 
