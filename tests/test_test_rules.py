@@ -83,7 +83,6 @@ PENDING: dict[str, dict[str, str]] = {
         "tests/test_oneway_cli.py": (
             "slows each fake request so an interrupt lands during the run"
         ),
-        "tests/test_web.py": POLLS_STATE,
     },
     "private patch": {},
     "class locator": {},
