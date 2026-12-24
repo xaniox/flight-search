@@ -34,4 +34,4 @@
 | [ADR 0016 · Destinations are the union of regions, countries and airports](0016-destinations-are-the-union-of-regions-countries-and-airports.md) | Accepted |
 | [ADR 0017 · Provider answers are kept in SQLite as an append-only history](0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md) | Proposed |
 | [ADR 0018 · Flight data from a pinned fli, with paid fallbacks for empty single fetches](0018-flight-data-from-a-pinned-fli-with-paid-fallbacks-for-empty-single-fetches.md) | Proposed |
-| [ADR 0019 · Test requirements at the cheapest stable interface that observes them](0019-test-requirements-at-the-cheapest-stable-interface.md) | Proposed |
+| [ADR 0019 · Test requirements at the cheapest stable interface that observes them](0019-test-requirements-at-the-cheapest-stable-interface.md) | Accepted |

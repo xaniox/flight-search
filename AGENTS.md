@@ -82,10 +82,11 @@ and "a deviation is a defect" does not apply to it.
 
 ## Tests
 
-- ADR 0019 is the test strategy: test a requirement at the cheapest stable
-  interface that makes its effect observable; unit tests for self-contained
-  rules and important edge cases; Playwright where real browser behaviour or
-  the browser-server wiring matters.
+- ADR 0019 is the test strategy: by default a few integration tests through
+  the command line or the browser server with a fake provider; a unit test
+  only for a self-contained rule with many cases or an edge case that would
+  really hurt, with the reason in its docstring; Playwright where real browser
+  behaviour or the browser-server wiring matters.
 - A test shows which requirement it guards and stays meaningful when the code
   behind its interface is rebuilt with the same behaviour.
 - One requirement, one test: merge near-identical tests into one parametrised
