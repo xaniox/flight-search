@@ -117,12 +117,6 @@ class DepartureWindow:
         before = self.before.strftime("%H:%M") if self.before else "23:59"
         return f"{after}–{before}"
 
-    def cache_key(self) -> dict[str, str | None]:
-        return {
-            "after": self.after.strftime("%H:%M") if self.after else None,
-            "before": self.before.strftime("%H:%M") if self.before else None,
-        }
-
 
 @dataclass(frozen=True, slots=True)
 class ReturnWindow:
@@ -178,13 +172,3 @@ class ReturnWindow:
         if self.arrive_before is not None:
             parts.append(f"arrive ≤ {self.arrive_before.strftime('%H:%M')}")
         return " · ".join(parts) if parts else "any time"
-
-    def cache_key(self) -> dict[str, str | None]:
-        return {
-            "depart_after": self.depart_after.strftime("%H:%M")
-            if self.depart_after
-            else None,
-            "arrive_before": self.arrive_before.strftime("%H:%M")
-            if self.arrive_before
-            else None,
-        }

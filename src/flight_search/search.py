@@ -334,7 +334,7 @@ def load_known(
 
 def unpriced_candidate(city: CityGroup, pair: DatePair) -> Candidate:
     """A candidate of a pair that discovery gave no price."""
-    return Candidate(city, pair, math.inf, math.inf, math.inf)
+    return Candidate(city, pair, math.inf)
 
 
 def next_candidates(result: SearchResult, city_key: str, count: int) -> list[Candidate]:

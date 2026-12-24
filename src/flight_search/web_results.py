@@ -138,11 +138,7 @@ def confirmed_pairs(
             outbound_arrival(outbound), inbound_departure(inbound)
         )
 
-    itineraries = (
-        result.itineraries(compatible=compatible)
-        if isinstance(result, SearchResult)
-        else result.itineraries()
-    )
+    itineraries = result.itineraries(compatible=compatible)
     attach_links(itineraries, settings)
     return [
         ConfirmedPair(

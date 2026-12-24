@@ -32,9 +32,9 @@ def dataset_path() -> Path:
     return Path(__file__).parent / "data" / "airports.csv"
 
 
-def fetch_ourairports(url: str = OURAIRPORTS_URL, timeout: int = 90) -> str:
+def fetch_ourairports(url: str) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": "flight-search/0.1"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urllib.request.urlopen(request, timeout=90) as response:
         return response.read().decode("utf-8")
 
 
@@ -75,21 +75,18 @@ def build_rows(text: str) -> list[dict[str, str]]:
     return rows
 
 
-def write_rows(rows: list[dict[str, str]], path: Path | None = None) -> Path:
-    target = path or dataset_path()
+def write_rows(rows: list[dict[str, str]]) -> None:
+    target = dataset_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=FIELDS)
         writer.writeheader()
         writer.writerows(rows)
-    return target
 
 
-def refresh_airports(
-    path: Path | None = None, url: str = OURAIRPORTS_URL
-) -> dict[str, int]:
+def refresh_airports(url: str = OURAIRPORTS_URL) -> dict[str, int]:
     rows = build_rows(fetch_ourairports(url))
-    write_rows(rows, path)
+    write_rows(rows)
     return {
         "total": len(rows),
         "medium_large": sum(1 for row in rows if row["type"] in MEDIUM_LARGE),
