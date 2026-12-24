@@ -215,11 +215,8 @@ def confirm_options(
 ) -> dict[OptionKey, tuple[FlightOption, ...]]:
     """Fetch the complete, unfiltered options of every shortlisted candidate.
 
-    Each candidate costs one fetch per direction, in shortlist order, even when
-    an earlier candidate already asked for the same city, day and direction.
-    With the cache on, the cache answers the repeat, so request and cache
-    counts stay as before. With the cache off, the repeat is fetched again and
-    its answer overwrites the earlier entry for that city, day and direction.
+    Each city, day and direction is fetched once, in shortlist order, with or
+    without the cache (ADR 0005); candidates that share one share its options.
 
     The options of an explicit airport come from its successful single fetch
     in discovery (``singles``), also with the cache off; the fetch asks only
@@ -233,9 +230,11 @@ def confirm_options(
     optimum.
 
     Only the fetch of a city with one airport may buy from ``fallbacks``
-    (ADR 0018); while its fallback stays open, its key is left out.
+    (ADR 0018); while its fallback stays open, its key is left out and not
+    asked again.
     """
     options: dict[OptionKey, tuple[FlightOption, ...]] = {}
+    asked: set[OptionKey] = set()
     for index, candidate in enumerate(candidates, 1):
         city = candidate.city
         for day, direction, window in (
@@ -244,6 +243,9 @@ def confirm_options(
         ):
             check_cancelled(cancel)
             key = (city.key, day, direction)
+            if key in asked:
+                continue
+            asked.add(key)
             reused, remaining = reuse_singles(key, city.codes, singles or {})
             fetched = (
                 fetch_options(
