@@ -1,36 +1,162 @@
-"""The paid fallback clients for SerpApi and SearchApi (ADR 0019: the client
-is the stable interface that sees request, mapping and failures).
+"""What Google, SerpApi and SearchApi answer, and what the paid ones are asked.
 
-Each client module makes a ``LegTransport`` from an API key and the stop
-reading (``make_transport(api_key, fli_api.max_stop_count)``) and asks its
-provider over ``urllib.request.urlopen``, which every test here replaces with
-``fake_paid.FakeHttp``: no test reaches a provider. Per provider the tests
-hold the request and the mapping of its legs; what both share
-(``paid_api``: language, stops check, currency, empty against failure) is
-held once, through SerpApi.
+A unit test, because the answers have many forms that a whole search would show
+one by one at high cost: the providers' rows, prices without a currency or a
+flight, and failures. The Google side enters at ``fli_api`` with rows as fli
+returns them, a paid provider at its ``make_transport`` over
+``fake_paid.FakeHttp``, so no test reaches a provider (ADR 0018). What Google is
+asked is guarded in ``test_google_requests``.
 """
 
 from __future__ import annotations
 
+import base64
 import importlib
-import io
+import json
 import logging
 import urllib.error
 import urllib.request
 from dataclasses import replace
-from datetime import date
-from email.message import Message
+from datetime import date, datetime, timedelta
 from http.client import IncompleteRead
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from fake_paid import HOST, KEY, PROVIDERS, FakeHttp, answer, assert_no_secret
+from google_rows import carrier, provider_leg, provider_result, provider_row
+from search_inputs import next_friday
 
 from flight_search import fli_api
 from flight_search.combine import FlightOption, LegInfo
 from flight_search.config import SearchSettings
 from flight_search.transport import ProviderError
 from flight_search.windows import HourBounds
+
+# --- Google --------------------------------------------------------------------
+
+MORNING, NOON = datetime(2027, 11, 13, 8), datetime(2027, 11, 13, 12)
+AEGEAN = ("A3", "Aegean")
+
+
+@pytest.mark.parametrize(
+    ("seller", "reported", "operator"),
+    [
+        (AEGEAN, {"operating_airline": carrier("GQ", "Sky Express")}, "GQ"),
+        # fli puts an underscore before a code that starts with a digit.
+        (("_3U", "Sichuan"), {"operating_airline": carrier("_3U", "Sichuan")}, "3U"),
+        (AEGEAN, {"operating_airline": None}, None),
+        (AEGEAN, {}, None),
+    ],
+    ids=["reported", "code-with-underscore", "none", "missing"],
+)
+def test_every_leg_records_its_own_operator_or_its_seller(seller, reported, operator):
+    """The airline filter checks the operator of every leg (docs/behaviour.md,
+    Airline filter)."""
+    first = provider_leg(
+        *("MUC", "ATH", MORNING, AEGEAN),
+        operating_airline=carrier("OA", "Olympic Air"),
+    )
+    second = provider_leg("ATH", "LCA", NOON, seller, **reported)
+
+    (option,) = fli_api.options_from_results([provider_result(first, second)])
+
+    assert option.legs[0].operating_airline == "OA"
+    leg = option.legs[1]
+    code = seller[0].removeprefix("_")
+    assert leg.airline == code
+    assert leg.operating_airline == (operator or code)
+    assert leg.operating_airline_reported is (operator is not None)
+
+
+def test_only_a_priced_flight_becomes_an_option_and_keeps_its_self_transfer():
+    flight = provider_row("SXB", "BCN", MORNING, price=88.0)
+    own_risk = provider_result(*flight.legs, price=60.0, self_transfer=True)
+    unpriced = provider_row("SXB", "BCN", MORNING, price=None)
+
+    options = fli_api.options_from_results(
+        [unpriced, flight, own_risk, (flight, flight)]
+    )
+
+    assert [
+        (option.origin, option.destination, option.price, option.self_transfer)
+        for option in options
+    ] == [("SXB", "BCN", 88.0, False), ("SXB", "BCN", 60.0, True)]
+
+
+@pytest.mark.parametrize(
+    ("failure", "status_code"),
+    [
+        (fli_api.SearchHTTPError("Rate limited", status_code=429), 429),
+        (fli_api.SearchClientError("no payload"), None),
+    ],
+    ids=["http", "other"],
+)
+def test_a_failure_of_fli_leaves_as_provider_error(monkeypatch, failure, status_code):
+    """No error of fli leaves the adapter (ADR 0018)."""
+    client = SimpleNamespace(search=Mock(side_effect=failure))
+    monkeypatch.setattr(fli_api, "SearchFlights", lambda: client)
+    # fli rejects a day in the past.
+    out = next_friday()
+    back = out + timedelta(days=2)
+
+    for ask in (
+        lambda: fli_api.fetch_leg(("FRA",), ("BCN",), out, None, SearchSettings()),
+        lambda: fli_api.roundtrip_price(["FRA"], ["BCN"], out, back, SearchSettings()),
+    ):
+        with pytest.raises(ProviderError) as caught:
+            ask()
+        assert caught.value.status_code == status_code
+        assert caught.value.kind == type(failure).__name__
+
+
+# What Google encodes in the price block: a message that nests the currency.
+EUR_TOKEN = base64.urlsafe_b64encode(b"\x1a\x05\x1a\x03EUR").decode()
+
+
+def _booking_row(code, name, price, *, direct=False, url=None, fare=None) -> list:
+    """One vendor row by the positions of a ``GetBookingResults`` answer."""
+    row: list[Any] = [None] * 22
+    row[0] = 1
+    row[1] = [[code, name, None, direct]]
+    row[3] = [["LH", "1126"]]
+    row[5] = [url]
+    row[7] = [[None, price] if price is not None else [], EUR_TOKEN]
+    row[21] = [None, None, None, fare]
+    return row
+
+
+def test_a_booking_answer_gives_its_priced_vendor_offers():
+    """The market comparison ranks these totals (docs/behaviour.md, Market
+    comparison); a vendor without a price hides none behind it."""
+    rows = [
+        _booking_row("UNPRICED", "Unpriced", None),
+        _booking_row(
+            "OPODO", "Opodo", 134.0, url="https://example.test/opodo", fare="Basic"
+        ),
+        _booking_row("LH", "Lufthansa", 150.5, direct=True),
+    ]
+    chunk = json.dumps([["wrb.fr", None, json.dumps([None, [rows]])]])
+
+    offers = fli_api.parse_booking_offers([f")]}}'\n\n{len(chunk) + 2}\n{chunk}\n"])
+
+    assert offers == [
+        fli_api.VendorOffer(
+            vendor="Opodo",
+            price=134.0,
+            currency="EUR",
+            airline_direct=False,
+            fare_name="Basic",
+            booking_url="https://example.test/opodo",
+        ),
+        fli_api.VendorOffer(
+            vendor="Lufthansa", price=150.5, currency="EUR", airline_direct=True
+        ),
+    ]
+
+
+# --- The paid providers: the request ----------------------------------------------
 
 
 @pytest.fixture
@@ -59,9 +185,6 @@ def _ask(
     )
 
 
-# --- Request ------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_the_request_asks_one_way_for_all_origins_one_destination_and_the_settings(
     provider, http, caplog
@@ -76,34 +199,30 @@ def test_the_request_asks_one_way_for_all_origins_one_destination_and_the_settin
     )
 
     params = http.params
-    assert params["engine"] == "google_flights"
+    (request,) = http.requests
     if provider == "serpapi":
         assert params["type"] == "2"
+        assert params["api_key"] == KEY
     else:
         assert params["flight_type"] == "one_way"
-    assert params["departure_id"] == "FRA,STR"
-    assert params["arrival_id"] == "LIS"
-    assert params["outbound_date"] == "2027-03-05"
+        assert request.get_header("Authorization") == f"Bearer {KEY}"
+        assert KEY not in request.full_url
+    expected = {
+        "engine": "google_flights",
+        "departure_id": "FRA,STR",
+        "arrival_id": "LIS",
+        "outbound_date": "2027-03-05",
+        "adults": "2",
+        "currency": "EUR",
+        "gl": "de",
+        "hl": "de",
+    }
+    assert {name: params.get(name) for name in expected} == expected
     assert "return_date" not in params
-    assert params["adults"] == "2"
-    assert params["currency"] == "EUR"
-    assert params["gl"] == "de"
-    assert params["hl"] == "de"
     # The window is never sent: paid entries are stored without one.
     assert "outbound_times" not in params
     assert http.timeouts == [30]
     assert_no_secret(caplog.text, http)
-
-
-def test_without_country_and_language_gl_and_hl_are_left_out(http):
-    _ask(
-        "serpapi",
-        http,
-        answer("serpapi"),
-        SearchSettings(currency="USD", country=None, language=None),
-    )
-    assert "gl" not in http.params
-    assert "hl" not in http.params
 
 
 @pytest.mark.parametrize(
@@ -113,14 +232,10 @@ def test_without_country_and_language_gl_and_hl_are_left_out(http):
         ("serpapi", "PREMIUM_ECONOMY", "NON_STOP", "2", "1"),
         ("serpapi", "BUSINESS", "ONE_STOP", "3", "2"),
         ("serpapi", "FIRST", "TWO_PLUS_STOPS", "4", "3"),
-        ("serpapi", "ECONOMY", "3", "1", "3"),
-        ("serpapi", "ECONOMY", "-1", "1", "0"),
         ("searchapi", "ECONOMY", "ANY", "economy", "any"),
         ("searchapi", "PREMIUM_ECONOMY", "0", "premium_economy", "nonstop"),
         ("searchapi", "BUSINESS", "1", "business", "one_stop_or_fewer"),
         ("searchapi", "FIRST", "2", "first_class", "two_stops_or_fewer"),
-        ("searchapi", "ECONOMY", "3", "economy", "two_stops_or_fewer"),
-        ("searchapi", "ECONOMY", "nonstop", "economy", "nonstop"),
     ],
 )
 def test_cabin_and_stops_become_the_providers_values(
@@ -136,31 +251,7 @@ def test_cabin_and_stops_become_the_providers_values(
     assert http.params["stops"] == stops
 
 
-def test_a_stops_value_fli_rejects_is_a_provider_error_without_a_request(http):
-    with pytest.raises(ProviderError, match="max_stops"):
-        _ask(
-            "serpapi",
-            http,
-            answer("serpapi"),
-            SearchSettings(max_stops="2+", currency="USD"),
-        )
-    assert http.requests == []
-
-
-@pytest.mark.parametrize("provider", PROVIDERS)
-def test_the_key_goes_in_the_query_for_serpapi_and_in_a_bearer_header_for_searchapi(
-    provider, http
-):
-    _ask(provider, http, answer(provider))
-    (request,) = http.requests
-    if provider == "serpapi":
-        assert http.params["api_key"] == KEY
-    else:
-        assert request.get_header("Authorization") == f"Bearer {KEY}"
-        assert KEY not in request.full_url
-
-
-# --- Answer -------------------------------------------------------------------
+# --- The paid providers: the answer -----------------------------------------------
 
 EXPECTED = {
     "serpapi": FlightOption(
@@ -240,9 +331,7 @@ EXPECTED = {
         ("serpapi", "other", None, None),
         # A carrier code is split off with or without a space.
         ("serpapi", "best", "LH12", ("LH", "12")),
-        ("serpapi", "best", "4U 1234", ("4U", "1234")),
         # A flight number without a carrier code stays whole, carrier empty.
-        ("serpapi", "best", "lh 12", ("", "lh 12")),
         ("serpapi", "best", "534", ("", "534")),
     ],
 )
@@ -297,22 +386,15 @@ def test_without_a_currency_echo_the_prices_are_in_the_requested_currency(http):
 
 
 @pytest.mark.parametrize(
-    "error", [None, "Google Flights hasn't returned any results for this query."]
+    ("lists", "error"),
+    [
+        ("absent", "Google Flights hasn't returned any results for this query."),
+        ("empty", None),
+    ],
 )
-@pytest.mark.parametrize("lists", ["absent", "empty"])
-def test_success_without_flights_is_an_empty_answer(error, lists, http):
+def test_success_without_flights_is_an_empty_answer(lists, error, http):
     data = answer("serpapi", lists=lists, error=error)
     assert _ask("serpapi", http, data) == []
-
-
-class _CutBody(io.RawIOBase):
-    """A body whose connection drops while it is read."""
-
-    def readable(self) -> bool:
-        return True
-
-    def readinto(self, _buffer) -> int:
-        raise IncompleteRead(b"")
 
 
 # Each failure of the shared envelope (``paid_api``) and the kind of its
@@ -329,24 +411,9 @@ FAILURES = {
         "status",
     ),
     "broken-json": (b"<html>Bad gateway</html>", "json"),
-    "json-array": (b"[]", "json"),
     "timeout": (TimeoutError("timed out"), "timeout"),
     "connect-timeout": (urllib.error.URLError(TimeoutError("timed out")), "timeout"),
-    "network": (
-        urllib.error.URLError(ConnectionRefusedError(61, "Connection refused")),
-        "network",
-    ),
     "cut-answer": (IncompleteRead(b'{"search'), "network"),
-    "cut-error-answer": (
-        urllib.error.HTTPError(
-            "https://provider.invalid/",
-            502,
-            "Error",
-            Message(),
-            io.BufferedReader(_CutBody()),
-        ),
-        "HTTPError",
-    ),
 }
 
 

@@ -93,9 +93,6 @@ PENDING: dict[str, dict[str, str]] = {
     },
     "private patch": {
         "tests/test_fallback_web.py": "patches web._oneway_warnings to fail",
-        "tests/test_fli_api.py": (
-            "patches fli_api._search_results and fli internals at the fli boundary"
-        ),
         "tests/test_leg_fallbacks.py": "wraps the private lock of fallback_chain",
         "tests/test_settings_file.py": "patches cli._run_roundtrip",
     },
