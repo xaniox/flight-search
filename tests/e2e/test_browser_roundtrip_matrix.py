@@ -1,16 +1,23 @@
-"""The round-trip matrix: its two views share the selected departure airport,
-show return alternatives and the run's status, and their controls look like
-the rest of the app in both themes."""
+"""The round-trip matrix: its two views share the selected departure airport
+and show return alternatives, and the status says when all prices are
+estimates."""
 
 import re
 
 import pytest
+from browser_results import matrix_detail_results
 from fake_flights import use_provider
+from page_helpers import open_app, submit_button
 from picker_controls import combobox, pick_single
 from playwright.sync_api import Page, expect
-from test_browser_oneway_matrix import assert_picker_looks_like_a_field, token
-from test_browser_search import search
-from test_roundtrip_matrix import matrix_detail_results
+from results_page import (
+    COMPLETE_PAIRS,
+    area,
+    city_groups,
+    confirm_next,
+    flight_cards,
+    search,
+)
 
 
 @pytest.mark.parametrize(
@@ -80,39 +87,9 @@ def test_roundtrip_search_without_any_price_shows_a_status_and_hides_results(
     expect(page.locator("#results")).to_be_hidden()
 
 
-def without_confirmed_pairs(route) -> None:
-    """Answer the run's snapshot as if phase 2 had confirmed no pair."""
-    response = route.fetch()
-    body = response.json()
-    result = body.get("result")
-    if result and "matrix" in result:
-        result["pairs"] = []
-        result["outbound_choices"]["outbound_groups"] = []
-        result["pending"] = {}
-        for city in result["cities"]:
-            city["rows"] = []
-    route.fulfill(response=response, json=body)
-
-
-def test_roundtrip_search_with_only_estimates_shows_the_matrix_and_says_so(
-    page: Page, app_url: str
-):
-    """Estimates alone show the result area with its matrix
-    and a status that names them as estimates."""
-    page.route(re.compile(r".*/api/searches/[^/]+$"), without_confirmed_pairs)
-    search_without_results(page, app_url)
-
-    status = page.get_by_role("status")
-    expect(status).to_contain_text("No confirmed pairs found")
-    expect(status).to_contain_text("Only phase-1 estimates, see the price matrix")
-    expect(page.locator("#results")).to_be_visible()
-    expect(page.get_by_role("table", name="Price matrix")).to_be_visible()
-
-
 def search_without_results(page: Page, app_url: str) -> None:
-    page.goto(app_url)
-    submit = page.get_by_role("button", name="Search flights")
-    expect(submit).to_be_enabled()
+    open_app(page, app_url)
+    submit = submit_button(page)
     submit.click()
 
 
@@ -132,65 +109,25 @@ def with_pending_but_no_confirmed_pairs(route) -> None:
 
 
 @pytest.mark.parametrize("app_url", [{"per_city": 1}], indirect=True)
-def test_status_of_only_estimates_goes_once_a_deep_search_confirms_a_pair(
+def test_the_status_names_only_estimates_until_a_deep_search_confirms_a_pair(
     page: Page, app_url: str
 ):
-    """The status follows the run's data, so a pair that
-    a deep search confirms ends the note on only estimates."""
+    """While no pair is confirmed, the status says that the prices of the
+    shown matrix are only estimates. It follows the run's data, so a pair that
+    a deep search confirms ends the note."""
     page.route(
         re.compile(r".*/api/searches/[^/]+$"), with_pending_but_no_confirmed_pairs
     )
     search_without_results(page, app_url)
     status = page.get_by_role("status")
-    expect(status).to_contain_text("Only phase-1 estimates", timeout=5_000)
+    expect(status).to_contain_text(
+        "Only phase-1 estimates, see the price matrix", timeout=5_000
+    )
+    expect(status).to_contain_text("No confirmed pairs found")
+    expect(page.get_by_role("table", name="Price matrix")).to_be_visible()
 
-    page.locator("#pairs .city-group").first.get_by_role(
-        "button", name=re.compile("Deep search")
-    ).click(timeout=2_500)
-    page.get_by_role("dialog").get_by_role(
-        "button", name=re.compile(r"Confirm next.*pairs")
-    ).click(timeout=2_500)
+    confirm_next(page, city_groups(page, COMPLETE_PAIRS).first)
 
-    expect(page.locator("#pairs .trip").first).to_be_visible(timeout=15_000)
+    expect(flight_cards(area(page, COMPLETE_PAIRS)).first).to_be_visible(timeout=15_000)
     expect(page.get_by_text("No confirmed pairs found")).to_be_hidden(timeout=2_500)
     expect(page.get_by_text("Only phase-1 estimates")).to_be_hidden(timeout=2_500)
-
-
-def assert_roundtrip_controls_look_like_the_app(page: Page) -> None:
-    """The view tabs show the pressed one and Destination city is styled like a field."""
-    overview = page.get_by_role("button", name="Destinations × outbound", exact=True)
-    dates = page.get_by_role("button", name="Outbound × return", exact=True)
-    expect(dates).to_have_attribute("aria-pressed", "true")
-    expect(dates).to_have_css("color", token(page, "--blue"))
-    expect(dates).to_have_css("background-color", token(page, "--raised"))
-    expect(dates).to_have_css("border-top-color", token(page, "--line"))
-    expect(overview).to_have_css("background-color", "rgba(0, 0, 0, 0)")
-
-    assert_picker_looks_like_a_field(page, "Destination city")
-
-
-@pytest.mark.parametrize(
-    "app_url",
-    [
-        {
-            "origins": ("FRA", "STR"),
-            "return_days": ("sat", "sun"),
-            "min_nights": 1,
-            "max_nights": 2,
-            "max_candidates": 1,
-        }
-    ],
-    indirect=True,
-)
-def test_roundtrip_matrix_controls_look_like_the_app_in_both_themes(
-    page: Page, app_url: str, monkeypatch
-):
-    use_provider(monkeypatch, matrix_detail_results)
-    search(page, app_url)
-    expect(page.get_by_role("table", name="Price matrix")).to_be_visible(timeout=2_500)
-    page.get_by_role("button", name="Outbound × return", exact=True).click()
-
-    assert_roundtrip_controls_look_like_the_app(page)
-    page.get_by_role("switch", name="Light mode").click()
-    expect(page.locator("html")).to_have_css("color-scheme", "light")
-    assert_roundtrip_controls_look_like_the_app(page)

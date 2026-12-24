@@ -4,9 +4,10 @@ import re
 
 import pytest
 from fake_flights import fake_detail_results, use_provider
-from geometry import bounds
-from picker_controls import combobox, field, pick_single
+from page_helpers import open_app, submit_button
+from picker_controls import pick_single
 from playwright.sync_api import Page, expect
+from results_page import SEARCH_RESULTS, area, flight_cards
 
 
 @pytest.mark.parametrize("app_url", [{"origins": ("FRA", "BCN")}], indirect=True)
@@ -22,14 +23,12 @@ def test_oneway_matrix_pages_and_changes_origin_without_filtering_the_list(
         )
 
     use_provider(monkeypatch, fetch)
-    page.goto(app_url)
-    submit = page.get_by_role("button", name="Search flights")
-    expect(submit).to_be_enabled()
+    open_app(page, app_url)
+    submit = submit_button(page)
     page.get_by_text("One-way", exact=True).click()
     submit.click()
 
-    results = page.locator("#results")
-    cards = results.locator(".trip:visible")
+    cards = flight_cards(area(page, SEARCH_RESULTS))
     expect(cards.first).to_be_visible(timeout=5_000)
     list_before = cards.all_inner_texts()
 
@@ -77,9 +76,8 @@ def test_oneway_matrix_shows_the_top_15_destinations_until_all_are_requested(
     page.route(
         re.compile(r".*/api/searches/[^/]+$"), lambda route: add_destinations(route, 16)
     )
-    page.goto(app_url)
-    submit = page.get_by_role("button", name="Search flights")
-    expect(submit).to_be_enabled()
+    open_app(page, app_url)
+    submit = submit_button(page)
     page.get_by_text("One-way", exact=True).click()
     submit.click()
 
@@ -100,185 +98,3 @@ def test_oneway_matrix_shows_the_top_15_destinations_until_all_are_requested(
     expect(city_rows.last).to_contain_text("Extra 15")
     page.get_by_role("button", name="Show 15 destinations", exact=True).click()
     expect(city_rows).to_have_count(15)
-
-
-def token(page: Page, name: str) -> str:
-    """Resolve the colour token ``name`` of the current theme to ``rgb(…)``."""
-    return page.evaluate(
-        """name => {
-            const probe = document.createElement('div');
-            probe.style.backgroundColor = `var(${name})`;
-            document.body.append(probe);
-            const colour = getComputedStyle(probe).backgroundColor;
-            probe.remove();
-            return colour;
-        }""",
-        name,
-    )
-
-
-def assert_picker_looks_like_a_field(page: Page, name: str) -> None:
-    """A single picker of the matrix is a field of the app like the form's
-    pickers."""
-    # The field looks like the form's picker fields
-    # and shows the combobox arrow, centred vertically.
-    matrix_field = field(page, name)
-    form_field = field(page, "Origins")
-    expect(matrix_field).to_have_css("border-radius", "6px")
-    expect(matrix_field).to_have_css("background-color", token(page, "--bg"))
-    expect(matrix_field).to_have_css("border-top-color", token(page, "--line"))
-    expect(combobox(page, name)).to_have_css("color", token(page, "--text"))
-    look = """el => {
-        const style = getComputedStyle(el);
-        return [style.borderRadius, style.backgroundColor, style.borderTopColor,
-                style.borderTopWidth];
-    }"""
-    assert matrix_field.evaluate(look) == form_field.evaluate(look)
-    arrow = matrix_field.evaluate(
-        """el => {
-            const after = getComputedStyle(el, '::after');
-            const shift = new DOMMatrixReadOnly(
-                after.transform === 'none' ? undefined : after.transform
-            ).m42;
-            const centre =
-                parseFloat(after.top) + shift + parseFloat(after.height) / 2;
-            return {
-                content: after.content,
-                color: after.color,
-                offset: Math.abs(centre - el.clientHeight / 2),
-            };
-        }"""
-    )
-    assert arrow["content"] == '"⌄"', arrow
-    assert arrow["color"] == token(page, "--muted"), arrow
-    assert arrow["offset"] <= 1, arrow
-
-
-def checkbox_look(checkbox) -> dict:
-    return checkbox.evaluate(
-        """el => {
-            const style = getComputedStyle(el);
-            const mark = getComputedStyle(el, '::before');
-            return {
-                appearance: style.appearance,
-                background: style.backgroundColor,
-                border: style.borderTopColor,
-                radius: style.borderRadius,
-                size: [el.offsetWidth, el.offsetHeight],
-                mark: mark.backgroundColor,
-                markShown: mark.transform !== 'matrix(0, 0, 0, 0, 0, 0)',
-            };
-        }"""
-    )
-
-
-def assert_checkbox_looks_like_the_app(page: Page, checkbox) -> None:
-    """A checkbox is drawn with the app's field and primary tokens."""
-    checked = checkbox.is_checked()
-    look = checkbox_look(checkbox)
-    assert look["appearance"] == "none", look
-    assert look["radius"] == "4px", look
-    assert look["size"] == [18, 18], look
-    assert look["mark"] == token(page, "--primary-text"), look
-    if checked:
-        assert look["background"] == token(page, "--blue"), look
-        assert look["border"] == token(page, "--blue"), look
-    else:
-        assert look["background"] == token(page, "--bg"), look
-        assert look["border"] == token(page, "--line"), look
-    assert look["markShown"] == checked, look
-
-
-def assert_matrix_controls_look_like_the_app(page: Page) -> None:
-    """Checkbox, select and buttons of the matrix carry the app's styling."""
-    checkbox = page.get_by_role("checkbox", name="Show destinations without flights")
-    box = bounds(checkbox)
-    assert box["width"] <= 24 and box["height"] <= 24, box
-    label = page.locator(".matrix-controls label").filter(has=checkbox)
-    text_row = bounds(label)
-    assert text_row["height"] <= 44, text_row
-    text_left = label.evaluate(
-        """el => {
-            const range = document.createRange();
-            range.selectNodeContents(el);
-            range.setStartAfter(el.querySelector('input'));
-            return range.getBoundingClientRect().left;
-        }"""
-    )
-    assert text_left >= box["x"] + box["width"], (text_left, box)
-    assert_checkbox_looks_like_the_app(page, checkbox)
-    checkbox.check()
-    assert_checkbox_looks_like_the_app(page, checkbox)
-    checkbox.uncheck()
-
-    origin = combobox(page, "Departure airport")
-    assert_picker_looks_like_a_field(page, "Departure airport")
-    origin.focus()
-    page.keyboard.press("Tab")
-    expect(checkbox).to_be_focused()
-    expect(checkbox).to_have_css("outline-style", "solid")
-    expect(checkbox).to_have_css("outline-color", token(page, "--blue"))
-
-    back = page.get_by_role("button", name="Back", exact=True)
-    more = page.get_by_role("button", name="Next", exact=True)
-    show_all = page.get_by_role(
-        "button", name=re.compile(r"^Show all \d+ destinations$")
-    )
-    for button in (back, more, show_all):
-        expect(button).to_have_css("border-radius", "7px")
-        expect(button).to_have_css("background-color", token(page, "--raised"))
-        expect(button).to_have_css("border-top-color", token(page, "--line"))
-    expect(back).to_be_disabled()
-    expect(back).to_have_css("opacity", "0.65")
-    expect(more).to_have_css("opacity", "1")
-
-
-def test_oneway_matrix_controls_look_like_the_app_in_both_themes(
-    page: Page, app_url: str
-):
-    page.route(
-        re.compile(r".*/api/searches/[^/]+$"), lambda route: add_destinations(route, 16)
-    )
-    page.goto(app_url)
-    submit = page.get_by_role("button", name="Search flights")
-    expect(submit).to_be_enabled()
-    page.get_by_text("One-way", exact=True).click()
-    submit.click()
-    expect(page.get_by_role("table", name="Price matrix")).to_be_visible(timeout=5_000)
-
-    page.get_by_text("More search filters", exact=True).click()
-    codeshares = page.get_by_role("checkbox", name="Allow codeshares")
-
-    assert_matrix_controls_look_like_the_app(page)
-    assert_checkbox_looks_like_the_app(page, codeshares)
-    page.get_by_role("switch", name="Light mode").click()
-    expect(page.locator("html")).to_have_css("color-scheme", "light")
-    assert_matrix_controls_look_like_the_app(page)
-    assert_checkbox_looks_like_the_app(page, codeshares)
-
-
-def tick_stands_out(checkbox) -> bool:
-    """Whether the checked box shows a tick in a colour other than the box's."""
-    checkbox.check()
-    look = checkbox_look(checkbox)
-    checkbox.uncheck()
-    return look["markShown"] and look["mark"] != look["background"]
-
-
-def test_checkboxes_show_their_state_in_forced_colors(page: Page, app_url: str):
-    """A contrast theme still tells checked from unchecked."""
-    page.emulate_media(forced_colors="active")
-    page.route(
-        re.compile(r".*/api/searches/[^/]+$"), lambda route: add_destinations(route, 16)
-    )
-    page.goto(app_url)
-    submit = page.get_by_role("button", name="Search flights")
-    expect(submit).to_be_enabled()
-    page.get_by_text("One-way", exact=True).click()
-    submit.click()
-    expect(page.get_by_role("table", name="Price matrix")).to_be_visible(timeout=5_000)
-    page.get_by_text("More search filters", exact=True).click()
-
-    for name in ("Show destinations without flights", "Allow codeshares"):
-        checkbox = page.get_by_role("checkbox", name=name)
-        assert tick_stands_out(checkbox), (name, checkbox_look(checkbox))

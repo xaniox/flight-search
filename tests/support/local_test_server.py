@@ -1,6 +1,7 @@
 """Loopback test server and event gates for simulated flight requests."""
 
-from collections.abc import Collection, Sequence
+import threading
+from collections.abc import Collection, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from threading import Event, Lock, Thread
@@ -69,7 +70,7 @@ class _TestServer(ThreadedWSGIServer):
         self.handlers.append(handler)
 
 
-def _join_threads(threads: Sequence[Thread], deadline: float) -> list[str]:
+def _join_threads(threads: Iterable[Thread], deadline: float) -> list[str]:
     remaining = []
     for thread in threads:
         if thread.is_alive():
@@ -80,7 +81,10 @@ def _join_threads(threads: Sequence[Thread], deadline: float) -> list[str]:
 
 
 @contextmanager
-def local_server(app, *, workers: Sequence[Thread] = (), release_workers=None):
+def local_server(app, *, release_workers=None):
+    """Serve ``app`` and at the end wait for every thread it started, whatever
+    starts its jobs; ``release_workers`` lets waiting jobs go on."""
+    before = set(threading.enumerate())
     server = _TestServer(app)
     listener = Thread(
         target=server.serve_forever,
@@ -98,8 +102,9 @@ def local_server(app, *, workers: Sequence[Thread] = (), release_workers=None):
         if release_workers is not None:
             release_workers()
         # Admitted requests can still start workers. Drain the handlers before
-        # taking the worker snapshot, while the provider fake is installed.
+        # looking for the workers, while the provider fake is installed.
         remaining.extend(_join_threads(server.handlers, deadline))
-        remaining.extend(_join_threads(tuple(workers), deadline))
+        workers = [worker for worker in threading.enumerate() if worker not in before]
+        remaining.extend(_join_threads(workers, deadline))
         if remaining:
             raise AssertionError(f"Test server threads still running: {remaining}")

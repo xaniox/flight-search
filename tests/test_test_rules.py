@@ -80,16 +80,6 @@ CLASS_SELECTORS = "finds elements by CSS class instead of role, label or text"
 
 PENDING: dict[str, dict[str, str]] = {
     "fixed wait": {
-        "tests/e2e/test_browser_deep_search.py": (
-            "waits a fixed time after a cancel and polls with fixed pauses"
-        ),
-        "tests/e2e/test_browser_destination_airports.py": POLLS_STATE,
-        "tests/e2e/test_browser_field_errors.py": POLLS_ROUTE,
-        "tests/e2e/test_browser_request_estimate.py": POLLS_ROUTE,
-        "tests/e2e/test_browser_stale_prices.py": POLLS_STATE,
-        "tests/e2e/test_browser_time_field.py": (
-            "waits a fixed time to show a scroll jump does not come back"
-        ),
         "tests/test_oneway_cli.py": (
             "slows each fake request so an interrupt lands during the run"
         ),
@@ -109,32 +99,7 @@ PENDING: dict[str, dict[str, str]] = {
         "tests/test_leg_fallbacks.py": "wraps the private lock of fallback_chain",
         "tests/test_settings_file.py": "patches cli._run_roundtrip",
     },
-    "class locator": {
-        "tests/e2e/outbound_first_page.py": CLASS_SELECTORS,
-        "tests/e2e/picker_controls.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_deep_search.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_destination_airports.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_field_errors.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_flight_cards.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_input.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_market_compare.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_matrix_possible_days.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_menu.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_oneway_matrix.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_oneway_results.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_outbound_first.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_outbound_first_narrow.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_pair_combinations.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_picker.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_request_estimate.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_result_folds.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_roundtrip_matrix.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_search.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_search_link.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_search_modes.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_stale_prices.py": CLASS_SELECTORS,
-        "tests/e2e/test_browser_time_field.py": CLASS_SELECTORS,
-    },
+    "class locator": {},
 }
 
 

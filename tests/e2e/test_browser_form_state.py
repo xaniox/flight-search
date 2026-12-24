@@ -1,51 +1,16 @@
-"""An edit of the search form saves what the form would submit.
+"""The search form saves nothing before the catalogs set it up.
 
 The form of a mode is saved under ``flight-search:roundtrip-search-input`` as
-the query of the shareable link: CLI names, lists with
-commas, empty fields left out. The form saves only once the
-catalogs set it up.
+the query of the shareable link; ``tests/js/restore-form.test.js`` holds its
+format, ``test_browser_input.py`` that edits survive a reload.
 """
 
 from __future__ import annotations
 
-from urllib.parse import parse_qsl
-
-from picker_controls import choose
-from playwright.sync_api import Page, expect
+from page_helpers import open_app
+from playwright.sync_api import Page
 
 KEY = "flight-search:roundtrip-search-input"
-
-
-def test_an_edit_saves_what_the_form_would_submit(page: Page, app_url: str):
-    page.goto(app_url)
-    expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
-    page.locator("summary", has_text="More search filters").click()
-    page.locator("[name=depart_days][value=mon]").check()
-    choose(page, "Airlines", "LH", "LH")
-    page.get_by_label("Max. nights").fill("5")
-
-    saved, submitted = page.locator("#search").evaluate(
-        "(form, key) => [localStorage.getItem(key), [...new FormData(form)]]",
-        KEY,
-    )
-    saved = [list(entry) for entry in parse_qsl(saved) if entry[0] != "mode"]
-    # The controls in the format of the saved query: a list joined with
-    # commas, empty fields left out.
-    controls = {}
-    for name, value in submitted:
-        controls.setdefault(name, []).append(value)
-    expected = [
-        [name, ",".join(values)] for name, values in controls.items() if any(values)
-    ]
-    # The pickers are no form controls, so their values are compared with the
-    # chosen options instead.
-    pickers = ("origin", "region", "countries", "dest", "airlines")
-    assert [entry for entry in saved if entry[0] not in pickers] == expected
-    assert [entry for entry in saved if entry[0] in pickers] == [
-        ["origin", "FRA"],
-        ["region", "europe"],
-        ["airlines", "LH"],
-    ]
 
 
 def test_an_edit_before_the_catalogs_are_loaded_keeps_the_saved_entries(
@@ -54,7 +19,7 @@ def test_an_edit_before_the_catalogs_are_loaded_keeps_the_saved_entries(
     """The form saves only once the catalogs set it up: an
     edit while they fail does not overwrite the saved entries."""
     saved = "mode=roundtrip&origin=FKB,STR&countries=ES"
-    page.goto(app_url)
+    open_app(page, app_url)
     page.evaluate(
         "([key, saved]) => localStorage.setItem(key, saved)",
         [KEY, saved],
