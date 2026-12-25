@@ -17,6 +17,7 @@ from flight_search.booking_browser import (
     BookingBrowserUnavailable,
     BookingItem,
     BookingPageObservation,
+    PagesUnanswered,
 )
 from flight_search.combine import LEG_ADAPTER, FlightOption
 from flight_search.config import SearchSettings
@@ -880,11 +881,10 @@ class MarketComparisonJob:
         stop = Event()
         vendor_cancel = _VendorCancel(cancel, stop)
         failed = 0
-        consecutive_failures = 0
         aborted = False
 
         def record(item: BookingItem, booking: Any) -> None:
-            nonlocal done, failed, consecutive_failures, aborted
+            nonlocal done, failed, aborted
             index, direction = slots[id(item)]
             confirmed = ConfirmedLeg(
                 booking.status,
@@ -907,14 +907,8 @@ class MarketComparisonJob:
             done += 1
             if booking.status == "failed":
                 failed += 1
-                consecutive_failures += 1
-            else:
-                consecutive_failures = 0
             remaining[index] -= 1
-            if not aborted and (
-                consecutive_failures >= MIN_CONSECUTIVE_FAILURES
-                or failed > total * VENDOR_FAILURE_RATIO
-            ):
+            if not aborted and failed > total * VENDOR_FAILURE_RATIO:
                 aborted = True
                 stop.set()
                 if not cancel.is_set() and self.vendor_error is None:
@@ -931,7 +925,7 @@ class MarketComparisonJob:
             on_phase("vendors", 0, total)
         try:
             provider.price_many(items, cancel=vendor_cancel, progress=record)
-        except BookingBrowserUnavailable as exc:
+        except (BookingBrowserUnavailable, PagesUnanswered) as exc:
             if not cancel.is_set():
                 self.vendor_error = str(exc) or type(exc).__name__
         except Exception as exc:  # noqa: BLE001 - vendor failure must not raise

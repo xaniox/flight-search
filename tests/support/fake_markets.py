@@ -1,13 +1,20 @@
 """Markets, a searched server and the booking pages without a real browser.
 
 ``FakeBookingBrowser`` takes the place of the whole ``BookingBrowser`` in a
-server test; ``FakeBrowser`` and its factory stand in for Chrome below it.
+server test; ``FakeBrowser`` and its factory stand in for Chrome below it, with
+``FakePage`` as a booking page and ``VirtualClock`` as the time of both.
 """
 
 from __future__ import annotations
 
-from dataclasses import replace
+import asyncio
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
+from itertools import count
+from math import nan
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from fake_flights import fake_detail_results, flight_leg, flight_option, use_provider
 from market_records import DAY
@@ -153,6 +160,146 @@ def offer(vendor="Opodo", price=134.0, currency="EUR", direct=False):
     )
 
 
+class VirtualClock:
+    """Time that passes only in ``pause``, so no test waits for it.
+
+    The earliest sleeper wakes once every other task has had its turn; tasks
+    that sleep side by side therefore overlap as they would in real time.
+    """
+
+    # Turns of the event loop after which the other tasks are taken as waiting.
+    IDLE_TURNS = 20
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self._sleeping: list[tuple[float, int]] = []
+        self._tickets = count()
+
+    async def pause(self, seconds: float) -> None:
+        sleeper = (self.now + seconds, next(self._tickets))
+        self._sleeping.append(sleeper)
+        try:
+            idle = 0
+            while idle < self.IDLE_TURNS:
+                await asyncio.sleep(0)
+                idle = idle + 1 if min(self._sleeping) == sleeper else 0
+            self.now = max(self.now, sleeper[0])
+        finally:
+            self._sleeping.remove(sleeper)
+
+
+GOOGLE = "https://www.google.com"
+BOOKING_RESULTS = f"{GOOGLE}/GetBookingResults"
+
+
+@dataclass(frozen=True)
+class FakeResponse:
+    """A request of a page and its answer."""
+
+    url: str
+    body: str = ""
+
+    async def text(self):
+        return self.body
+
+
+class FakePage:
+    """A page that loads at ``load_at`` on the clock and then sends its requests.
+
+    They leave ``request_after`` seconds after the load and are answered
+    ``response_after`` seconds later. ``error`` lets ``goto`` fail instead.
+    """
+
+    def __init__(
+        self,
+        clock: VirtualClock,
+        responses: Sequence[FakeResponse] = (),
+        *,
+        error: Exception | None = None,
+        load_at: float = 0.0,
+        request_after: float = 0.0,
+        response_after: float = 0.0,
+    ) -> None:
+        self.clock = clock
+        self.responses = responses
+        self.error = error
+        self.load_at = load_at
+        self.request_after = request_after
+        self.response_after = response_after
+        self.handlers: list[tuple[str, Callable[[Any], None]]] = []
+        self.opened: list[str] = []
+        self.opened_at = nan  # on the clock, once it is open
+        self._loaded = asyncio.Event()
+        self._life: asyncio.Task[None] | None = None
+
+    @property
+    def market(self) -> str:
+        [url] = self.opened
+        return parse_qs(urlsplit(url).query)["gl"][0]
+
+    def on(self, event, handler):
+        self.handlers.append((event, handler))
+
+    async def goto(self, url, *, wait_until, timeout):
+        self.opened.append(url)
+        self.opened_at = self.clock.now
+        if self.error is not None:
+            raise self.error
+        self._life = asyncio.create_task(self._live())
+        if wait_until == "load":
+            await self._loaded.wait()
+
+    async def wait_for_load_state(self, state="load", *, timeout=None):
+        assert state == "load"
+        await self._loaded.wait()
+
+    def close(self) -> None:
+        if self._life is not None:
+            self._life.cancel()
+
+    async def _live(self) -> None:
+        await self.clock.pause(max(0.0, self.load_at - self.clock.now))
+        self._loaded.set()
+        self._emit("load", self)
+        await self.clock.pause(self.request_after)
+        for response in self.responses:
+            self._emit("request", response)
+        await self.clock.pause(self.response_after)
+        for response in self.responses:
+            self._emit("response", response)
+
+    def _emit(self, event, value) -> None:
+        for wanted, handler in self.handlers:
+            if wanted == event:
+                handler(value)
+
+
+def blank_page(clock: VirtualClock, **times: Any) -> FakePage:
+    """Google's empty start page: it loads, but never asks for the vendors."""
+    return FakePage(clock, [FakeResponse(f"{GOOGLE}/GetOtherResults")], **times)
+
+
+def vendor_page(clock: VirtualClock, *vendors: str, **times: Any) -> FakePage:
+    """A booking page with one answer per vendor, by default a full list."""
+    names = vendors or ("Opodo", "Kiwi", "eDreams")
+    return FakePage(clock, [FakeResponse(BOOKING_RESULTS, n) for n in names], **times)
+
+
+def failing_page(clock: VirtualClock) -> FakePage:
+    """A page that cannot be opened, as without a network."""
+    return FakePage(clock, error=RuntimeError("net::ERR_INTERNET_DISCONNECTED"))
+
+
+def unanswered_page(clock: VirtualClock) -> FakePage:
+    """A page that asks for its vendors, but gets no answer before the timeout."""
+    return vendor_page(clock, response_after=3600.0)
+
+
+def one_offer_per_answer(bodies) -> list[VendorOffer]:
+    """Reads what ``vendor_page`` answers, in place of ``parse_booking_options``."""
+    return [offer(body) for body in bodies or ()]
+
+
 class FakeContext:
     def __init__(self, page) -> None:
         self.page = page
@@ -167,19 +314,21 @@ class FakeContext:
 
     async def close(self):
         self.closed = True
+        if self.page is not None:
+            self.page.close()
 
 
 class FakeBrowser:
-    """Chrome; ``page`` is what a new page is, for a test of the real load."""
+    """Chrome; ``new_page`` makes the page of a load, for a test of the real load."""
 
-    def __init__(self, page=None) -> None:
-        self.page = page
+    def __init__(self, new_page: Callable[[], FakePage | None] = lambda: None) -> None:
+        self.new_page = new_page
         self.contexts = []
         self.options = []
 
     async def new_context(self, **kwargs):
         self.options.append(kwargs)
-        context = FakeContext(self.page)
+        context = FakeContext(self.new_page())
         self.contexts.append(context)
         return context
 

@@ -25,8 +25,9 @@ single page load can miss vendors that a reload reveals.
   above `max_requests`, because the user asked for it. With the cache on, a
   comparison with a finished market is appended to the history (ADR 0017).
 - **The own market goes first;** a flight missing there stops the comparison.
-- **A sparse vendor page is reloaded once** and the rows of all loads merged;
-  a Thorough mode loads every page twice.
+- **Booking pages open one by one at random intervals**, slower after pages
+  without an answer. These and sparse ones load once more after all first loads;
+  the rows of all loads are merged; a Thorough mode loads every page twice.
 - **Rank by the cheapest vendor total**, falling back to the marked shopping
   price where the vendor lookup failed; a vendor-phase failure keeps the
   completed rows.
@@ -56,5 +57,4 @@ User view: [Market comparison](../behaviour.md#market-comparison).
 - The app needs Chrome or Playwright's Chromium and a desktop display.
 - The parser uses private `fli` modules; a `fli` update re-checks them live
   (ADR 0018).
-- Reloads and Thorough raise the chance of seeing the cheapest vendor but
-  cannot guarantee it.
+- Reloads and Thorough make seeing the cheapest vendor likelier, not certain.

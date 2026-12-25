@@ -101,9 +101,19 @@ test('the vendor column deduplicates identical links and labels', () => {
   );
 });
 
-test('the estimate reads in whole minutes and a page range', () => {
-  assert.equal(estimateDuration(90), '2 minutes');
-  assert.equal(estimateDuration(30), '1 minute');
+test('the duration of a run reads as a range in steps of five minutes', () => {
+  // A pair in all markets: 378 pages, 2.75 s apart, without and with the start.
+  assert.equal(estimateDuration(1040), '15–30 minutes');
+  assert.equal(estimateDuration(1100), '15–30 minutes');
+  for (const seconds of [600, 1300, 2140, 4000]) {
+    const text = estimateDuration(seconds);
+    const [, low, high] = text.match(/^(\d+)–(\d+) minutes$/) ?? [];
+    assert.ok(low % 5 === 0 && high % 5 === 0, text);
+    assert.ok(low * 60 <= seconds && seconds < high * 60, text);
+  }
+});
+
+test('the booking pages read as a range when some may load twice', () => {
   assert.equal(
     vendorPagesLabel({ vendor_requests: 6, vendor_requests_max: 12 }),
     '6–12',
