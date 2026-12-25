@@ -1,4 +1,11 @@
-import { computed, onMounted, ref } from '../vendor/vue.esm-browser.prod.js';
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+} from '../vendor/vue.esm-browser.prod.js';
 import {
   cancelMarketCompare,
   closeMarketCompare,
@@ -11,42 +18,100 @@ import {
 import {
   countLabel,
   countryName,
-  dateLabel,
-  duration,
-  money,
+  dayLabel,
+  elapsedTime,
+  flightNumbers,
 } from '../format.js';
 import {
   ADULT_COUNTS,
-  confirmedLabel,
-  deltaLabel,
+  endLine,
   estimateDuration,
-  isRanked,
-  itineraryLines,
-  legLabel,
-  marketLink,
-  marketLinkAria,
-  marketLinkLabel,
-  missingFlightText,
-  phaseLabel,
-  progressOf,
-  stopLabel,
-  totalLabel,
-  usesShoppingFallback,
-  vendorAria,
-  vendorLinks,
+  gapsOf,
+  missingFlights,
+  stepsOf,
+  tripLabel,
   vendorPagesLabel,
-  winnerText,
 } from '../market-compare.js';
+import MarketCompareResult from './market-compare-result.js';
+import { TripSegments } from './trip-parts.js';
 
-// The dialog of one market comparison. It stays mounted
-// while the job streams and only reads its rows from the run's comparison.
+const WarningBar = {
+  name: 'WarningBar',
+  template: /* HTML */ `
+    <div class="warning-bar">
+      <svg class="warning-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 6v7m0 2v2" />
+      </svg>
+      <div><slot /></div>
+    </div>
+  `,
+};
+
+// The steps of a running comparison and the time since its start.
+const ComparisonSteps = {
+  name: 'ComparisonSteps',
+  props: { comparison: Object },
+  setup(props) {
+    const now = ref(Date.now());
+    const clock = setInterval(() => (now.value = Date.now()), 1000);
+    onUnmounted(() => clearInterval(clock));
+    const opened = now.value;
+    return {
+      steps: computed(() => stepsOf(props.comparison)),
+      elapsed: computed(() => {
+        const start = Date.parse(props.comparison.started_at) || opened;
+        return elapsedTime((now.value - start) / 1000);
+      }),
+    };
+  },
+  template: /* HTML */ `
+    <ol class="market-steps market-panel">
+      <li v-for="(step, index) in steps" :key="index" :class="step.state">
+        <span class="step-number" aria-hidden="true"
+          >{{ step.state === 'done' ? '✓' : index + 1 }}</span
+        >
+        <div>
+          <div class="market-row">
+            <strong class="step-title">{{ step.title }}</strong>
+            <span v-if="step.state === 'waiting'">Waiting</span>
+            <span v-else-if="step.state === 'done'" class="good"
+              >{{ step.done }} of {{ step.total }}</span
+            >
+            <span v-else class="step-progress">
+              <small class="market-hint">{{ elapsed }} elapsed</small>
+              <strong aria-live="polite"
+                >{{ step.done }} of {{ step.total }} {{ step.unit }}</strong
+              >
+            </span>
+          </div>
+          <progress
+            v-if="step.state === 'running'"
+            :value="step.done"
+            :max="Math.max(1, step.total)"
+            :aria-label="step.title"
+          ></progress>
+        </div>
+      </li>
+    </ol>
+  `,
+};
+
+// The dialog of one market comparison: its options, its progress, what is
+// missing in the own market, or its result. It stays mounted while the job
+// streams and only reads the run's comparison.
 export default {
   name: 'MarketCompareDialog',
+  components: {
+    ComparisonSteps,
+    MarketCompareResult,
+    TripSegments,
+    WarningBar,
+  },
   setup() {
     const store = useStore();
     const element = ref(null);
-    onMounted(() => element.value.showModal());
-    const showAll = ref(false);
+    const title = ref(null);
     const dialog = store.marketDialog;
     const comparison = computed(() => {
       const current = store.runs[dialog.mode]?.comparison;
@@ -54,6 +119,19 @@ export default {
         ? current
         : null;
     });
+    // The options stay until a start, also when the chosen adults have a result.
+    const choosing = ref(!comparison.value);
+    const view = computed(() => {
+      if (comparison.value?.status === 'running') return 'running';
+      if (choosing.value || !comparison.value) return 'options';
+      return comparison.value.stopped ? 'stopped' : 'result';
+    });
+    onMounted(() => element.value.showModal());
+    watch(view, async () => {
+      await nextTick();
+      title.value?.focus();
+    });
+
     // The itinerary is independent of the adult count; keep the last known
     // target while a new count's estimate loads so the header does not vanish.
     const target = computed(
@@ -63,92 +141,72 @@ export default {
         dialog.estimate?.target ??
         null,
     );
-    const adults = computed(() => dialog.adults);
-    // The search total is only comparable for the count it was priced for.
-    const shoppingTotal = computed(() => {
-      const value = target.value;
-      if (value?.shopping_total == null) return null;
-      return value.adults === adults.value ? value.shopping_total : null;
+    const own = computed(() => {
+      const code = comparison.value?.current ?? dialog.estimate?.current;
+      return code ? countryName(code) : null;
     });
-    const currency = computed(
-      () =>
-        comparison.value?.currency ||
-        dialog.estimate?.currency ||
-        target.value?.currency ||
-        'EUR',
+    const subtitle = computed(() =>
+      view.value === 'result'
+        ? endLine(comparison.value)
+        : [
+            ...(own.value ? [own.value, 'Current market'] : []),
+            countLabel(dialog.adults, 'adult', 'adults'),
+            ...(dialog.thorough ? ['Thorough'] : []),
+          ].join(' · '),
     );
-    const hasReturn = computed(() => Boolean(target.value?.return));
-    const itinerary = computed(() => {
-      if (!target.value) return [];
-      return [
-        { label: 'Outbound', leg: target.value.outbound },
-        target.value.return
-          ? { label: 'Return', leg: target.value.return }
-          : null,
-      ].filter(Boolean);
-    });
-    const markets = computed(() => comparison.value?.markets ?? []);
-    const rows = computed(() =>
-      markets.value.filter((market) => showAll.value || isRanked(market)),
-    );
-    const hiddenCount = computed(
-      () => markets.value.filter((market) => !isRanked(market)).length,
-    );
-    const progress = computed(() =>
-      comparison.value ? progressOf(comparison.value) : { done: 0, total: 0 },
-    );
-    const canStart = computed(
-      () =>
-        !dialog.blocked &&
-        comparison.value?.status !== 'running' &&
-        (Boolean(dialog.estimate) || Boolean(comparison.value)),
-    );
-    const startLabel = computed(() => {
-      if (dialog.starting) return 'Comparison starting …';
-      return comparison.value ? 'Compare again' : 'Start comparison';
-    });
+
+    async function start(options) {
+      await startMarketCompare(store, options);
+      if (!dialog.error) choosing.value = false;
+    }
+    function chooseAgain() {
+      const thorough = comparison.value.passes > 1;
+      if (thorough !== dialog.thorough)
+        setMarketCompareThorough(store, thorough);
+      choosing.value = true;
+    }
     return {
       dialog,
       comparison,
+      view,
       target,
-      adults,
-      shoppingTotal,
-      ADULT_COUNTS,
-      currency,
-      hasReturn,
-      itinerary,
-      rows,
-      hiddenCount,
-      progress,
-      canStart,
-      startLabel,
-      showAll,
+      own,
+      subtitle,
       element,
-      countryName,
-      dateLabel,
-      duration,
-      money,
+      title,
+      ADULT_COUNTS,
+      // The flights are folded where they would push the start button out of
+      // the window.
+      wide: matchMedia('(width > 580px)').matches,
+      flights: computed(() =>
+        [
+          ['Outbound', target.value?.outbound],
+          ['Return', target.value?.return],
+        ]
+          .filter(([, leg]) => leg)
+          .map(([direction, leg]) => ({
+            label: target.value.return ? direction : 'Flight',
+            day: leg.date,
+            option: { ...leg, legs: leg.flights },
+          })),
+      ),
+      secondLoads: computed(() =>
+        dialog.thorough
+          ? 'Both vendor lists are combined.'
+          : 'Incomplete vendor lists are checked a second time.',
+      ),
+      gaps: computed(() => gapsOf(comparison.value)),
+      missing: computed(() => missingFlights(comparison.value)),
       countLabel,
-      legLabel,
-      confirmedLabel,
-      vendorLinks,
-      vendorAria,
-      itineraryLines,
-      stopLabel,
-      marketLink,
-      marketLinkLabel,
-      marketLinkAria,
-      phaseLabel,
-      deltaLabel,
-      totalLabel,
-      usesShoppingFallback,
+      dayLabel,
       estimateDuration,
+      flightNumbers,
+      tripLabel,
       vendorPagesLabel,
-      winnerText,
-      missingFlightText,
+      chooseAgain,
+      start: () => start(),
+      startAllMarkets: () => start({ allMarkets: true }),
       close: () => closeMarketCompare(store),
-      start: () => startMarketCompare(store),
-      startAllMarkets: () => startMarketCompare(store, { allMarkets: true }),
       cancel: () => cancelMarketCompare(store),
       setThorough: (value) => setMarketCompareThorough(store, value),
       setAdults: (value) => setMarketCompareAdults(store, value),
@@ -158,270 +216,232 @@ export default {
     <dialog
       ref="element"
       class="market-dialog"
+      :class="{ wide: view === 'result' }"
       aria-labelledby="market-dialog-title"
       @close="close"
     >
-      <h3 id="market-dialog-title">
-        Market prices<template v-if="target"> · {{ target.label }}</template>
-      </h3>
-      <p v-if="target" class="muted market-target">
-        {{ target.outbound.route }} · {{ dateLabel(target.outbound.date) }}
-        <template v-if="target.return">
-          – {{ target.return.route }} · {{ dateLabel(target.return.date) }}
-        </template>
-        <template v-if="shoppingTotal != null">
-          · {{ money(shoppingTotal, target.currency) }}
-        </template>
-        · {{ countLabel(adults, 'adult', 'adults') }}
-      </p>
-      <div v-if="itinerary.length" class="market-itinerary">
-        <section v-for="entry in itinerary" :key="entry.label">
-          <h4>
-            {{ entry.label }} · {{ dateLabel(entry.leg.date) }} · {{
-            duration(entry.leg.duration) }} · {{ stopLabel(entry.leg) }}
-          </h4>
-          <ul class="segments">
-            <li v-for="line in itineraryLines(entry.leg)" :key="line">
-              {{ line }}
-            </li>
-          </ul>
-        </section>
+      <div class="market-head">
+        <div class="market-row">
+          <div>
+            <h2 id="market-dialog-title" ref="title" tabindex="-1">
+              Market prices
+            </h2>
+            <p class="muted market-subtitle">{{ subtitle }}</p>
+          </div>
+          <button type="button" class="outline market-close" @click="close">
+            Close
+          </button>
+        </div>
+        <details v-if="target" :open="wide && view === 'options'">
+          <summary class="market-fold">{{ tripLabel(target) }}</summary>
+          <div
+            class="trip-segments market-flights"
+            :class="{ 'two-directions': flights.length > 1 }"
+          >
+            <trip-segments
+              v-for="flight in flights"
+              :key="flight.label"
+              :label="flight.label"
+              :day="flight.day"
+              :option="flight.option"
+            />
+          </div>
+        </details>
       </div>
-      <div class="market-options">
-        <label class="market-adults">
-          Adults
-          <select
-            class="market-adults-select"
-            :value="adults"
-            :disabled="dialog.starting || comparison?.status === 'running'"
-            @change="setAdults($event.target.value)"
-          >
-            <option v-for="count in ADULT_COUNTS" :key="count" :value="count">
-              {{ count }}
-            </option>
-          </select>
-        </label>
-        <label
-          v-if="comparison?.status !== 'running'"
-          class="check market-thorough"
-        >
-          <input
-            type="checkbox"
-            :checked="Boolean(dialog.thorough)"
-            @change="setThorough($event.target.checked)"
-          />
-          Thorough: check every vendor page a second time
-        </label>
-      </div>
-      <p v-if="dialog.estimate" class="market-estimate">
-        {{ countLabel(dialog.estimate.markets, 'market', 'markets') }} · ≈ {{
-        dialog.estimate.requests }} search requests for {{ countLabel(adults,
-        'adult', 'adults') }}<template v-if="dialog.estimate.over_limit">
-          (above the request limit)</template
-        >
-        · ≈ {{ vendorPagesLabel(dialog.estimate) }} vendor pages · {{
-        estimateDuration(dialog.estimate.estimated_seconds) }}
-        <template v-if="dialog.estimate.passes > 1"> · 2 passes</template>
-      </p>
-      <p v-else-if="!comparison && !dialog.error" class="muted">
-        Requests are being estimated …
-      </p>
-      <p class="muted market-note">
-        An offscreen Chrome window (not headless) opens the booking pages of
-        every eligible market one after the other, with pauses so that Google
-        answers them. Pages with an incomplete vendor list are loaded once more
-        at the end, which can reveal more or cheaper OTAs and make the run
-        longer. If a vendor page fails, the row falls back to the Google
-        shopping price and is marked. A comparison sends many requests from your
-        IP; Google may answer with an unusual-traffic page or block that address
-        for a while, which also affects normal Google use. Google can
-        personalise prices by IP; the cheapest market may require a local
-        billing address or payment method. Prices move while the comparison
-        runs. “Not seen” means not on the single returned page, not that the
-        flight is not sold. Card-issuer foreign-exchange fees, local taxes or
-        payment restrictions can make the cheapest price impractical.
-      </p>
 
-      <template v-if="comparison">
-        <p class="market-progress" aria-live="polite">
-          <template v-if="comparison.status === 'running'">
-            {{ phaseLabel(comparison) }} … {{ progress.done }}/{{ progress.total
-            }}
-            <template
-              v-if="comparison.passes > 1 && comparison.phase !== 'searching'"
-              >· {{ comparison.passes }} passes</template
-            >
-          </template>
-          <template v-else-if="comparison.status === 'cancelled'"
-            >cancelled</template
-          >
-          <template v-else-if="comparison.status === 'error'">failed</template>
-          <template v-else-if="comparison.stopped">Comparison stopped</template>
-          <template v-else>Comparison finished</template>
-        </p>
-        <progress
-          v-if="comparison.status === 'running'"
-          :value="progress.done"
-          :max="Math.max(1, progress.total)"
-        ></progress>
-        <p v-if="comparison.error" class="error" role="alert">
-          {{ comparison.error }}
-        </p>
-        <p v-if="comparison.vendor_error" class="error" role="alert">
-          Vendor prices incomplete: {{ comparison.vendor_error }}. Rows without
-          confirmation use the Google shopping price and are marked.
-        </p>
-        <p v-if="comparison.shopping_error" class="error" role="alert">
-          Market check incomplete: {{ comparison.shopping_error }}. Markets not
-          checked are missing from the table.
-        </p>
-        <p v-if="comparison.history_save_failed" class="error" role="alert">
-          Not saved to history.
-        </p>
+      <div class="market-body">
+        <p v-if="dialog.error" class="error" role="alert">{{ dialog.error }}</p>
 
-        <p v-if="comparison.stopped" class="winner-summary" role="alert">
-          {{ missingFlightText(comparison) }}. The other markets were not
-          checked.
-        </p>
-        <p
-          v-else-if="comparison.status === 'done' && comparison.winner"
-          class="winner-summary"
-        >
-          {{ winnerText(comparison) }}
-        </p>
-        <p v-else-if="comparison.status === 'done'" class="muted">
-          No market with a comparable price.
-        </p>
-      </template>
-
-      <p v-if="dialog.error" class="error" role="alert">{{ dialog.error }}</p>
-
-      <table v-if="rows.length" class="market-table">
-        <thead>
-          <tr>
-            <th>Market</th>
-            <th>Outbound</th>
-            <th v-if="hasReturn">Return</th>
-            <th>Total</th>
-            <th>Confirmed</th>
-            <th>Saving</th>
-            <th>Vendor</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="market in rows"
-            :key="market.code"
-            :class="{
-              winner: market.code === comparison.winner,
-              current: market.code === comparison.current,
-            }"
-          >
-            <td>
-              <strong>{{ countryName(market.code) }}</strong>
-              <span
-                v-if="market.code === comparison.winner"
-                class="badge winner-badge"
-                >Cheapest</span
-              >
-              <span
-                v-if="market.code === comparison.current"
-                class="badge current-badge"
-                >current</span
-              >
-              <span
-                v-if="usesShoppingFallback(market)"
-                class="badge fallback-badge"
-                >Google price</span
-              >
-              <a
-                class="market-open"
-                :href="marketLink(market)"
-                target="_blank"
-                rel="noopener noreferrer"
-                :aria-label="marketLinkAria(market)"
-                >{{ marketLinkLabel(market) }} ↗</a
-              >
-            </td>
-            <td>{{ legLabel(market.outbound, currency) }}</td>
-            <td v-if="hasReturn">{{ legLabel(market.return, currency) }}</td>
-            <td>{{ totalLabel(market, currency) }}</td>
-            <td>{{ confirmedLabel(market, currency) }}</td>
-            <td>{{ deltaLabel(market.delta_to_current, currency) }}</td>
-            <td class="vendor">
-              <template v-if="vendorLinks(market).length">
-                <template
-                  v-for="(vendor, index) in vendorLinks(market)"
-                  :key="index"
+        <template v-if="view === 'options' && !dialog.blocked">
+          <section class="market-panel">
+            <h3 v-if="dialog.estimate">
+              Compare {{ countLabel(dialog.estimate.markets, 'market',
+              'markets') }}
+            </h3>
+            <h3 v-else>Compare markets</h3>
+            <p v-if="own">
+              We check {{ own }} first. If {{ target?.return ? 'either' : 'the'
+              }} flight is missing, you decide whether to continue.
+            </p>
+            <div class="market-options">
+              <label class="market-option market-adults">
+                <strong>Adults</strong>
+                <select
+                  class="market-select"
+                  :value="dialog.adults"
+                  :disabled="dialog.starting"
+                  @change="setAdults($event.target.value)"
                 >
-                  <form
-                    v-if="vendor.click"
-                    method="post"
-                    target="_blank"
-                    rel="noopener"
-                    :action="vendor.click.url"
+                  <option
+                    v-for="count in ADULT_COUNTS"
+                    :key="count"
+                    :value="count"
                   >
-                    <input
-                      v-for="([name, value], field) in vendor.click.fields"
-                      :key="field"
-                      type="hidden"
-                      :name="name"
-                      :value="value"
-                    />
-                    <button
-                      type="submit"
-                      class="dialog-link"
-                      :aria-label="vendorAria(market, vendor)"
-                    >
-                      {{ vendor.label }} ↗
-                    </button>
-                  </form>
-                  <div v-else>{{ vendor.label }}</div>
-                </template>
-              </template>
-              <template v-else>—</template>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+                    {{ count }}
+                  </option>
+                </select>
+              </label>
+              <label class="check market-option">
+                <input
+                  type="checkbox"
+                  :checked="dialog.thorough"
+                  :disabled="dialog.starting"
+                  @change="setThorough($event.target.checked)"
+                />
+                <span>
+                  <strong>Thorough</strong>
+                  <small class="market-hint"
+                    >Check every booking page twice.</small
+                  >
+                </span>
+              </label>
+            </div>
+          </section>
+          <template v-if="dialog.estimate">
+            <p>
+              <strong
+                >Allow {{ estimateDuration(dialog.estimate.estimated_seconds)
+                }}.</strong
+              >
+              <span v-if="dialog.estimate.over_limit" class="warning">
+                ≈ {{ dialog.estimate.requests }} search requests, above the
+                request limit.
+              </span>
+            </p>
+          </template>
+          <p v-else-if="!dialog.error" class="muted">Estimating requests …</p>
+          <warning-bar>
+            Google may temporarily block other searches from your IP address.
+          </warning-bar>
+          <details class="market-more muted">
+            <summary class="market-fold">How the comparison works</summary>
+            <p v-if="target?.return">
+              We compare two separate tickets with one round-trip ticket, which
+              we price in your market and the cheapest others.
+            </p>
+            <p>
+              If a flight has no vendor price, we use its price in the flight
+              results.
+            </p>
+            <p v-if="dialog.estimate" aria-live="polite">
+              ≈ {{ dialog.estimate.requests }} search requests · ≈ {{
+              vendorPagesLabel(dialog.estimate) }} booking page loads. {{
+              secondLoads }}
+            </p>
+            <p>
+              An offscreen Chrome window opens the booking pages one by one. It
+              pauses at random and slows down when Google returns empty pages.
+            </p>
+          </details>
+        </template>
 
-      <button
-        v-if="hiddenCount && !comparison.stopped"
-        type="button"
-        class="dialog-link"
-        @click="showAll = !showAll"
-      >
-        {{ showAll ? 'Show fewer' : 'Show all markets' }}
-      </button>
+        <comparison-steps
+          v-else-if="view === 'running'"
+          :comparison="comparison"
+        />
 
-      <div class="market-controls">
-        <button
-          v-if="comparison?.status === 'running'"
-          type="button"
-          class="outline"
-          @click="cancel"
-        >
-          Cancel
-        </button>
-        <button
-          v-else-if="canStart"
-          type="button"
-          class="primary"
-          :disabled="dialog.starting"
-          @click="start"
-        >
-          {{ startLabel }}
-        </button>
-        <button
-          v-if="comparison?.stopped"
-          type="button"
-          class="outline"
-          :disabled="dialog.starting"
-          @click="startAllMarkets"
-        >
-          Check all markets anyway
-        </button>
-        <button type="button" class="outline" @click="close">Close</button>
+        <template v-else-if="view === 'stopped'">
+          <section class="market-panel">
+            <p class="muted">
+              Comparison stopped · {{ comparison.search.done }} of {{
+              countLabel(comparison.search.total, 'market', 'markets') }}
+              checked
+            </p>
+            <h3>{{ missing.title }}</h3>
+            <div class="market-found">
+              <div
+                v-for="flight in missing.flights"
+                :key="flight.label"
+                class="market-row"
+              >
+                <div>
+                  <strong
+                    >{{ flight.label }} · {{ dayLabel(flight.leg.date)
+                    }}</strong
+                  >
+                  <small class="market-hint"
+                    >{{ flight.leg.route }} · {{ flightNumbers({ legs:
+                    flight.leg.flights }) }}</small
+                  >
+                </div>
+                <strong :class="flight.found === 'Found' ? 'good' : 'warning'"
+                  >{{ flight.found }}</strong
+                >
+              </div>
+            </div>
+          </section>
+          <warning-bar>
+            Google Flights did not list every flight there; it may still be
+            available. Without a price for {{ own }} we can compare prices, but
+            not calculate savings.
+          </warning-bar>
+          <p v-if="dialog.estimate">
+            <strong
+              >Allow {{ estimateDuration(dialog.estimate.estimated_seconds)
+              }}.</strong
+            >
+          </p>
+        </template>
+
+        <template v-else-if="view === 'result'">
+          <div v-if="comparison.error || gaps.length" role="alert">
+            <p v-if="comparison.error" class="error">{{ comparison.error }}</p>
+            <warning-bar v-if="gaps.length">
+              <p v-for="gap in gaps" :key="gap">{{ gap }}</p>
+            </warning-bar>
+          </div>
+          <market-compare-result :comparison="comparison" />
+        </template>
+      </div>
+
+      <div v-if="!dialog.blocked" class="market-foot">
+        <template v-if="view === 'options'">
+          <button
+            type="button"
+            class="primary market-action"
+            :disabled="dialog.starting || !dialog.estimate"
+            @click="start"
+          >
+            {{ dialog.starting ? 'Comparison starting …' : 'Start comparison' }}
+          </button>
+        </template>
+        <template v-else-if="view === 'running'">
+          <p class="muted">
+            Closing this dialog leaves the comparison running.
+          </p>
+          <button type="button" class="outline market-action" @click="cancel">
+            Cancel comparison
+          </button>
+        </template>
+        <template v-else-if="view === 'stopped'">
+          <button
+            type="button"
+            class="outline market-action"
+            @click="chooseAgain"
+          >
+            Back to options
+          </button>
+          <button
+            type="button"
+            class="primary market-action"
+            :disabled="dialog.starting"
+            @click="startAllMarkets"
+          >
+            Check all markets anyway
+          </button>
+        </template>
+        <template v-else>
+          <p class="muted">
+            If a vendor link expires, use Google to open the same flight.
+          </p>
+          <button
+            type="button"
+            class="outline market-action"
+            @click="chooseAgain"
+          >
+            Compare again
+          </button>
+        </template>
       </div>
     </dialog>
   `,

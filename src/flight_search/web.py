@@ -1203,6 +1203,7 @@ def create_app(
         return jsonify(
             target=target.summary(),
             currency=settings.currency,
+            current=settings.country,
             markets=len(markets),
             requests=plan.requests,
             over_limit=plan.requests > run.max_requests,

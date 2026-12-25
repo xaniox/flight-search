@@ -1,16 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  confirmedLabel,
-  deltaLabel,
+  endLine,
   estimateDuration,
-  isRanked,
   progressOf,
-  statusOf,
-  totalLabel,
-  usesShoppingFallback,
-  vendorAria,
-  vendorLinks,
+  resultView,
+  stepsOf,
+  ticketRows,
   vendorPagesLabel,
   winnerText,
 } from '../../src/flight_search/web_assets/market-compare.js';
@@ -36,137 +32,311 @@ import {
   serveRun,
 } from './fakes.js';
 
-// The market comparison: the texts of its rows, then its dialog.
+// The market comparison: its result and its progress, then its dialog.
 
-const market = {
-  code: 'US',
+const click = (token) => ({
+  url: 'https://www.google.com/travel/clk/f',
+  fields: [['u', token]],
+});
+const offered = (vendor, original = null) => ({
+  vendor,
+  original: original && { amount: original, currency: 'GBP' },
+  click: click(vendor),
+});
+const confirmed = (price, offers) => ({
+  status: price == null ? 'partial' : 'full',
+  price,
+  currency: 'EUR',
+  offers,
+});
+// One flight as the server sends it: Google's price, then the vendors' price.
+const flight = (price, vendorPrice = null, ...offers) => ({
   status: 'priced',
-  ranked: true,
-  total: 180,
-  ranking_total: 160,
-  confirmed_total: 160,
-  confirmation_status: 'full',
-  delta_to_current: -20,
-  outbound: {
-    confirmed: {
-      status: 'full',
-      offers: [{ vendor: 'OTA', original: null, click: null }],
-    },
-  },
-};
-
-test('market rows show a reason when they have no price', () => {
-  assert.equal(statusOf({ status: 'not_seen', outbound: {} }), 'not seen');
-  assert.equal(statusOf({ status: 'failed', outbound: {} }), 'failed');
-  assert.equal(isRanked({ ranked: false }), false);
-  assert.equal(isRanked({ ranked: true }), true);
+  price,
+  currency: 'EUR',
+  booking_url: 'https://www.google.com/travel/flights/leg',
+  confirmed: confirmed(vendorPrice, offers),
 });
-
-test('market totals prefer the ranking total and mark partial confirmation', () => {
-  assert.equal(totalLabel(market, 'EUR'), '€160');
-  assert.equal(
-    totalLabel({ ...market, ranking_total: null, total: 180 }, 'EUR'),
-    '€180',
-  );
-  assert.equal(totalLabel({ status: 'not_seen' }, 'EUR'), 'not seen');
-  assert.equal(deltaLabel(-20, 'EUR'), '-€20');
-  assert.equal(deltaLabel(0, 'EUR'), 'current');
-  assert.equal(confirmedLabel(market, 'EUR'), '€160');
-  assert.equal(
-    confirmedLabel({ ...market, confirmation_status: 'partial' }, 'EUR'),
-    '€160 · partially confirmed',
-  );
-  assert.equal(
-    usesShoppingFallback({ ...market, confirmation_status: 'none' }),
-    true,
-  );
-  assert.equal(
-    usesShoppingFallback({ ...market, confirmation_status: 'partial' }),
-    true,
-  );
-  assert.equal(usesShoppingFallback(market), false);
+const roundTrip = (price = null, ...offers) => ({
+  booking_url: 'https://www.google.com/travel/flights/both',
+  confirmed: confirmed(price, offers),
 });
+const priced = (code, section, bestTotal, changes = {}) => ({
+  code,
+  section,
+  status: 'priced',
+  checked: true,
+  one_ticket: false,
+  best_total: bestTotal,
+  outbound: flight(130, bestTotal - 100, offered('Opodo')),
+  return: flight(110, 100, offered('Kiwi')),
+  roundtrip: roundTrip(),
+  ...changes,
+});
+const compared = (...markets) => ({
+  status: 'done',
+  current: 'DE',
+  currency: 'EUR',
+  markets,
+});
+const own = priced('DE', 'own', 250);
+const codes = (group) =>
+  group.sets.map((set) => set.map((market) => market.code));
 
-test('the vendor column names every vendor with the amount it charges', () => {
-  const click = (token) => ({
-    url: 'https://www.google.com/travel/clk/f',
-    fields: [
-      ['u', token],
-      ['v', '1'],
-    ],
-  });
-  const pounds = (amount) => ({ amount, currency: 'GBP' });
-  const column = (outbound, back) =>
-    vendorLinks({
-      outbound: { confirmed: { status: 'full', offers: outbound } },
-      return: back && { confirmed: { status: 'full', offers: back } },
-    });
-  const airline = { vendor: 'Lufthansa', original: null, click: click('a') };
-  const opodo = { vendor: 'Opodo', original: pounds(103), click: click('b') };
+test('one price is one group, in which equal offers stand behind the first market', () => {
+  const outbound = (...offers) => ({ outbound: flight(130, 140, ...offers) });
+  const { groups } = resultView(
+    compared(
+      priced('VG', 'cheaper', 240, outbound(offered('Kiwi'), offered('Opodo'))),
+      priced('FR', 'cheaper', 240, outbound(offered('Aegean'))),
+      // The same vendors, but in pounds and therefore in another order.
+      priced(
+        'GB',
+        'cheaper',
+        240,
+        outbound(offered('Opodo', 103), offered('Kiwi', 103)),
+      ),
+      // The same vendors and total, but other prices per flight.
+      priced('IT', 'cheaper', 240, {
+        outbound: flight(130, 135, offered('Kiwi'), offered('Opodo')),
+        return: flight(110, 105, offered('Kiwi')),
+      }),
+      // Only the round-trip ticket differs.
+      priced('MS', 'cheaper', 240, {
+        ...outbound(offered('Kiwi'), offered('Opodo')),
+        roundtrip: roundTrip(260, offered('Kiwi')),
+      }),
+      priced('US', 'cheaper', 245),
+      own,
+    ),
+  );
 
-  // A vendor without an original amount charges the price of the row.
-  assert.deepEqual(column([airline, opodo], null), [
-    { label: 'Lufthansa', click: click('a') },
-    { label: 'Opodo · £103', click: click('b') },
+  assert.deepEqual(groups.map(codes), [
+    [['VG', 'GB'], ['FR'], ['IT'], ['MS']],
+    [['US']],
   ]);
-  // Each flight has its own button; a vendor that is only named appears once.
-  assert.deepEqual(column([opodo], [{ ...opodo, click: click('c') }]), [
-    { label: 'Opodo · £103', click: click('b') },
-    { label: 'Opodo · £103', click: click('c') },
-  ]);
-  const named = { ...opodo, click: null };
-  assert.deepEqual(
-    column([named], [named, { ...named, original: pounds(98.5) }]),
-    [
-      { label: 'Opodo · £103', click: null },
-      { label: 'Opodo · £98.50', click: null },
-    ],
-  );
-  assert.deepEqual(
-    vendorLinks({ outbound: { confirmed: { status: 'failed', offers: [] } } }),
-    [],
-  );
 });
 
-test('where the round-trip ticket wins, a row shows its price and vendors', () => {
-  const click = { url: 'https://www.google.com/travel/clk/f', fields: [] };
-  const sold = (vendor) => ({
-    confirmed: {
-      status: 'full',
-      offers: [{ vendor, original: null, click: { ...click } }],
-    },
-  });
-  // No vendor sells the return flight alone, so Google's price counts for it.
-  const row = {
-    ...market,
-    outbound: sold('Opodo'),
-    return: { confirmed: { status: 'partial', offers: [] } },
-    confirmation_status: 'partial',
-    roundtrip: sold('Kiwi'),
-    best_total: 150,
-    one_ticket: true,
+test('a group tells its price, what it saves and how it is booked', () => {
+  const told = (...markets) => {
+    const view = resultView(compared(...markets));
+    return [...view.groups, view.own]
+      .filter(Boolean)
+      .map(({ total, cheapest, saving, ticket }) => [
+        total,
+        cheapest,
+        saving,
+        ticket,
+      ]);
   };
+  const two = 'Two separate tickets';
 
-  assert.equal(totalLabel(row, 'EUR'), '€150 · round-trip ticket');
-  assert.equal(usesShoppingFallback(row), false);
-  const links = vendorLinks(row);
   assert.deepEqual(
-    links.map((link) => link.label),
-    ['Kiwi'],
+    told(
+      priced('US', 'cheaper', 240, { one_ticket: true }),
+      priced('FR', 'cheaper', 245),
+      own,
+    ),
+    [
+      ['€240', true, '€10 less than Germany', 'One round-trip ticket'],
+      ['€245', false, '€5 less than Germany', two],
+      ['€250', false, null, two],
+    ],
   );
-  assert.match(
-    vendorAria(row, links[0]),
-    /^Kiwi.*round-trip ticket.*United States$/,
+  // One market without all vendor prices makes the whole group uncertain.
+  assert.deepEqual(
+    told(
+      priced('US', 'cheaper', 240),
+      priced('FR', 'cheaper', 240, { checked: false }),
+      own,
+    )[0],
+    ['€240', false, 'Potentially €10 less than Germany', two],
+  );
+  assert.deepEqual(
+    told(priced('US', 'cheaper', 240), { ...own, checked: false })[0],
+    ['€240', true, 'Potentially €10 less than Germany', two],
+  );
+  const oneway = { return: null, roundtrip: null };
+  assert.deepEqual(told({ ...own, ...oneway }), [
+    ['€250', false, null, 'One-way ticket'],
+  ]);
+});
+
+test('a result without a cheaper market or without an own price says so', () => {
+  const cheaper = priced('US', 'cheaper', 240);
+  assert.equal(resultView(compared(cheaper, own)).notice, null);
+  assert.equal(resultView(compared(own)).notice, 'No cheaper market found');
+
+  const unpriced = { ...own, status: 'not_seen', best_total: null };
+  const view = resultView(compared(cheaper, unpriced));
+  assert.equal(view.notice, 'No price for Germany. Savings are unavailable.');
+  assert.equal(view.own, null);
+  assert.equal(view.groups[0].saving, null);
+});
+
+test('five prices stand open, the other cheaper ones behind one line', () => {
+  const cheaper = ['US', 'FR', 'GB', 'IT', 'ES', 'PT', 'CH'].map(
+    (code, place) => priced(code, 'cheaper', 240 + place),
   );
 
-  const separate = { ...row, best_total: 160, one_ticket: false };
-  assert.equal(totalLabel(separate, 'EUR'), '€160');
-  assert.equal(usesShoppingFallback(separate), true);
+  const view = resultView(compared(...cheaper, own));
+
+  assert.equal(view.groups.length, 5);
+  assert.equal(view.more.label, '2 more cheaper prices');
+  assert.deepEqual(view.more.groups.map(codes), [[['PT']], [['CH']]]);
+  assert.equal(resultView(compared(...cheaper.slice(2), own)).more, null);
+});
+
+test('the markets that are not cheaper are listed by price or by their reason', () => {
+  const unpriced = (code, status) =>
+    priced(code, 'unchecked', null, { status, checked: false });
+
+  const { rest } = resultView(
+    compared(
+      own,
+      priced('FR', 'same', 250),
+      priced('AT', 'same', 250),
+      priced('PT', 'unchecked', 255, { checked: false }),
+      priced('CH', 'more', 260),
+      priced('SE', 'more', 270),
+      unpriced('ES', 'not_seen'),
+      unpriced('GB', 'currency_mismatch'),
+      unpriced('IT', 'failed'),
+    ),
+  );
+
+  assert.deepEqual(rest, [
+    {
+      title: '2 at the same price',
+      tiers: [{ label: '€250', names: ['Austria', 'France'] }],
+    },
+    {
+      title: '2 cost more',
+      tiers: [
+        { label: '€260', names: ['Switzerland'] },
+        { label: '€270', names: ['Sweden'] },
+      ],
+    },
+    {
+      title: '4 not fully checked',
+      tiers: [
+        { label: '€255', names: ['Portugal'] },
+        { label: 'not seen', names: ['Spain'] },
+        { label: 'different currency', names: ['United Kingdom'] },
+        { label: 'failed', names: ['Italy'] },
+      ],
+    },
+  ]);
+});
+
+test('each ticket of a market has its price, its vendors and its Google link', () => {
+  const rows = (changes) =>
+    ticketRows(priced('GB', 'cheaper', 240, changes), 'EUR');
+  const told = (changes) =>
+    rows(changes).map(({ label, price, note }) => [label, price, note]);
+
+  const [outbound, back, both] = rows({
+    outbound: flight(130, 122, offered('Lufthansa'), offered('Opodo', 103)),
+    return: flight(118),
+  });
+  // A vendor with an original amount names it.
   assert.deepEqual(
-    vendorLinks(separate).map((link) => link.label),
-    ['Opodo'],
+    outbound.vendors.map((vendor) => [vendor.label, vendor.click]),
+    [
+      ['Lufthansa', click('Lufthansa')],
+      ['Opodo · £103', click('Opodo')],
+    ],
+  );
+  assert.deepEqual([outbound.price, outbound.note], ['€122', null]);
+  // Without a vendor Google's price counts.
+  assert.deepEqual(
+    [back.price, back.note, back.vendors],
+    ['€118', 'No vendor price', []],
+  );
+  assert.deepEqual([both.price, both.note], [null, 'No price found']);
+  // A screen reader hears where a control leads, for which flight and market.
+  for (const [name, parts] of [
+    [outbound.vendors[1].aria, ['Opodo · £103', 'Outbound', 'United Kingdom']],
+    [back.google.aria, ['Google Flights', 'Return', 'United Kingdom']],
+    [both.google.aria, ['Google Flights', 'Round trip', 'United Kingdom']],
+  ])
+    for (const part of parts)
+      assert.ok(name.includes(part), `${name}: ${part}`);
+  assert.equal(both.google.url, roundTrip().booking_url);
+
+  const unchecked = { ...roundTrip(), confirmed: null };
+  assert.deepEqual(told({ roundtrip: unchecked }).at(-1), [
+    'Round trip',
+    null,
+    'Not checked',
+  ]);
+  // The better ticket comes first.
+  assert.deepEqual(
+    told({ one_ticket: true, roundtrip: roundTrip(220, offered('Kiwi')) }),
+    [
+      ['Round trip', '€220', null],
+      ['Outbound', '€140', null],
+      ['Return', '€100', null],
+    ],
+  );
+  assert.deepEqual(told({ return: null, roundtrip: null }), [
+    ['Flight', '€140', null],
+  ]);
+});
+
+test('the line of an ended comparison tells its end, time and size', () => {
+  const ended = {
+    ...compared(own, priced('US', 'cheaper', 240)),
+    checked_at: '2026-12-25T17:22:00+00:00',
+    target: { adults: 1 },
+  };
+  assert.equal(
+    endLine(ended, 'Europe/Berlin'),
+    'Finished 18:22 · 2 markets · 1 adult',
+  );
+  assert.equal(
+    endLine(
+      { ...ended, status: 'cancelled', markets: [own], target: { adults: 2 } },
+      'Europe/Berlin',
+    ),
+    'Cancelled 18:22 · 1 market · 2 adults',
   );
 });
+
+for (const [phase, progress, pair, oneway] of [
+  [
+    'searching',
+    { done: 3, total: 9 },
+    ['running', 'waiting', 'waiting'],
+    ['running', 'waiting'],
+  ],
+  [
+    'vendors',
+    { done: 1, total: 6 },
+    ['done', 'running', 'waiting'],
+    ['done', 'running'],
+  ],
+  ['roundtrip', { done: 2, total: 5 }, ['done', 'done', 'running'], null],
+]) {
+  test(`in the phase ${phase} its progress shows and each step is done, running or waiting`, () => {
+    const comparison = {
+      phase,
+      target: { outbound: {}, return: {} },
+      search: { done: 3, total: 9 },
+      vendors: { done: 1, total: 6 },
+      roundtrips: { done: 2, total: 5 },
+    };
+    const states = (value) => stepsOf(value).map((step) => step.state);
+    assert.deepEqual(progressOf(comparison), progress);
+    assert.deepEqual(states(comparison), pair);
+    // A one-way flight has no round-trip ticket to price.
+    if (oneway)
+      assert.deepEqual(
+        states({ ...comparison, target: { outbound: {}, return: null } }),
+        oneway,
+      );
+  });
+}
 
 test('the duration of a run reads as a range in steps of five minutes', () => {
   // A pair in all markets: 378 pages, 2.75 s apart, without and with the start.
@@ -191,45 +361,30 @@ test('the booking pages read as a range when some may load twice', () => {
   );
 });
 
-test('progress follows the phase the server reports', () => {
-  const comparison = {
-    phase: 'searching',
-    search: { done: 3, total: 9 },
-    vendors: { done: 1, total: 6 },
-    roundtrips: { done: 2, total: 5 },
-  };
-  assert.deepEqual(progressOf(comparison), { done: 3, total: 9 });
-  assert.deepEqual(progressOf({ ...comparison, phase: 'vendors' }), {
-    done: 1,
-    total: 6,
-  });
-  assert.deepEqual(progressOf({ ...comparison, phase: 'roundtrip' }), {
-    done: 2,
-    total: 5,
-  });
-});
+test('the notice of an ended comparison says what its dialog says', () => {
+  const us = priced('US', 'cheaper', 230);
+  const told = (winner, ...markets) =>
+    winnerText({ ...compared(...markets), winner });
 
-test('the winner text names the market and the saving', () => {
-  const comparison = {
-    winner: 'US',
-    current: 'DE',
-    currency: 'EUR',
-    markets: [market],
-  };
   assert.equal(
-    winnerText(comparison),
-    'Cheapest market: United States · €20 cheaper',
+    told('US', us, own),
+    'Cheapest market: United States · €20 less than Germany',
   );
   assert.equal(
-    winnerText({
-      ...comparison,
-      winner: 'DE',
-      markets: [{ ...market, code: 'DE', delta_to_current: 0 }],
-    }),
-    'Cheapest market: Germany · already cheapest',
+    told('US', { ...us, checked: false }, own),
+    'Cheapest market: United States · Potentially €20 less than Germany',
+  );
+  // Of the markets that cost the same as the own one, none is the winner.
+  assert.equal(
+    told('AF', priced('AF', 'same', 250), own),
+    'No cheaper market found',
   );
   assert.equal(
-    winnerText({ ...comparison, winner: null }),
+    told('US', us, { ...own, best_total: null }),
+    'Cheapest market: United States',
+  );
+  assert.equal(
+    told(null, { ...own, best_total: null }),
     'no market with a price',
   );
 });

@@ -753,6 +753,7 @@ async function watchActions(store, run) {
       Object.assign(run.comparison, {
         status: 'error',
         error: error.message,
+        checked_at: new Date().toISOString(),
       });
       store.endedJobs += 1;
     }

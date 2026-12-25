@@ -28,8 +28,8 @@ single page load can miss vendors that a reload reveals.
 - **Booking pages open one by one at random intervals**, slower after pages
   without an answer. These and sparse ones load once more after all first loads;
   the rows of all loads are merged; a Thorough mode loads every page twice.
-- **Rank by the cheapest vendor total**, falling back to the marked shopping
-  price where the vendor lookup failed.
+- **Rank by the cheapest vendor total**, falling back to the shopping
+  price, marked as no vendor price, where no vendor sells the flight.
 - **One ticket for both flights is priced last**, only for the own market and
   the ten cheapest below it, as each costs one more page. A market ranks by
   the better of this and separate tickets.

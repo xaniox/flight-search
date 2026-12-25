@@ -223,10 +223,8 @@ reads the OTA/vendor prices of each flight as a separate ticket ([ADR 0015](adr/
   use. When failures pile up the comparison stops and opens no further booking
   pages.
 - One comparison runs at a time; cancel or failure keeps the finished rows.
-  A row whose vendor lookup failed shows the Google shopping price and is
-  marked as such. With the cache on, a comparison is added to the history.
-- The cheapest market can need a local billing address or payment method,
-  and card FX fees, local taxes or payment limits can make it impractical.
+  A flight marked **No vendor price** counts with the price of the market's
+  search. With the cache on, a comparison is added to the history.
 
 ### Deep search
 

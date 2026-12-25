@@ -161,35 +161,39 @@ def test_the_better_ticket_ranks_a_market_and_only_cheaper_ones_open_vendors(
     comparison = finished_comparison(monkeypatch, fares, round_trips, converted={"BE"})
 
     assert [
-        (row["code"], row["best_total"], row["one_ticket"], carries_forms(row))
+        (
+            *(row["code"], row["best_total"], row["one_ticket"]),
+            *(row["section"], carries_forms(row)),
+        )
         for row in comparison["markets"]
     ] == [
-        ("IT", 140.0, True, True),
-        ("HR", 160.0, False, True),
-        ("GB", 160.0, False, True),
-        ("BE", 160.0, False, True),
-        ("DE", 170.0, True, True),
-        ("ES", 170.0, False, False),
-        ("FR", 180.0, False, False),
-        ("US", 220.0, False, False),
+        ("IT", 140.0, True, "cheaper", True),
+        ("HR", 160.0, False, "cheaper", True),
+        ("GB", 160.0, False, "cheaper", True),
+        ("BE", 160.0, False, "cheaper", True),
+        ("DE", 170.0, True, "own", True),
+        ("ES", 170.0, False, "same", False),
+        ("FR", 180.0, False, "more", False),
+        ("US", 220.0, False, "more", False),
     ]
     assert comparison["winner"] == "IT"
 
 
 def test_without_an_own_price_only_the_cheapest_markets_open_vendors(monkeypatch):
-    prices = {"DE": None, "CH": 90.0, "GB": 70.0, "US": 70.0}
+    prices = {"DE": None, "CH": 90.0, "GB": 70.0, "PT": None, "US": 70.0}
     fares = {Market(code, code): price for code, price in prices.items()}
 
     comparison = finished_comparison(monkeypatch, fares)
 
     assert [
-        (row["code"], row["best_total"], carries_forms(row))
+        (row["code"], row["best_total"], row["section"], carries_forms(row))
         for row in comparison["markets"]
     ] == [
-        ("GB", 140.0, True),
-        ("US", 140.0, True),
-        ("CH", 180.0, False),
-        ("DE", None, False),
+        ("GB", 140.0, "cheaper", True),
+        ("US", 140.0, "cheaper", True),
+        ("CH", 180.0, "more", False),
+        ("DE", None, "own", False),
+        ("PT", None, "unchecked", False),
     ]
     assert comparison["winner"] == "GB"
 

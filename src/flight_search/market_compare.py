@@ -267,6 +267,11 @@ class MarketResult:
         )
         return 0 if charged_directly else 1
 
+    @property
+    def checked(self) -> bool:
+        """Whether the better ticket consists of vendor prices alone."""
+        return self.conversion_rank < 2
+
 
 def _market_order(result: MarketResult) -> tuple:
     """The best total first, then ``conversion_rank`` and the English name; markets
@@ -347,10 +352,11 @@ def _leg_summary(option: FlightOption, day: date) -> dict:
         "route": f"{option.origin} → {option.destination}",
         "date": day.isoformat(),
         "flights": [LEG_ADAPTER.dump_python(leg, mode="json") for leg in option.legs],
-        "departure": option.departure,
-        "arrival": option.arrival,
         "duration": option.duration,
-        "stops": option.stops,
+        "layovers": [
+            {"airport": airport, "minutes": minutes}
+            for airport, minutes in option.layovers
+        ],
         "price": round(option.price, 2),
         "currency": option.currency,
     }
@@ -1221,23 +1227,30 @@ def winner_code(results: Iterable[MarketResult]) -> str | None:
     return min(ranked, key=_market_order).code if ranked else None
 
 
-def _clickable_markets(results: Iterable[MarketResult], own: str | None) -> set[str]:
-    """The markets whose vendors the finished result can open.
+def _sections(results: Iterable[MarketResult], own: str | None) -> dict[str, str]:
+    """The part of the result each market stands in, by code.
 
-    The own market and those with a lower total; without an own price those with
-    the lowest total. A form is about 6 KB per vendor, so the others only name
-    their vendors.
+    The best total is compared with that of the own market. When that one has no
+    price, the markets with the lowest total are the cheaper ones.
     """
     results = list(results)
-    cheaper = _cheaper_markets(results, own)
-    own_priced = {r.code for r in results if r.code == own and r.ranked}
-    if own_priced:
-        return own_priced | {result.code for result in cheaper}
-    return {
-        result.code
-        for result in cheaper
-        if _money(result.best_total) == _money(cheaper[0].best_total)
-    }
+    totals = {result.code: _money(result.best_total) for result in results}
+    own_total = totals.get(own) if own is not None else None
+    lowest = min((t for t in totals.values() if t is not None), default=None)
+
+    def section(result: MarketResult) -> str:
+        total = totals[result.code]
+        if result.code == own:
+            return "own"
+        if total is None:
+            return "unchecked"
+        if total == lowest if own_total is None else total < own_total:
+            return "cheaper"
+        if total == own_total:
+            return "same"
+        return "more" if result.checked else "unchecked"
+
+    return {result.code: section(result) for result in results}
 
 
 def _offer_payload(offer: fli_api.VendorOffer, *, clickable: bool) -> dict:
@@ -1301,12 +1314,14 @@ def market_payload(
     target: ComparisonTarget,
     settings: SearchSettings,
     *,
-    clickable: bool = False,
+    section: str | None = None,
 ) -> dict:
     """Serialize one market's comparison result for the browser dialog.
 
-    Only a ``clickable`` market carries the forms that open its vendors.
+    ``section`` is known once all markets are. A form that opens a vendor is
+    about 6 KB, so only the own market and the cheaper ones carry them.
     """
+    clickable = section == "cheaper" or (section == "own" and result.ranked)
     market_settings = replace(target.settings(settings), country=result.code)
     outbound = _leg_payload(
         result.outbound,
@@ -1344,6 +1359,8 @@ def market_payload(
         "name": result.name,
         "status": result.status,
         "ranked": result.ranked,
+        "section": section,
+        "checked": result.checked,
         "outbound": outbound,
         "return": return_leg,
         "roundtrip": roundtrip,
@@ -1352,7 +1369,6 @@ def market_payload(
         "ranking_total": _money(result.ranking_total),
         "best_total": _money(result.best_total),
         "one_ticket": result.one_ticket,
-        "confirmation_status": result.confirmation_status,
         "delta_to_current": None,
         "error": error,
     }
@@ -1378,9 +1394,9 @@ def comparison_payload(
     """The final comparison object: sorted markets and savings vs. the current market."""
     settings = target.settings(settings)
     results = sorted(results, key=_market_order)
-    clickable = _clickable_markets(results, settings.country)
+    sections = _sections(results, settings.country)
     markets = [
-        market_payload(result, target, settings, clickable=result.code in clickable)
+        market_payload(result, target, settings, section=sections[result.code])
         for result in results
     ]
 
