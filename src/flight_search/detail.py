@@ -17,6 +17,7 @@ from flight_search.combine import (
     filter_airlines,
     filter_departures,
     filter_return_legs,
+    one_offer_per_flight,
 )
 from flight_search.config import SearchSettings
 from flight_search.discover import SingleKey
@@ -284,14 +285,17 @@ def eligible_options(
     airlines: frozenset[str],
     allow_codeshare: bool,
 ) -> list[FlightOption]:
-    """Apply the search filters for one city, date and direction."""
+    """The flights of one city, date and direction that pass the search
+    filters, one offer per flight."""
     available = options.get(key, ())
     _, day, direction = key
     if direction == "out":
         within_window = filter_departures(available, depart_window)
     else:
         within_window = filter_return_legs(available, return_window, day)
-    return filter_airlines(within_window, airlines, allow_codeshare)
+    return one_offer_per_flight(
+        filter_airlines(within_window, airlines, allow_codeshare)
+    )
 
 
 def rank_itineraries(

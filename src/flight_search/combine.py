@@ -48,8 +48,8 @@ class FlightOption:
     self_transfer: bool = False
     legs: tuple[LegInfo, ...] = field(default_factory=tuple)
     # When the price was fetched: set on a read from the store and on a fresh
-    # fetch, never stored in the payload (ADR 0017). Not part of the identity,
-    # so the same flight fetched twice stays one flight.
+    # fetch, never stored in the payload (ADR 0017). Not compared: options that
+    # differ only in it are equal.
     fetched_at: datetime | None = field(default=None, compare=False)
 
     @property
@@ -64,6 +64,17 @@ class FlightOption:
     def signature(self) -> tuple[str, ...]:
         return tuple(
             f"{leg.airline}{leg.flight_number}@{leg.departure}" for leg in self.legs
+        )
+
+    @property
+    def identity(self) -> tuple[str, str, str, str, tuple[str, ...]]:
+        """What makes two options the same flight, whatever their price."""
+        return (
+            self.origin,
+            self.destination,
+            self.departure,
+            self.arrival,
+            self.signature,
         )
 
     @property
@@ -117,6 +128,28 @@ StaleCheck = Callable[[datetime | None], bool]
 
 def never_stale(_fetched_at: datetime | None) -> bool:
     return False
+
+
+def one_offer_per_flight(options: Iterable[FlightOption]) -> list[FlightOption]:
+    """One option per flight identity, at the place of the flight's first one.
+
+    The newer fetch wins, at the same fetch time the cheaper option; one
+    without a fetch time counts as older than any with one.
+    """
+    kept: dict[tuple, FlightOption] = {}
+    for option in options:
+        current = kept.get(option.identity)
+        if current is None or _supersedes(option, current):
+            kept[option.identity] = option
+    return list(kept.values())
+
+
+def _supersedes(option: FlightOption, current: FlightOption) -> bool:
+    if option.fetched_at == current.fetched_at:
+        return option.price < current.price
+    if option.fetched_at is None or current.fetched_at is None:
+        return current.fetched_at is None
+    return option.fetched_at > current.fetched_at
 
 
 def filter_departures(
