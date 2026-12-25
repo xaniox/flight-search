@@ -2,10 +2,14 @@
 
 The snapshot keeps scheduled-service airports worldwide; regions are applied
 at runtime (``destinations.in_region``).
+
+Usage:
+    uv run python scripts/refresh_airports.py [--url URL]
 """
 
 from __future__ import annotations
 
+import argparse
 import csv
 import io
 import urllib.request
@@ -14,7 +18,7 @@ from pathlib import Path
 from flight_search import fli_api
 from flight_search.config import MEDIUM_LARGE
 
-OURAIRPORTS_URL = "https://davidmegginson.github.io/ourairports-data/airports.csv"
+DEFAULT_URL = "https://davidmegginson.github.io/ourairports-data/airports.csv"
 
 FIELDS = (
     "iata",
@@ -29,7 +33,13 @@ FIELDS = (
 
 
 def dataset_path() -> Path:
-    return Path(__file__).parent / "data" / "airports.csv"
+    return (
+        Path(__file__).resolve().parents[1]
+        / "src"
+        / "flight_search"
+        / "data"
+        / "airports.csv"
+    )
 
 
 def fetch_ourairports(url: str) -> str:
@@ -75,20 +85,30 @@ def build_rows(text: str) -> list[dict[str, str]]:
     return rows
 
 
-def write_rows(rows: list[dict[str, str]]) -> None:
-    target = dataset_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("w", encoding="utf-8", newline="") as fh:
+def write_rows(rows: list[dict[str, str]], path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=FIELDS)
         writer.writeheader()
         writer.writerows(rows)
+    return path
 
 
-def refresh_airports(url: str = OURAIRPORTS_URL) -> dict[str, int]:
-    rows = build_rows(fetch_ourairports(url))
-    write_rows(rows)
-    return {
-        "total": len(rows),
-        "medium_large": sum(1 for row in rows if row["type"] in MEDIUM_LARGE),
-        "small": sum(1 for row in rows if row["type"] == "small_airport"),
-    }
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--url", default=DEFAULT_URL)
+    args = parser.parse_args(argv)
+
+    rows = build_rows(fetch_ourairports(args.url))
+    path = write_rows(rows, dataset_path())
+    medium_large = sum(1 for row in rows if row["type"] in MEDIUM_LARGE)
+    small = sum(1 for row in rows if row["type"] == "small_airport")
+    print(
+        f"Wrote {len(rows)} airports ({medium_large} medium/large, {small} small) "
+        f"to {path}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

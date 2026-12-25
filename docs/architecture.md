@@ -25,7 +25,7 @@ How the `flight-search` CLI and its local browser app are built: which module ow
 
 ## Modules by responsibility
 
-Imports mostly point from the adapters towards the data, but this is no strict layer order: `links.py` uses `combine.py`, `refresh.py` uses `fli_api.py`, `oneway.py` uses `search.py`. The search core (orchestration, search phases, provider) imports no argparse, rich or Flask ([ADR 0006](adr/0006-one-search-core-for-cli-and-browser.md)).
+Imports mostly point from the adapters towards the data, but this is no strict layer order: `links.py` uses `combine.py`, `oneway.py` uses `search.py`. The search core (orchestration, search phases, provider) imports no argparse, rich or Flask ([ADR 0006](adr/0006-one-search-core-for-cli-and-browser.md)).
 
 | Responsibility | Module | Owns |
 |---|---|---|
@@ -54,7 +54,7 @@ Imports mostly point from the adapters towards the data, but this is no strict l
 | | `booking_browser.py` | offscreen headful-Chrome vendor-page fetch and response capture; the second path to Google |
 | | `links.py` | offline Google Flights links through `fli_api` |
 | Data | `store.py`, `sql/` | the flight store: `LegQuery`, `FareQuery`, `FlightStore`, `open_store`, the market history records; statements in `sql/queries/*.sql`, schema steps in `sql/migrations/*.sql` |
-| | `airports.py`, `airport_timezones.py`, `refresh.py` | airport snapshot, metros and city groups; time zones; snapshot refresh |
+| | `airports.py`, `airport_timezones.py` | airport snapshot, metros and city groups; time zones |
 | | `markets.py` | vendored Google Flights market (`gl`) snapshot |
 | | `config.py` | constants, `Region` and the region `europe`, `SearchSettings` |
 
@@ -171,7 +171,7 @@ Threads: Waitress HTTP workers; one daemon thread per search and per deep search
 ## Data
 
 - **Cache** (`store.py`, [ADR 0017](adr/0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md)): one SQLite file `cache.sqlite3`; its schema with a comment on every table and column is `sql/migrations/0001_schema.sql`. A `leg_query` row is one identity: provider, the trip's sides `trip_origins` and `trip_destinations` (upper case, unique, sorted; the flight's `origins` and `destinations` and `single` are generated from them), day, direction, coarse hour window (`'{}'` for none) and settings, with no search phase, so discovery, confirmation, one-way and deep search share it. A paid fallback's entry has its provider and no time window, so every window reads it. Every successful fetch, also an empty one, appends a `leg_fetch` row with its time and payload format (an option read back carries that time as `FlightOption.fetched_at`, which the payload leaves out; a fresh fetch is dated by the store's clock also with the cache off), and each option a `flight_option` row with query columns and the option as JSON (`combine.OPTION_ADAPTER`); round-trip fares go to `roundtrip_fetch`, with `NULL` for no fare. The views `option_view` (one row per option) and `fetch_view` (one row per fetch, also an empty one) serve queries of your own. Nothing is deleted. A read takes the newest fetch within the TTL whose format is at least `store.MIN_READABLE_FORMAT`; an option the adapter rejects makes the fetch a miss. The payloads are unfiltered options; the exact window and airline filters run after the cache, so changing them within the coarse window costs no request. Writes run in one `BEGIN IMMEDIATE` transaction; `open_store` sets WAL, foreign keys and the busy timeout, runs the missing schema steps under `PRAGMA user_version` and raises `StoreUnavailable` for a file it cannot use; any later SQLite error is a `StoreError`, which the run paths pass on instead of counting it as a failed request. With the cache off, the store opens no file. Location, lifetime and switches: [Requests, failures and diagnostics](behaviour.md#requests-failures-and-diagnostics).
-- **Airport data** ([ADR 0008](adr/0008-airport-data-snapshot.md), time zones [ADR 0013](adr/0013-time-zones-from-airportsdata.md); user view: [Airport data](behaviour.md#airport-data)): `refresh.refresh_airports` writes `data/airports.csv` into the package. `destinations.in_region` applies the region `europe` (`config.EUROPE`) at runtime, `airports.build_city_groups` reads `data/metros.toml` into `CityGroup`s, and `airport_timezones.py` takes time zones from `airportsdata`.
+- **Airport data** ([ADR 0008](adr/0008-airport-data-snapshot.md), time zones [ADR 0013](adr/0013-time-zones-from-airportsdata.md); user view: [Airport data](behaviour.md#airport-data)): `scripts/refresh_airports.py` writes `data/airports.csv` into the package. `destinations.in_region` applies the region `europe` (`config.EUROPE`) at runtime, `airports.build_city_groups` reads `data/metros.toml` into `CityGroup`s, and `airport_timezones.py` takes time zones from `airportsdata`.
 - **Config file** ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md); location, keys, precedence and errors: [Configuration](behaviour.md#configuration)): `settings_file.apply_defaults` sets its keys, the argparse `dest` names, as parser defaults; `oneway` applies only `ONEWAY_CONFIG_KEYS` (`cli.py`). The browser's defaults come from parsing a synthetic `roundtrip` command, so the file feeds the form.
 
 ## Cross-cutting

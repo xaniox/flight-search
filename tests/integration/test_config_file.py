@@ -287,14 +287,8 @@ def test_the_browser_server_does_not_start_with_an_invalid_duration(
     assert f"{key} '{value}'" in err
 
 
-@pytest.mark.parametrize(
-    "argv",
-    [["--version"], ["--help"], ["refresh-airports", "--help"]],
-    ids=["version", "help", "refresh-airports-help"],
-)
-def test_version_help_and_refresh_airports_need_no_usable_file(
-    capsys, xdg_config_home, argv
-):
+@pytest.mark.parametrize("argv", [["--version"], ["--help"]], ids=["version", "help"])
+def test_version_and_help_need_no_usable_file(capsys, xdg_config_home, argv):
     write_config(xdg_config_home, "currency = \n")
 
     code, _, err = run_printed(capsys, *argv)

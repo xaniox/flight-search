@@ -63,7 +63,6 @@ from flight_search.oneway import (
     run_oneway,
 )
 from flight_search.oneway import uncached_requests as oneway_uncached_requests
-from flight_search.refresh import refresh_airports
 from flight_search.render import (
     dump_json,
     format_window_line,
@@ -764,12 +763,6 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         default=settings.options.get("debug", True),
         help="Log search phases and transport diagnostics to stderr (default: %(default)s).",
     )
-
-    refresh = subparsers.add_parser(
-        "refresh-airports",
-        help="Regenerate the vendored airport dataset from OurAirports.",
-    )
-    refresh.add_argument("--url", default=None)
 
     for subparser in (roundtrip, oneway, airports):
         subparser.set_defaults(
@@ -1613,20 +1606,6 @@ def _run_airports(args) -> int:
     return 0
 
 
-def _run_refresh(args) -> int:
-    console = Console()
-    try:
-        stats = refresh_airports(url=args.url) if args.url else refresh_airports()
-    except Exception as exc:  # noqa: BLE001
-        console.print(f"[bold red]Error:[/bold red] {type(exc).__name__}: {exc}")
-        return 2
-    console.print(
-        f"Wrote {stats['total']} airports "
-        f"({stats['medium_large']} medium/large, {stats['small']} small)"
-    )
-    return 0
-
-
 CONFIGURED_COMMANDS = (*DESTINATION_COMMANDS, "web")
 
 
@@ -1708,7 +1687,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     # The subcommand is the first word that is not an option; the config file
     # is read only for the commands it configures (ADR 0007), so
-    # --help, --version and refresh-airports work with a broken file.
+    # --help and --version work with a broken file.
     command = next((arg for arg in argv if not arg.startswith("-")), None)
     try:
         settings = load() if command in CONFIGURED_COMMANDS else Settings()
@@ -1737,8 +1716,6 @@ def main(argv: list[str] | None = None) -> int:
             return _run_oneway(args, error_console=error_console)
     if args.command == "airports":
         return _run_airports(args)
-    if args.command == "refresh-airports":
-        return _run_refresh(args)
     parser.error(f"Unknown command {args.command!r}")
     return 2
 
