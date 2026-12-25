@@ -244,10 +244,11 @@ class OutboundProjection:
         sorts and shows them (ADR 0010). The keys of the outbound take the
         cheapest, the shortest and the most direct of those entries, each
         chosen on its own; without a compatible return they are ``None``.
-        ``trip_fetched_at`` and ``trip_stale`` give the age of the round trip
-        whose price the keys name, the first cheapest entry; without one they
-        are ``None`` and ``False``. The rank is the order of the groups and
-        their options, the order of the search core.
+        ``trip_return``, ``trip_fetched_at`` and ``trip_stale`` give the return
+        day and the age of the round trip whose price the keys name, the first
+        cheapest entry; without one they are ``None``, ``None`` and ``False``.
+        The rank is the order of the groups and their options, the order of the
+        search core.
         """
         listed = [flight_id for g in self.outbound_groups for flight_id in g["options"]]
         for rank, flight_id in enumerate(listed):
@@ -294,9 +295,8 @@ class OutboundProjection:
                 if entries
                 else None
             )
-            cheapest = min(
-                entries, key=lambda entry: entry["keys"]["price"], default=None
-            )
+            cheapest = min(entries, key=lambda e: e["keys"]["price"], default=None)
+            outbound["trip_return"] = cheapest["date"] if cheapest else None
             outbound["trip_fetched_at"] = cheapest["fetched_at"] if cheapest else None
             outbound["trip_stale"] = cheapest["stale"] if cheapest else False
             outbound["rank"] = rank

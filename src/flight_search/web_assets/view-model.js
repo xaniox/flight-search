@@ -92,6 +92,10 @@ function pairCombination(pair) {
   };
 }
 
+// The id of a date pair of a city, also the server's (refresh.py).
+export const datePairId = (cityKey, depart, ret) =>
+  `${cityKey}|${depart}|${ret}`;
+
 // One row of `Complete pairs` per date pair of a city, with
 // all its combinations in the order of the sort; the first one gives the row
 // its keys, the cheapest one its price, the lower bound the
@@ -99,7 +103,7 @@ function pairCombination(pair) {
 export function datePairRows(pairs, outboundChoices, sort) {
   const rows = new Map();
   for (const pair of pairs) {
-    const id = `${pair.city_key}|${pair.depart_date}|${pair.return_date}`;
+    const id = datePairId(pair.city_key, pair.depart_date, pair.return_date);
     const row = rows.get(id);
     if (row) {
       row.rank = Math.min(row.rank, pair.rank);
@@ -168,7 +172,9 @@ export function outboundRows({
           date: group.date,
           price: outbound.keys.price,
           keys: outbound.keys,
-          // The age of the round trip whose price the row shows.
+          // The return day and the age of the round trip whose price the row
+          // shows.
+          tripReturn: outbound.trip_return,
           fetched_at: outbound.trip_fetched_at,
           stale: outbound.trip_stale,
           was: outbound.was,

@@ -44,6 +44,7 @@ from flight_search.refresh import (
     PriceMarks,
     RefreshError,
     RefreshJob,
+    UnknownCard,
     plan_refresh,
 )
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
@@ -225,7 +226,9 @@ class _SearchRun:
         with self._lock:
             return [key for key in cities if key in self._held]
 
-    def begin_refresh(self, job_id: str, cities: list[str], total: int) -> Event | None:
+    def begin_refresh(
+        self, job_id: str, scope: str, cities: list[str], total: int
+    ) -> Event | None:
         """Mark a refresh of the cities as running; None while a job holds one."""
         with self._lock:
             if any(key in self._held for key in cities):
@@ -234,7 +237,7 @@ class _SearchRun:
             self._held.update(dict.fromkeys(cities, cancel))
             self._refreshes[job_id] = {
                 "status": "running",
-                "scope": "city",
+                "scope": scope,
                 "done": 0,
                 "total": total,
                 "cities": cities,
@@ -1601,7 +1604,8 @@ def create_app(
                     run.snapshot()["result"],
                     run.plan,
                     fields.get("scope"),
-                    fields.get("city"),
+                    city_key=fields.get("city"),
+                    card_id=fields.get("id"),
                     cache=cache,
                 )
             except Exception:
@@ -1609,6 +1613,8 @@ def create_app(
                 raise
         except UnknownCity:
             return None, (jsonify(error="City not found."), 404)
+        except UnknownCard as exc:
+            return None, (jsonify(error=str(exc)), 404)
         except RefreshError as exc:
             return None, (jsonify(error=str(exc)), 400)
         except StoreError as exc:
@@ -1649,7 +1655,7 @@ def create_app(
             _close_quietly(cache)
             return jsonify(error="Nothing to refresh."), 409
         job_id = uuid4().hex
-        cancel = run.begin_refresh(job_id, cities, job.requests)
+        cancel = run.begin_refresh(job_id, job.scope, cities, job.requests)
         if cancel is None:
             _close_quietly(cache)
             return jsonify(error=CITY_BUSY), 409

@@ -1,8 +1,8 @@
 // What the page says about a refresh of stale prices (docs/architecture.md,
-// Price refresh): how many prices of a city are stale, how a price changed and
-// the text of the job's notice.
+// Price refresh): how many prices of a city are stale, what a card refreshes
+// and costs, how a price changed and the text of the job's notice.
 
-import { countLabel } from './format.js';
+import { cachedTime, countLabel } from './format.js';
 
 // The stale prices of a city, counted like the server counts what a refresh
 // changed: one-way its flights, for a round trip its date pairs with a stale
@@ -23,6 +23,29 @@ export function staleCount(data, cityKey) {
         .map((entry) => `${group.date}|${entry.date}`),
     );
   return new Set(datePairs).size;
+}
+
+// What the refresh of a card is started with: its city, and the id of its price:
+// a one-way flight or a date pair (`datePairId`), whose flights are refreshed
+// together. null where nothing can be refreshed.
+export function cardTarget(data, city, id) {
+  return data.refreshable ? { city, id } : null;
+}
+
+// The estimated cost of a refresh.
+export function requestsText(requests) {
+  return requests
+    ? `≈ ${countLabel(requests, 'request', 'requests')}`
+    : 'no request needed';
+}
+
+// What the age mark of a card says before a click refreshes it: the cost once
+// it is known, or why the refresh cannot start.
+export function refreshHint(fetchedAt, { touch, requests, error }) {
+  if (error) return error;
+  const action = touch ? 'Tap the mark again to refresh' : 'Click to refresh';
+  const cost = requests === null ? '' : ` (${requestsText(requests)})`;
+  return `Cached ${cachedTime(fetchedAt)} · ${action}${cost}`;
 }
 
 // How a price differs from the one shown before the first refresh, `was`;
