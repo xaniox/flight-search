@@ -24,6 +24,7 @@ single page load can miss vendors that a reload reveals.
   purpose (ADR 0005). The estimate names the cost, and a comparison starts
   above `max_requests`, because the user asked for it. With the cache on, a
   comparison with a finished market is appended to the history (ADR 0017).
+- **The own market goes first;** a flight missing there stops the comparison.
 - **A sparse vendor page is reloaded once** and the rows of all loads merged;
   a Thorough mode loads every page twice.
 - **Rank by the cheapest vendor total**, falling back to the marked shopping

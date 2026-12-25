@@ -84,9 +84,9 @@ airports, dates and destinations and press **Search flights**. Results come
 grouped by city, with a price matrix over the days and links to Google
 Flights. **Deep search …** searches one city further, and the address bar
 holds a link to the search that you can share or bookmark. **Compare
-markets** on a pair, one-way flight or chosen combination prices the exact
-itinerary in every Google Flights market, then loads each booking page in an
-offscreen Chrome to read the real OTA/vendor prices. Time, **Thorough**, the
+markets** on a pair, one-way flight or chosen combination looks for the exact
+itinerary in your own Google Flights market first, then in all others, and
+reads the real OTA/vendor prices in an offscreen Chrome. Time, **Thorough**, the
 Chrome requirement and the request cost are in
 [Market comparison](docs/behaviour.md#market-comparison)
 ([ADR 0015](docs/adr/0015-browser-ota-vendor-prices.md)).

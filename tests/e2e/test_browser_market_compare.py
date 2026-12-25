@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from fake_flights import fake_detail_results, use_provider
 from page_helpers import open_app, submit_button
 from playwright.sync_api import Locator, Page, expect
 from results_page import search
@@ -98,6 +99,51 @@ def test_a_pair_comparison_runs_as_chosen_and_stays_reachable(page: Page, app_ur
     expect(page.get_by_text("Cheapest market: United States")).to_be_visible()
     page.get_by_role("button", name="show", exact=True).click()
     expect(dialog.get_by_role("row", name="United States")).to_be_visible()
+
+
+def test_a_flight_missing_in_the_own_market_is_named_and_all_markets_can_follow(
+    page: Page, app_url: str, monkeypatch
+):
+    """The dialog says which flight the own market does not list for how many
+    adults, and its button compares all markets with the same choices."""
+
+    def no_return_in_germany(origins, destinations, day, window, settings, **kwargs):
+        if settings.country == "DE" and "FRA" in destinations:
+            return []
+        return fake_detail_results(
+            origins, destinations, day, window, settings, **kwargs
+        )
+
+    search(page, app_url)
+    use_provider(monkeypatch, no_return_in_germany)
+    dialog = open_comparison(page.locator("#pairs").get_by_role("article").first)
+    dialog.get_by_label("Adults").select_option("2")
+    with page.expect_response(
+        lambda response: (
+            response.request.method == "POST"
+            and response.url.endswith("/market-comparison")
+        )
+    ) as started:
+        dialog.get_by_role("button", name="Start comparison").click()
+    target = started.value.json()["target"]
+    [outbound], [inbound] = target["outbound"]["flights"], target["return"]["flights"]
+
+    anyway = dialog.get_by_role("button", name="Check all markets anyway")
+    expect(anyway).to_be_visible(timeout=15_000)
+    message = dialog.get_by_role("alert")
+    expect(message).to_contain_text(inbound["origin"])
+    expect(message).to_contain_text(inbound["departure"][11:16])
+    expect(message).to_contain_text("2 adults")
+    expect(message).not_to_contain_text(outbound["departure"][11:16])
+
+    anyway.click()
+    expect(dialog).to_contain_text("Cheapest market: United States", timeout=15_000)
+    expect(
+        dialog.get_by_role("row", name="United States").get_by_role(
+            "link", name=vendor_name(2, thorough=False)
+        )
+    ).to_be_visible()
+    expect(anyway).to_be_hidden()
 
 
 def test_a_oneway_card_opens_the_comparison_of_its_flight(page: Page, app_url: str):
