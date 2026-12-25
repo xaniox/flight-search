@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable, Mapping
-from datetime import time
+from datetime import time, timedelta
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -153,15 +153,19 @@ def create_search_resources(
     cache_ttl: str,
     cache_enabled: bool,
     request_limit: int | None,
+    max_age: timedelta | None = None,
 ) -> tuple[FlightStore, RequestBudget]:
     """The store and the request budget of one job.
 
+    With ``max_age`` the store also leaves out what is older than that, though
+    still within the TTL: a refresh fetches it again.
     Raises ValueError for an invalid TTL and StoreUnavailable when the enabled
     cache cannot be opened.
     """
+    ttl = parse_cache_ttl(cache_ttl)
     store = open_store(
         cache_dir or default_data_dir(),
-        ttl=parse_cache_ttl(cache_ttl),
+        ttl=ttl if max_age is None else min(ttl, max_age),
         enabled=cache_enabled,
     )
     return store, RequestBudget(request_limit)

@@ -15,11 +15,13 @@ run is right and the progress during it matches. Options and warning:
 1. **One batch planning for estimate, progress and run.** Every mode splits
    its destinations through one shared planner, and the estimate expands the
    same batches into the fetches the run executes, so the three cannot drift.
-2. **The CLI enforces a budget, the browser warns, deep search has none.**
+2. **The CLI enforces a budget, the browser warns, a deep search and a price
+   refresh have none.**
    The CLI refuses a run whose estimate exceeds `--max-requests` and caps a
    running one. The browser marks an estimate above `max_requests` and lets
    the user start anyway, as the estimate is shown before the start. A deep
-   search is unbudgeted: the user started it for one city on purpose.
+   search and a refresh of stale prices are unbudgeted: the user starts them on
+   purpose, after the browser named their requests.
 3. **Cached work costs nothing, and the estimate knows it.** A fetch fresh in
    the cache sends no request, and CLI and browser estimate only the fetches
    the cache cannot answer, by the same rule as the run (ADR 0017). The

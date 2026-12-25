@@ -58,6 +58,11 @@ class AirportScreen:
         return bool(self.out or self.ret)
 
 
+# A run of requests ends after so many failures in a row, or once more than this
+# share of at least 20 failed: Google may be throttling the address (ADR 0005).
+MAX_CONSECUTIVE_FAILURES = 8
+MAX_FAILURE_RATIO = 0.1
+
 SingleKey = tuple[str, date, Direction]
 """(airport code, day, direction) of an airport the confirmation need not ask."""
 FetchKey = tuple[str, date, Direction]
@@ -150,8 +155,6 @@ def run_discovery(
     batch_size: int | None = None,
     concurrency: int = 6,
     progress: Callable[[int], None] | None = None,
-    failure_ratio: float = 0.1,
-    min_consecutive_failures: int = 8,
     airlines: frozenset[str] = frozenset(),
     allow_codeshare: bool = False,
     explicit: frozenset[str] = frozenset(),
@@ -350,7 +353,7 @@ def run_discovery(
     if concurrency <= 1:
         for job in all_jobs:
             handle(worker(job))
-            if failures and consecutive >= min_consecutive_failures:
+            if failures and consecutive >= MAX_CONSECUTIVE_FAILURES:
                 aborted = True
                 break
     else:
@@ -363,8 +366,8 @@ def run_discovery(
                     handle(future.result())
                     if failures:
                         failure_ratio_now = len(failures) / max(done, 1)
-                        if consecutive >= min_consecutive_failures or (
-                            done >= 20 and failure_ratio_now > failure_ratio
+                        if consecutive >= MAX_CONSECUTIVE_FAILURES or (
+                            done >= 20 and failure_ratio_now > MAX_FAILURE_RATIO
                         ):
                             aborted = True
                             for pending in futures:

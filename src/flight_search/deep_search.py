@@ -50,7 +50,7 @@ class UnknownCity(LookupError):
     """The city is not among the destinations of the search."""
 
 
-def _city(destinations, city_key: str) -> CityGroup:
+def find_city(destinations, city_key: str) -> CityGroup:
     for city in build_city_groups(destinations):
         if city.key == city_key:
             return city
@@ -209,7 +209,7 @@ def plan_deep_search(
     if isinstance(result, OnewayResult):
         if kind not in ONEWAY_KINDS:
             raise DeepSearchError(f"Unknown deep search: {kind}.")
-        city = _city(plan.destinations, city_key)
+        city = find_city(plan.destinations, city_key)
         fetches = tuple(
             (day, code)
             for day in plan.days
@@ -220,7 +220,7 @@ def plan_deep_search(
 
     if kind not in ROUNDTRIP_KINDS:
         raise DeepSearchError(f"Unknown deep search: {kind}.")
-    city = _city(result.request.destinations, city_key)
+    city = find_city(result.request.destinations, city_key)
     confirmed = {c.pair for c in result.shortlist if c.city.key == city.key}
     if kind == "next":
         candidates = next_candidates(result, city.key, result.request.per_city)
