@@ -23,6 +23,7 @@ from flight_search.combine import (
     FlightOption,
     filter_airlines,
     filter_departures,
+    one_offer_per_flight,
     option_rank,
 )
 from flight_search.config import (
@@ -139,7 +140,7 @@ class OnewayFailure:
 class OnewayCity:
     city: CityGroup
     flights: tuple[OnewayFlight, ...]
-    """Every matching flight in core rank order."""
+    """Every matching flight of a day once, in core rank order."""
 
     @property
     def best(self) -> OnewayFlight:
@@ -158,6 +159,23 @@ class OnewayResult:
 
 def _flight_rank(flight: OnewayFlight) -> tuple:
     return option_rank(flight.option)
+
+
+def _city_flights(flights: Iterable[OnewayFlight]) -> tuple[OnewayFlight, ...]:
+    """One offer per day and flight, in core rank order."""
+    by_day: dict[date, list[FlightOption]] = {}
+    for flight in flights:
+        by_day.setdefault(flight.day, []).append(flight.option)
+    return tuple(
+        sorted(
+            (
+                OnewayFlight(day, option)
+                for day, options in by_day.items()
+                for option in one_offer_per_flight(options)
+            ),
+            key=_flight_rank,
+        )
+    )
 
 
 def _origins(values: tuple[str, ...]) -> tuple[str, ...]:
@@ -537,11 +555,9 @@ def _assemble_cities(
     cities = []
     for group in groups:
         codes = set(group.codes)
-        matching = sorted(
-            (f for f in flights if f.option.destination in codes), key=_flight_rank
-        )
+        matching = _city_flights(f for f in flights if f.option.destination in codes)
         if matching:
-            cities.append(OnewayCity(group, tuple(matching)))
+            cities.append(OnewayCity(group, matching))
     return tuple(sorted(cities, key=lambda city: _flight_rank(city.best)))
 
 
@@ -593,25 +609,23 @@ def add_city_flights(
 ) -> OnewayResult:
     """Merge single-airport fetches of one city into the result.
 
-    Equal flights are kept once. A failure of an earlier fetch no longer
-    counts for an airport and day fetched alone successfully now.
+    Each flight of a day is kept once (``one_offer_per_flight``). A failure of
+    an earlier fetch no longer counts for an airport and day fetched alone
+    successfully now.
     """
     alone = frozenset(
         (day, code) for day, code, outcome in outcomes if outcome.done_alone
     )
     previous = next((c for c in result.cities if c.city.key == city.key), None)
-    flights = {
-        (flight.day, flight.option): flight
-        for flight in (
+    flights = _city_flights(
+        (
             *(previous.flights if previous else ()),
             *(f for _, _, outcome in outcomes for f in outcome.flights),
         )
-    }
+    )
     cities = [c for c in result.cities if c.city.key != city.key]
     if flights:
-        cities.append(
-            OnewayCity(city, tuple(sorted(flights.values(), key=_flight_rank)))
-        )
+        cities.append(OnewayCity(city, flights))
     cities.sort(key=lambda entry: _flight_rank(entry.best))
     failures = []
     for failure in result.failures:

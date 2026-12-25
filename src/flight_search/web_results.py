@@ -35,18 +35,12 @@ def _content_id(*parts: object) -> str:
 
 
 def _option_id(flight: FlightOption, *, outbound: bool) -> str:
-    """The id of a flight from its direction, times, flights and price.
+    """The id of a flight from its direction and its identity.
 
-    The price is part of the id on purpose: a changed price is a different
-    offer, and an open selection falls back to the best row of its city.
+    The price is not part of the id, so an open selection stays with its
+    flight when the price changes (ADR 0010).
     """
-    return _content_id(
-        "out" if outbound else "ret",
-        flight.departure,
-        flight.arrival,
-        flight.signature,
-        flight.price,
-    )
+    return _content_id("out" if outbound else "ret", *flight.identity)
 
 
 def _compatible_instants(arrival: int | None, departure: int | None) -> bool:
@@ -79,26 +73,29 @@ def oneway_results(
     for flight in ranked:
         option = flight.option
         flight_id = _option_id(option, outbound=True)
-        if flight_id not in options:
-            ranks[flight_id] = len(options)
-            options[flight_id] = {
-                **_option_payload(option, stale),
-                "booking_url": leg_url(option, settings),
-            }
+        ranks[flight_id] = len(options)
+        options[flight_id] = {
+            **_option_payload(option, stale),
+            "booking_url": leg_url(option, settings),
+        }
 
     cities: list[dict] = []
     for city in result.cities:
-        rows = {}
+        rows = []
         for flight in city.flights:
             option = flight.option
             flight_id = _option_id(option, outbound=True)
-            rows[flight_id] = {
-                "id": flight_id,
-                "date": flight.day.isoformat(),
-                "keys": _keys(round(option.price, 2), option.duration, option.stops),
-                "rank": ranks[flight_id],
-            }
-        best = next(iter(rows.values()))
+            rows.append(
+                {
+                    "id": flight_id,
+                    "date": flight.day.isoformat(),
+                    "keys": _keys(
+                        round(option.price, 2), option.duration, option.stops
+                    ),
+                    "rank": ranks[flight_id],
+                }
+            )
+        best = rows[0]
         cities.append(
             {
                 "key": city.city.key,
@@ -106,7 +103,7 @@ def oneway_results(
                 "country": city.city.country,
                 "best": best["keys"],
                 "rank": best["rank"],
-                "rows": list(rows.values()),
+                "rows": rows,
             }
         )
     return {
@@ -146,7 +143,6 @@ def confirmed_pairs(
             _content_id(
                 _option_id(pair.out, outbound=True),
                 _option_id(pair.ret, outbound=False),
-                pair.total,
             ),
             _keys(
                 round(pair.total, 2),
@@ -214,8 +210,6 @@ class OutboundProjection:
         ids = []
         for flight in flights:
             flight_id = _option_id(flight, outbound=outbound)
-            if flight_id in ids:
-                continue
             ids.append(flight_id)
             self._flights[flight_id] = flight
             url = None

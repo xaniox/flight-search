@@ -42,7 +42,7 @@ from cli_runs import (
     weekend_args,
 )
 from fake_flights import fake_detail_results, flight_leg, flight_option
-from recorded_searches import LISBON
+from recorded_searches import LISBON, Row, flights_of
 from search_inputs import next_friday
 from web_client import (
     deep_url,
@@ -262,19 +262,38 @@ def test_a_search_also_shows_the_trips_an_earlier_one_confirmed(
     assert narrow["results"] == wide["results"]
 
 
-def test_a_flight_that_two_answers_hold_shows_once(cache_dir, capsys, transport):
-    """The batch and an older answer for Lisbon alone bring the same flights."""
-    hour = timedelta(hours=1)
-    first = json_run(cache_dir, capsys, "--countries", "ES,PT")
-    age(cache_dir, by=hour)
-    assert run_quiet(cache_dir, "--dest", "LIS", "--cache-ttl", "30m") == 0
-    age(cache_dir, destinations=("LIS",), by=2 * hour)
-    transport.calls.clear()
+def test_the_newer_of_two_answers_sets_the_price_of_a_flight(transport, tmp_path):
+    """The batch and Lisbon alone bring the same flight at different prices.
+    It shows once, at the newer answer's price, also when that is the dearer
+    one or the one read first."""
+    friday = next_friday()
+    client = web_client(cache_dir=tmp_path)
 
-    again = json_run(cache_dir, capsys, "--countries", "ES,PT")
+    def lisbon_costs(price):
+        transport.answer = flights_of({("LIS", friday): (Row(price),)})
 
-    assert transport.calls == []
-    assert again["count"] == first["count"]
+    def searched():
+        return finished_search(client, mode="oneway", end=friday.isoformat())
+
+    def lisbon_prices(result):
+        [city] = [city for city in result["cities"] if city["key"] == LISBON]
+        return [row["keys"]["price"] for row in city["rows"]]
+
+    lisbon_costs(100)
+    searched()
+    age(tmp_path, by=timedelta(hours=1))
+    path, batch = searched()
+    assert lisbon_prices(batch) == [100]
+
+    lisbon_costs(120)
+    launch_all(client, path, LISBON)
+    deep = wait_for_completion(client, path, LISBON, "done")
+    assert lisbon_prices(deep) == [120]
+
+    # Now the answer for Lisbon alone is the older one.
+    age(tmp_path, destinations=("LIS",), by=timedelta(hours=2))
+    _, again = searched()
+    assert lisbon_prices(again) == [100]
 
 
 @MODES
