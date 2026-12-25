@@ -54,23 +54,29 @@ export function deltaLabel(value, currency) {
   return `${value > 0 ? '+' : ''}${money(value, currency)}`;
 }
 
+// Every vendor of both flights at the best price, with the amount it charges in
+// its own currency. One with a `click` gets a button per flight; one that is
+// only named appears once.
 export function vendorLinks(market) {
-  const seen = new Set();
   const links = [];
-  for (const confirmed of [
-    market.outbound?.confirmed,
-    market.return?.confirmed,
-  ]) {
-    if (confirmed?.status !== 'full') continue;
-    const label =
-      confirmed.vendor ||
-      (confirmed.airline_direct ? 'Airline direct' : 'Vendor');
-    const key = `${label}|${confirmed.booking_url ?? ''}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    links.push({ label, url: confirmed.booking_url });
+  for (const leg of [market.outbound, market.return]) {
+    for (const { vendor, original, click } of leg?.confirmed?.offers ?? []) {
+      const label = original
+        ? `${vendor} · ${money(original.amount, original.currency)}`
+        : vendor;
+      if (click || !links.some((link) => link.label === label))
+        links.push({ label, click });
+    }
   }
   return links;
+}
+
+// The accessible name of a vendor's button: both flights can have the same label.
+export function vendorAria(market, { label, click }) {
+  const isReturn = market.return?.confirmed?.offers.some(
+    (offer) => offer.click === click,
+  );
+  return `${label}, ${isReturn ? 'return' : 'outbound'} flight, ${countryName(market.code)}`;
 }
 
 export function itineraryLines(leg) {

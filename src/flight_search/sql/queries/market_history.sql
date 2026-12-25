@@ -36,6 +36,8 @@ VALUES (:comparison_id, :market, :direction, :page_no, :finished_at, :outcome, :
 
 -- name: insert_market_vendor_offers*!
 INSERT INTO market_vendor_offer (comparison_id, market, direction, page_no, position, vendor,
-                                 price, currency, airline_direct, fare_name, chosen)
+                                 price, currency, airline_direct, fare_name,
+                                 original_amount, original_currency, chosen)
 VALUES (:comparison_id, :market, :direction, :page_no, :position, :vendor,
-        :price, :currency, :airline_direct, :fare_name, :chosen);
+        :price, :currency, :airline_direct, :fare_name,
+        :original_amount, :original_currency, :chosen);

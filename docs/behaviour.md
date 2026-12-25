@@ -115,7 +115,7 @@ These rules apply to `roundtrip` and `oneway`; the browser's are under
   `--stale-after` fetches such prices again instead.
 - The cache is a history: nothing is ever deleted. For queries of your own,
   the views `option_view` and `fetch_view` are explained in
-  `src/flight_search/sql/migrations/0001_schema.sql`. A cache that cannot be
+  `src/flight_search/sql/migrations/`. A cache that cannot be
   used stops the run with the file and the cause; flight-search never
   renames, replaces or deletes the file.
 

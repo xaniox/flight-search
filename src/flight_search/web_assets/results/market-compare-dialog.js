@@ -30,6 +30,7 @@ import {
   stopLabel,
   totalLabel,
   usesShoppingFallback,
+  vendorAria,
   vendorLinks,
   vendorPagesLabel,
   winnerText,
@@ -129,6 +130,7 @@ export default {
       legLabel,
       confirmedLabel,
       vendorLinks,
+      vendorAria,
       itineraryLines,
       stopLabel,
       marketLinkLabel,
@@ -349,17 +351,32 @@ export default {
             <td class="vendor">
               <template v-if="vendorLinks(market).length">
                 <template
-                  v-for="vendor in vendorLinks(market)"
-                  :key="vendor.label + (vendor.url ?? '')"
+                  v-for="(vendor, index) in vendorLinks(market)"
+                  :key="index"
                 >
-                  <a
-                    v-if="vendor.url"
-                    :href="vendor.url"
+                  <form
+                    v-if="vendor.click"
+                    method="post"
                     target="_blank"
-                    rel="noopener noreferrer"
-                    >{{ vendor.label }} ↗</a
+                    rel="noopener"
+                    :action="vendor.click.url"
                   >
-                  <span v-else>{{ vendor.label }}</span>
+                    <input
+                      v-for="([name, value], field) in vendor.click.fields"
+                      :key="field"
+                      type="hidden"
+                      :name="name"
+                      :value="value"
+                    />
+                    <button
+                      type="submit"
+                      class="dialog-link"
+                      :aria-label="vendorAria(market, vendor)"
+                    >
+                      {{ vendor.label }} ↗
+                    </button>
+                  </form>
+                  <div v-else>{{ vendor.label }}</div>
                 </template>
               </template>
               <template v-else>—</template>

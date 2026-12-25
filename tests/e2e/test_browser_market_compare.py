@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import parse_qsl
 
 import pytest
 from fake_flights import fake_detail_results, use_provider
+from fake_markets import booked, offer
+from google_rows import CLICK_URL
 from page_helpers import open_app, submit_button
 from playwright.sync_api import Locator, Page, expect
 from results_page import search
 
-from flight_search import market_compare
+from flight_search import fli_api, market_compare
 from flight_search.booking_browser import BrowserBooking
 from flight_search.markets import Market
 
@@ -22,9 +25,13 @@ MARKETS = (
 )
 # Per leg; the US price is below every fare of the fake flights.
 VENDOR_PRICES = {"GB": 100.0, "US": 20.0}
-VENDOR_URL = "https://example.test/vendor"
 
 pytestmark = pytest.mark.parametrize("app_url", [{"per_city": 1}], indirect=True)
+
+
+def form_fields(vendor: str) -> list[tuple[str, str]]:
+    """What the button of ``vendor`` posts, with characters a form encodes."""
+    return [("u", f"{vendor}+/=&"), ("v", "1")]
 
 
 def vendor_name(adults: int, *, thorough: bool) -> str:
@@ -32,8 +39,9 @@ def vendor_name(adults: int, *, thorough: bool) -> str:
 
 
 class FakeBookingBrowser:
-    """Confirms GB and US and fails for Germany. The vendor's name carries
-    what the comparison was started with."""
+    """Confirms GB and US, each with two vendors of the same price, and fails for
+    Germany. The name of the first vendor carries what the comparison was started
+    with; it charges pounds, Aegean charges euros."""
 
     def __init__(self, settings, *, thorough=False, **kwargs):
         self.vendor = vendor_name(settings.adults, thorough=thorough)
@@ -45,12 +53,21 @@ class FakeBookingBrowser:
             if price is None:
                 booking = BrowserBooking("failed", error="no vendor list")
             else:
-                booking = BrowserBooking(
-                    "full",
-                    price=price,
-                    currency="EUR",
-                    vendor=self.vendor,
-                    booking_url=VENDOR_URL,
+                pounds = fli_api.Money(amount=17.0, currency="GBP")
+                booking = booked(
+                    *(
+                        offer(
+                            *(vendor, price),
+                            original=original,
+                            click=fli_api.VendorClick(
+                                url=CLICK_URL, fields=tuple(form_fields(vendor))
+                            ),
+                        )
+                        for vendor, original in (
+                            (self.vendor, pounds),
+                            ("Aegean", None),
+                        )
+                    )
                 )
             bookings.append(booking)
             progress(item, booking)
@@ -71,7 +88,7 @@ def open_comparison(card: Locator) -> Locator:
 
 def test_a_pair_comparison_runs_as_chosen_and_stays_reachable(page: Page, app_url: str):
     """The comparison runs with the adults and the thoroughness chosen in the
-    dialog, shows the cheapest market with its vendor link, marks a market
+    dialog, shows the cheapest market with its vendors, marks a market
     without vendor price and reopens from the notice after closing."""
     search(page, app_url)
     dialog = open_comparison(page.locator("#pairs").get_by_role("article").first)
@@ -87,9 +104,7 @@ def test_a_pair_comparison_runs_as_chosen_and_stays_reachable(page: Page, app_ur
     expect(dialog).to_contain_text("Cheapest market: United States", timeout=15_000)
     winner = dialog.get_by_role("row", name="United States")
     expect(winner.get_by_role("cell", name="€40", exact=True).first).to_be_visible()
-    expect(
-        winner.get_by_role("link", name=vendor_name(2, thorough=True))
-    ).to_have_attribute("href", VENDOR_URL)
+    expect(winner).to_contain_text(vendor_name(2, thorough=True))
     expect(winner).not_to_contain_text("Google price")
     expect(dialog.get_by_role("row", name="Germany")).to_contain_text("Google price")
     expect(dialog.get_by_role("alert")).to_contain_text("Vendor prices incomplete")
@@ -99,6 +114,44 @@ def test_a_pair_comparison_runs_as_chosen_and_stays_reachable(page: Page, app_ur
     expect(page.get_by_text("Cheapest market: United States")).to_be_visible()
     page.get_by_role("button", name="show", exact=True).click()
     expect(dialog.get_by_role("row", name="United States")).to_be_visible()
+
+
+def test_a_vendor_of_the_cheapest_market_opens_in_a_new_tab(page: Page, app_url: str):
+    """A click on a vendor posts its form to Google, which leads on to the vendor.
+    A dearer market only names its vendors; the link to Google stays."""
+    posted = []
+
+    def answer(route):
+        posted.append(route.request)
+        route.fulfill(content_type="text/html", body="<title>Vendor</title>")
+
+    # Nothing leaves the machine.
+    page.context.route(re.compile(r"^https?://(?!127\.0\.0\.1|localhost)"), answer)
+    search(page, app_url)
+    dialog = open_comparison(page.locator("#pairs").get_by_role("article").first)
+    dialog.get_by_role("button", name="Start comparison").click()
+    expect(dialog).to_contain_text("Cheapest market: United States", timeout=15_000)
+    vendor = vendor_name(1, thorough=False)
+    winner = dialog.get_by_role("row", name="United States")
+    dearer = dialog.get_by_role("row", name="United Kingdom")
+    expect(dearer).to_contain_text(f"{vendor} · £17")
+    expect(dearer).to_contain_text("Aegean")
+    expect(dearer.get_by_role("button")).to_have_count(0)
+    for row, country in ((winner, "United States"), (dearer, "United Kingdom")):
+        expect(
+            row.get_by_role("link", name=f"Open Google Flights in {country}")
+        ).to_be_visible()
+    expect(winner.get_by_role("button", name="Aegean").first).to_be_visible()
+
+    with page.context.expect_page() as opened:
+        winner.get_by_role("button", name=f"{vendor} · £17").first.click()
+
+    expect(opened.value).to_have_title("Vendor")
+    [request] = posted
+    assert (request.method, request.url) == ("POST", CLICK_URL)
+    assert parse_qsl(request.post_data) == form_fields(vendor)
+    # The comparison is still open in the first tab.
+    expect(winner).to_be_visible()
 
 
 def test_a_flight_missing_in_the_own_market_is_named_and_all_markets_can_follow(
@@ -139,9 +192,9 @@ def test_a_flight_missing_in_the_own_market_is_named_and_all_markets_can_follow(
     anyway.click()
     expect(dialog).to_contain_text("Cheapest market: United States", timeout=15_000)
     expect(
-        dialog.get_by_role("row", name="United States").get_by_role(
-            "link", name=vendor_name(2, thorough=False)
-        )
+        dialog.get_by_role("row", name="United States")
+        .get_by_role("button", name=vendor_name(2, thorough=False))
+        .first
     ).to_be_visible()
     expect(anyway).to_be_hidden()
 

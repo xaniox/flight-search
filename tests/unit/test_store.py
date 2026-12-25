@@ -182,6 +182,83 @@ def test_a_migration_failing_halfway_changes_neither_version_nor_schema(
     assert query(tmp_path, "SELECT name FROM sqlite_master ORDER BY name") == schema
 
 
+def insert(directory, table: str, **values) -> None:
+    names, marks = ", ".join(values), ", ".join("?" * len(values))
+    sql = f"INSERT INTO {table} ({names}) VALUES ({marks})"
+    execute(directory, sql, tuple(values.values()))
+
+
+def test_a_market_history_of_version_1_keeps_its_offers_without_an_original_amount(
+    tmp_path, monkeypatch
+):
+    """Their original amounts are unknown; a new comparison is kept beside them."""
+    with monkeypatch.context() as version_1:
+        version_1.setattr(store, "MIGRATIONS", store.MIGRATIONS[:1])
+        open_store(tmp_path, ttl=HOUR).close()
+    leg = {"comparison_id": 1, "market": "DE", "direction": "out"}
+    insert(
+        tmp_path,
+        "market_comparison",
+        id=1,
+        attempt_id="old",
+        kind="oneway",
+        status="done",
+        thorough=0,
+        started_at=1,
+        finished_at=2,
+        planned_markets=1,
+        settings="{}",
+        option_format=1,
+        origin="FRA",
+        destination="LIS",
+        out_day=DAY.isoformat(),
+        target_out="{}",
+    )
+    insert(
+        tmp_path,
+        "market_result",
+        comparison_id=1,
+        market="DE",
+        name="Germany",
+        status="priced",
+        confirmation_status="full",
+        vendor_eligible=1,
+    )
+    insert(
+        tmp_path,
+        "market_leg",
+        **{**leg, "shopping_fetch_state": "received", "shopping_status": "priced"},
+    )
+    page = {**leg, "page_no": 1}
+    insert(
+        tmp_path, "market_vendor_page", **{**page, "finished_at": 2}, outcome="parsed"
+    )
+    for position, vendor, price in ((0, "Opodo", 99.0), (1, "Kiwi", 90.0)):
+        insert(
+            tmp_path,
+            "market_vendor_offer",
+            **{**page, "position": position, "vendor": vendor, "price": price},
+            currency="EUR",
+            airline_direct=0,
+            chosen=position,
+        )
+
+    flight_store = open_store(tmp_path, ttl=HOUR)
+    flight_store.put_market_comparison(oneway_comparison())
+    flight_store.close()
+
+    assert query(tmp_path, "PRAGMA user_version") == [(len(store.MIGRATIONS),)]
+    assert query(
+        tmp_path,
+        "SELECT vendor, price, currency, chosen, original_amount, original_currency"
+        " FROM market_vendor_offer WHERE comparison_id = 1 ORDER BY position",
+    ) == [("Opodo", 99.0, "EUR", 0, None, None), ("Kiwi", 90.0, "EUR", 1, None, None)]
+    assert query(tmp_path, "SELECT attempt_id FROM market_comparison ORDER BY id") == [
+        ("old",),
+        (str(ATTEMPT),),
+    ]
+
+
 def test_open_waits_for_a_migration_in_progress_and_runs_no_step_twice(tmp_path):
     # Another connection migrates the empty file and holds BEGIN IMMEDIATE;
     # open_store waits and reads user_version again inside its transaction, so

@@ -113,8 +113,6 @@ GERMANY = MarketResult(
         "full",
         price=90.0,
         currency="EUR",
-        vendor="Kiwi",
-        airline_direct=False,
         pages=(
             page(
                 1,

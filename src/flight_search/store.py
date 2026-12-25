@@ -263,13 +263,15 @@ PageOutcome = Literal["parsed", "no_response", "failed"]
 
 @dataclass(frozen=True, slots=True)
 class MarketVendorOfferRecord:
-    """One vendor offer of a booking page; vendor links are not kept."""
+    """One vendor offer of a booking page; the form to open it is not kept."""
 
     vendor: str | None
     price: float
     currency: str | None
     airline_direct: bool
     fare_name: str | None
+    original_amount: float | None
+    original_currency: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -472,6 +474,8 @@ def _comparison_rows(record: MarketComparisonRecord) -> tuple[dict, list[list[di
                             "currency": offer.currency,
                             "airline_direct": int(offer.airline_direct),
                             "fare_name": offer.fare_name,
+                            "original_amount": offer.original_amount,
+                            "original_currency": offer.original_currency,
                             "chosen": int((page.page_no, position) == leg.chosen),
                         }
                     )

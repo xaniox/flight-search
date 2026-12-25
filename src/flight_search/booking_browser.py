@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -95,16 +95,12 @@ class BrowserBooking:
     """The cheapest bookable vendor found for one leg.
 
     ``pages`` holds every load, ``chosen`` the (page_no, position) of the
-    offer behind the price; the first of equally cheap offers wins.
+    offer behind the price, the first of ``best_offers``.
     """
 
     status: str  # "full" | "partial" | "failed"
     price: float | None = None
     currency: str | None = None
-    vendor: str | None = None
-    airline_direct: bool | None = None
-    fare_name: str | None = None
-    booking_url: str | None = None
     error: str | None = None
     pages: tuple[BookingPageObservation, ...] = ()
     chosen: tuple[int, int] | None = None
@@ -147,39 +143,39 @@ def _unavailable_message(exc: BaseException | None = None) -> str:
     )
 
 
-def choose_vendor(
-    options: Sequence[fli_api.VendorOffer], currency: str
-) -> BrowserBooking:
-    """The cheapest priced option quoted in ``currency``.
+def vendor_label(offer: fli_api.VendorOffer) -> str:
+    """The name the user sees, also for an offer without a vendor name."""
+    return offer.vendor or ("Airline direct" if offer.airline_direct else "Vendor")
 
-    Options in another currency or without a price cannot be compared, so they
-    are skipped. A page with no usable option still loaded, hence ``partial``.
+
+def best_offers(
+    pages: Iterable[BookingPageObservation], currency: str | None
+) -> list[tuple[tuple[int, int], fli_api.VendorOffer]]:
+    """The offers at the lowest price in ``currency`` over all loads, one per
+    vendor, each with its (page_no, position).
+
+    An offer in another currency cannot be compared and is skipped. A vendor
+    that charges ``currency`` itself, so without an original amount, comes before
+    one that converts; then the name decides.
     """
-    index = _cheapest(options, currency)
-    if index is None:
-        return BrowserBooking("partial")
-    best = options[index]
-    return BrowserBooking(
-        "full",
-        price=best.price,
-        currency=best.currency,
-        vendor=best.vendor,
-        airline_direct=best.airline_direct,
-        fare_name=best.fare_name,
-        booking_url=best.booking_url,
-    )
-
-
-def _cheapest(options: Sequence[fli_api.VendorOffer], currency: str) -> int | None:
-    """The index of the first cheapest priced option in ``currency``."""
     usable = [
-        index
-        for index, option in enumerate(options)
-        if option.price is not None and option.currency == currency
+        ((page.page_no, position), offer)
+        for page in pages
+        for position, offer in enumerate(page.offers)
+        if offer.currency == currency
     ]
-    if not usable:
-        return None
-    return min(usable, key=lambda index: options[index].price)
+    lowest = min((offer.price for _, offer in usable), default=None)
+    ordered = sorted(
+        (entry for entry in usable if entry[1].price == lowest),
+        key=lambda entry: (
+            entry[1].original is not None,
+            vendor_label(entry[1]).casefold(),
+        ),
+    )
+    by_vendor: dict[str, tuple[tuple[int, int], fli_api.VendorOffer]] = {}
+    for entry in ordered:
+        by_vendor.setdefault(vendor_label(entry[1]), entry)
+    return list(by_vendor.values())
 
 
 def _observation(
@@ -407,16 +403,17 @@ class _LegLoads:
             errors = [page.error for page in pages if page.error]
             error = errors[-1] if errors else "no booking response"
             return BrowserBooking("failed", error=error, pages=pages)
-        places = [
-            (page.page_no, position)
-            for page in pages
-            for position in range(len(page.offers))
-        ]
-        index = _cheapest(self.offers, currency)
-        return replace(
-            choose_vendor(self.offers, currency),
+        best = best_offers(pages, currency)
+        if not best:
+            # The page loaded, but nothing on it can be compared.
+            return BrowserBooking("partial", pages=pages)
+        chosen, offer = best[0]
+        return BrowserBooking(
+            "full",
+            price=offer.price,
+            currency=offer.currency,
             pages=pages,
-            chosen=None if index is None else places[index],
+            chosen=chosen,
         )
 
 
@@ -572,9 +569,7 @@ class BookingBrowser:
         ota_count = sum(
             1
             for option in leg.offers
-            if option.price is not None
-            and option.currency == self.settings.currency
-            and not option.airline_direct
+            if option.currency == self.settings.currency and not option.airline_direct
         )
         return ota_count < self.min_ota or (
             leg.booking(self.settings.currency).status != "full"

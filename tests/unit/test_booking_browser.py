@@ -66,7 +66,7 @@ SPARSE = (offer("Opodo", 100.0),)
         ),
         ([DIRECT, SPARSE], {}, ["parsed", "parsed"], (2, 0), "full", None),
         (
-            [SPARSE, (offer("Kiwi", 120.0), offer("Gotogate", 100.0))],
+            [SPARSE, (offer("Kiwi", 120.0), offer("Trip.com", 100.0))],
             {},
             ["parsed", "parsed"],
             (1, 0),
@@ -162,11 +162,7 @@ def test_a_thin_page_is_loaded_once_more_and_the_cheapest_offer_of_all_loads_win
     else:
         page_no, position = chosen
         picked = booking.pages[page_no - 1].offers[position]
-        assert (booking.vendor, booking.price, booking.currency) == (
-            picked.vendor,
-            picked.price,
-            "EUR",
-        )
+        assert (booking.price, booking.currency) == (picked.price, "EUR")
 
 
 def test_each_market_is_reported_with_its_own_price(monkeypatch):
