@@ -25,6 +25,7 @@ import {
   legLabel,
   marketLinkAria,
   marketLinkLabel,
+  missingFlightText,
   progressOf,
   stopLabel,
   totalLabel,
@@ -138,8 +139,10 @@ export default {
       estimateDuration,
       vendorPagesLabel,
       winnerText,
+      missingFlightText,
       close: () => closeMarketCompare(store),
       start: () => startMarketCompare(store),
+      startAllMarkets: () => startMarketCompare(store, { allMarkets: true }),
       cancel: () => cancelMarketCompare(store),
       setThorough: (value) => setMarketCompareThorough(store, value),
       setAdults: (value) => setMarketCompareAdults(store, value),
@@ -250,6 +253,7 @@ export default {
             >cancelled</template
           >
           <template v-else-if="comparison.status === 'error'">failed</template>
+          <template v-else-if="comparison.stopped">Comparison stopped</template>
           <template v-else>Comparison finished</template>
         </p>
         <progress
@@ -272,8 +276,12 @@ export default {
           Not saved to history.
         </p>
 
+        <p v-if="comparison.stopped" class="winner-summary" role="alert">
+          {{ missingFlightText(comparison) }}. The other markets were not
+          checked.
+        </p>
         <p
-          v-if="comparison.status === 'done' && comparison.winner"
+          v-else-if="comparison.status === 'done' && comparison.winner"
           class="winner-summary"
         >
           {{ winnerText(comparison) }}
@@ -361,7 +369,7 @@ export default {
       </table>
 
       <button
-        v-if="hiddenCount"
+        v-if="hiddenCount && !comparison.stopped"
         type="button"
         class="dialog-link"
         @click="showAll = !showAll"
@@ -386,6 +394,15 @@ export default {
           @click="start"
         >
           {{ startLabel }}
+        </button>
+        <button
+          v-if="comparison?.stopped"
+          type="button"
+          class="outline"
+          :disabled="dialog.starting"
+          @click="startAllMarkets"
+        >
+          Check all markets anyway
         </button>
         <button type="button" class="outline" @click="close">Close</button>
       </div>

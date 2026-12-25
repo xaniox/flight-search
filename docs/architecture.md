@@ -135,32 +135,17 @@ comparison prices, `search_adults` the count of the finished search, and
   none is running or the job thread has already fixed the end status
   (`_SearchRun.settle_comparison`), so browser and history agree.
 
-The job first repeats one-way shopping searches
-in every market of the snapshot with a departure-hour bound and matches the same
-physical itinerary (codeshares by reported operator, route and times). It goes
-directly to `fli_api.detail_results` and never reads the cache, so prices are
-fresh; a throttled shopping phase stops at the discovery thresholds.
-It then opens each eligible leg's `links.leg_url` in one offscreen headful
-Chrome with the run's `--concurrency`, captures every `GetBookingResults`
-response, parses it in `fli_api.py`, and merges/reloads a sparse list. The final
-table ranks by the cheapest vendor total, falling back to the shopping price and
-marking it. Progress is `searching` then `vendors`; cancel stops queued pages,
-and one comparison per process is enforced in `web.py`.
-
-The job keeps every accepted shopping answer (`MarketLeg.raw_options`, the
-matched `selected_position`) and every vendor confirmation with all its page
-loads (`BookingPageObservation`, `ConfirmedLeg.chosen`) before it tells the
-browser; `MarketComparisonJob.observed_results()` is its immutable snapshot in
-plan order, used when `run` raises, and workers still running after a cancel
-never change it. At the end the thread maps the markets with
-`market_compare.history_record` and writes them once with
-`FlightStore.put_market_comparison`: six tables of their own
-(`market_comparison`, `market_result`, `market_leg`, `market_shopping_option`,
-`market_vendor_page`, `market_vendor_offer`), validated before and written in
-one transaction, never read by a search. A failed mapping or write is logged
-and sets `history_save_failed` in the comparison state; without a cache
-nothing is written and the field is absent ([ADR
-0017](adr/0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md)).
+The job searches the own market (`SearchSettings.country`) alone first, then the
+others, each with one-way searches at the departure hour through
+`fli_api.detail_results`, never from the cache, and matches the same physical
+flights. For these it reads the vendor prices from Google's booking pages in an
+offscreen Chrome (`booking_browser.py`; [ADR
+0015](adr/0015-browser-ota-vendor-prices.md)). Markets rank by their cheapest
+vendor total, or by the shopping price where no vendor has one. With the cache
+on, the result, also of a cancelled or failed run, goes in one transaction to
+tables of its own ([schema](../src/flight_search/sql/migrations/), [ADR
+0017](adr/0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md)); a
+failed write sets `history_save_failed` in the comparison state.
 
 ### Request estimate and cached pairs
 
@@ -176,7 +161,7 @@ nothing is written and the field is absent ([ADR
 | Starting a search while the other mode's search runs | after confirmation the client waits for the other start's ID, asks the server to cancel it, then stops polling; without confirmation or if that cancel fails, no new search starts | `store.submitSearch` |
 | Deep-search or refresh cancel | one event per job; fetched data is merged | `web.py` |
 
-Threads: Waitress HTTP workers; one daemon thread per search, deep search and refresh; a thread pool for discovery and one-way; a short-lived pool per `GET /api/status` that asks the providers' balances at the same time; confirmation, fare comparison, deep search and refresh run sequentially ([ADR 0003](adr/0003-two-phase-search-for-separate-one-way-tickets.md)). Shared state is guarded by locks in `web.py` (registry, run state, merges of deep searches and refreshes), `fli_api.RequestBudget`, `fallbacks.Fallbacks` (the paid requests of one job), one lock per single-fetch identity in `fallbacks` (two jobs of one process never buy the same airport twice) and `store.FlightStore` (one connection per store, one lock per call; parallel jobs have their own store and connection on the same database file in WAL mode). The run registry lives in memory until the server restarts and is never pruned ([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
+Threads: Waitress HTTP workers; one daemon thread per search, deep search, refresh and market comparison; a thread pool for discovery, one-way and the searches of a market comparison; a short-lived pool per `GET /api/status` that asks the providers' balances at the same time; confirmation, fare comparison, deep search and refresh run sequentially ([ADR 0003](adr/0003-two-phase-search-for-separate-one-way-tickets.md)). Shared state is guarded by locks in `web.py` (registry, run state, merges of deep searches and refreshes, the one comparison slot), `fli_api.RequestBudget`, `fallbacks.Fallbacks` (the paid requests of one job), one lock per single-fetch identity in `fallbacks` (two jobs of one process never buy the same airport twice) and `store.FlightStore` (one connection per store, one lock per call; parallel jobs have their own store and connection on the same database file in WAL mode). The run registry lives in memory until the server restarts and is never pruned ([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
 
 ## Data
 
@@ -215,7 +200,7 @@ Modules log at DEBUG to `logging.getLogger(__name__)`. `--debug` (default on for
 | Form/API field | the option name is the field name ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md)): `web._parse_fields` maps it to the core name, `_json_defaults` gives defaults, `_FORM_FIELD` places errors; in `store.js` the field list `fieldOrder`, `roundtripOnly` for round-trip-only fields, `searchFields` and the restore path `restoreForm`; the component in `form/`; texts per the [glossary](glossary.md#ui-wording) | `tests/integration/test_form_input.py`, `tests/js/restore-form.test.js`, `tests/e2e/test_browser_form_state.py` |
 | Result view | rules and core ranking in Python (`web_results.py`, `result_view.py`, `coverage.py`), IDs stay content-based ([ADR 0010](adr/0010-the-backend-sends-a-view-model-with-content-ids.md)); display, sorting and grouping in the pure browser modules and `results/` | `tests/integration/test_results_view.py`, `tests/js/view-model.test.js`, `tests/js/matrix.test.js` |
 | Market comparison | `market_compare.py` (target, matching, job), `booking_browser.py` (Chrome), `fli_api.py` (booking response parsing), `web.py` (job state/routes), `results/market-compare-*` (dialog/toast) ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)) | `tests/integration/test_market_comparison.py`, `tests/unit/test_market_matching.py`, `tests/unit/test_booking_browser.py`, `tests/e2e/test_browser_market_compare.py` |
-| Provider call | Google only through `fli_api.py`, the paid fallbacks through their clients and `fallbacks.py` ([ADR 0018](adr/0018-flight-data-from-a-pinned-fli-with-paid-fallbacks-for-empty-single-fetches.md)); fetching through `leg_options.py`; planning in `discover.plan_batches` so estimate, progress and run agree ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)); the fake provider in `tests/support/fake_flights.py` follows | `tests/integration/test_google_requests.py`, `tests/integration/test_paid_fallbacks.py`, `tests/integration/test_request_budget.py`, `tests/unit/test_provider_requests.py` |
+| Provider call | Google searches only through `fli_api.py`, its booking pages through `booking_browser.py`, the paid fallbacks through their clients and `fallbacks.py` ([ADR 0018](adr/0018-flight-data-from-a-pinned-fli-with-paid-fallbacks-for-empty-single-fetches.md)); fetching through `leg_options.py`; planning in `discover.plan_batches` so estimate, progress and run agree ([ADR 0005](adr/0005-requests-are-the-scarce-resource.md)); the fake provider in `tests/support/fake_flights.py` follows | `tests/integration/test_google_requests.py`, `tests/integration/test_paid_fallbacks.py`, `tests/integration/test_request_budget.py`, `tests/unit/test_provider_requests.py` |
 | Cache identity, payload or schema | `store.LegQuery` (identity), `store.py` and `sql/queries/*.sql` (statements), a new numbered step in `sql/migrations/` (never edit one that is on `main`). A new option field whose default is wrong for older fetches, or an incompatible payload change, raises `store.OPTION_FORMAT` and `store.MIN_READABLE_FORMAT`; a changed identity form silently splits entries and costs requests; estimate and run must use the same queries | `tests/integration/test_cache.py`, `tests/unit/test_store.py`, `tests/unit/test_reused_answers.py` |
 | Region or metro | the built-in regions in `config.BUILT_IN_REGIONS`, the region `europe` as `config.EUROPE`, membership in `destinations.in_region`, the load checks of own regions in `settings_file._regions`; metros (city groups) in `data/metros.toml`; config regions are user data ([Configuration](behaviour.md#configuration)) | `tests/integration/test_destinations.py`, `tests/integration/test_airport_data.py`, `tests/integration/test_config_file.py`, `tests/unit/test_airports.py` |
 | Market snapshot | `data/markets.csv`, regenerated by `scripts/refresh_markets.py` and read/validated by `markets.load_markets` | `tests/integration/test_market_comparison.py` |
