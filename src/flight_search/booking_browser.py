@@ -28,15 +28,20 @@ from flight_search.markets import Market
 logger = logging.getLogger(__name__)
 
 BOOKING_RESPONSE_MARKER = "GetBookingResults"
-#: Headful Chrome must be offscreen, and the automation flag is not optional:
-#: without it Google only returns the airline-direct rows.
+#: The automation flag is not optional: without it Google only returns the
+#: airline-direct rows.
 LAUNCH_ARGS = (
     "--disable-blink-features=AutomationControlled",
     "--no-first-run",
     "--no-default-browser-check",
-    "--window-position=-10000,-10000",
-    "--window-size=800,600",
 )
+#: Where each page gets its window, in the background. Launch flags cannot do this:
+#: Chrome ignores --window-position for the windows of a new context. Measured on
+#: macOS 27: the window ends up in the lower left corner with a strip of about
+#: 40 x 116 pixels visible, and never takes the focus.
+WINDOW_BOUNDS = {"left": -10000, "top": 10000, "width": 800, "height": 600}
+#: A placed window that has not appeared by then is replaced by a normal one.
+WINDOW_SECONDS = 5.0
 #: The comparison runs from Germany; a stable locale/timezone keeps Google from
 #: seeing an inconsistent browser fingerprint. It does not affect the prices.
 BROWSER_TIMEZONE = "Europe/Berlin"
@@ -203,7 +208,7 @@ def _is_booking_call(message: Any) -> bool:
 
 
 class _PlaywrightBrowser:
-    """Launch headful Chrome offscreen, falling back to Playwright Chromium."""
+    """Launch headful Chrome, falling back to Playwright Chromium."""
 
     def __init__(self) -> None:
         self._playwright: Any | None = None
@@ -244,6 +249,92 @@ class _PlaywrightBrowser:
             with suppress(Exception):
                 await self._playwright.stop()
             self._playwright = None
+
+
+class _Windows:
+    """Opens each page in a context and an offscreen window of its own."""
+
+    def __init__(self, browser: Any, locale: str) -> None:
+        self._browser = browser
+        self._locale = locale
+        self._creating = asyncio.Lock()
+
+    @asynccontextmanager
+    async def open_page(self):
+        context, context_id = await self._new_context()
+        try:
+            socs = fli_api.socs_cookie()
+            if socs:
+                await context.add_cookies(
+                    [
+                        {
+                            "name": "SOCS",
+                            "value": socs,
+                            "domain": ".google.com",
+                            "path": "/",
+                        }
+                    ]
+                )
+            try:
+                page = await self._placed_page(context, context_id)
+            except Exception as exc:  # noqa: BLE001 - the prices matter more than the place
+                logger.debug("Window not placed, opening a normal one: %s", exc)
+                page = await context.new_page()
+            yield page
+        finally:
+            with suppress(Exception):
+                await context.close()
+
+    async def _new_context(self) -> tuple[Any, str | None]:
+        """A new context and its DevTools id, None where that is not certain.
+
+        Playwright does not tell the id, so it is the one that appears meanwhile;
+        contexts are therefore created one at a time.
+        """
+        async with self._creating:
+            before = await self._context_ids()
+            context = await self._browser.new_context(
+                locale=self._locale,
+                timezone_id=BROWSER_TIMEZONE,
+                extra_http_headers={"Accept-Language": self._locale},
+                # A viewport would resize the window back into view.
+                no_viewport=True,
+            )
+            added = await self._context_ids() - before
+        return context, added.pop() if len(added) == 1 else None
+
+    async def _context_ids(self) -> set[str]:
+        """The ids of the open contexts, empty where Chrome does not tell them."""
+        try:
+            answer = await self._devtools("Target.getBrowserContexts")
+            return set(answer["browserContextIds"])
+        except Exception as exc:  # noqa: BLE001 - only the place of a window needs them
+            logger.debug("Contexts not listed: %s", exc)
+            return set()
+
+    async def _placed_page(self, context: Any, context_id: str | None) -> Any:
+        if context_id is None:
+            raise RuntimeError("the DevTools id of the context is unknown")
+        async with context.expect_page(timeout=WINDOW_SECONDS * 1000) as opened:
+            await self._devtools(
+                "Target.createTarget",
+                {
+                    "url": "about:blank",
+                    "browserContextId": context_id,
+                    "newWindow": True,
+                    "background": True,
+                    **WINDOW_BOUNDS,
+                },
+            )
+        return await opened.value
+
+    async def _devtools(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        session = await self._browser.new_browser_cdp_session()
+        try:
+            return await session.send(method, params)
+        finally:
+            with suppress(Exception):
+                await session.detach()
 
 
 class _Pacer:
@@ -371,10 +462,6 @@ class BookingBrowser:
         )
         self.pause = pause
 
-    @property
-    def _locale(self) -> str:
-        return self.settings.language or "en-US"
-
     def price_many(
         self,
         items: Sequence[BookingItem],
@@ -400,7 +487,8 @@ class BookingBrowser:
         if not legs or cancel.is_set():
             return []
         async with self._open_browser() as browser:
-            await self._run(browser, legs, _Pacer(self.pause, cancel), progress)
+            windows = _Windows(browser, self.settings.language or "en-US")
+            await self._run(windows, legs, _Pacer(self.pause, cancel), progress)
         return [leg.reported for leg in legs if leg.reported is not None]
 
     @asynccontextmanager
@@ -421,7 +509,7 @@ class BookingBrowser:
 
     async def _run(
         self,
-        browser: Any,
+        windows: _Windows,
         legs: list[_LegLoads],
         pacer: _Pacer,
         progress: Callable[[BookingItem, BrowserBooking], None],
@@ -437,7 +525,7 @@ class BookingBrowser:
                 brakes = await pacer.wait_turn()
                 if pacer.stopped:
                     return
-                page = await self._load(browser, leg.item, len(leg.pages) + 1)
+                page = await self._load(windows, leg.item, len(leg.pages) + 1)
                 if page.outcome == "parsed":
                     pacer.answered()
                 else:
@@ -461,42 +549,17 @@ class BookingBrowser:
             )
 
     async def _load(
-        self, browser: Any, item: BookingItem, page_no: int
+        self, windows: _Windows, item: BookingItem, page_no: int
     ) -> BookingPageObservation:
         """Load the booking page once in a window of its own."""
         try:
-            async with self._open_page(browser) as page:
+            async with windows.open_page() as page:
                 body = await self.loader(page, item, self.timeout)
             offers = tuple(parse_booking_options(body))
         except Exception as exc:  # noqa: BLE001 - one bad page, one load
             logger.debug("Booking load %d failed: %s", page_no, exc)
             return _observation(page_no, "failed", (), f"{type(exc).__name__}: {exc}")
         return _observation(page_no, "parsed" if body else "no_response", offers, None)
-
-    @asynccontextmanager
-    async def _open_page(self, browser: Any):
-        context = await browser.new_context(
-            locale=self._locale,
-            timezone_id=BROWSER_TIMEZONE,
-            extra_http_headers={"Accept-Language": self._locale},
-        )
-        try:
-            socs = fli_api.socs_cookie()
-            if socs:
-                await context.add_cookies(
-                    [
-                        {
-                            "name": "SOCS",
-                            "value": socs,
-                            "domain": ".google.com",
-                            "path": "/",
-                        }
-                    ]
-                )
-            yield await context.new_page()
-        finally:
-            with suppress(Exception):
-                await context.close()
 
     def _needs_load(self, leg: _LegLoads) -> bool:
         """Whether the leg had no load yet or looks incomplete enough for another."""

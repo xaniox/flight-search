@@ -447,3 +447,12 @@ def test_a_slow_page_that_asks_for_its_vendors_is_not_blank(monkeypatch):
     ]
     answered = 10.0 + 2.0 + 4.0
     assert following.opened_at <= answered + LONGEST + POLLING
+
+
+def test_a_page_whose_window_cannot_be_placed_is_priced_in_a_normal_one(monkeypatch):
+    """The prices matter more than the place; ``FakeBrowser`` places no window."""
+    clock = VirtualClock()
+
+    _, reported = price_pages(monkeypatch, clock, [vendor_page(clock)], ["DE"])
+
+    assert [(code, booking.status) for code, booking in reported] == [("DE", "full")]
