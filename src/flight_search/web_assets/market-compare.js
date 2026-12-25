@@ -25,9 +25,13 @@ export function statusOf(market) {
 export const isRanked = (market) => Boolean(market.ranked);
 
 export const usesShoppingFallback = (market) =>
-  market.confirmation_status !== 'full' && market.ranking_total != null;
+  !market.one_ticket &&
+  market.confirmation_status !== 'full' &&
+  market.ranking_total != null;
 
 export function totalLabel(market, currency) {
+  if (market.one_ticket)
+    return `${money(market.best_total, currency)} · round-trip ticket`;
   if (market.ranking_total != null)
     return money(market.ranking_total, currency);
   if (market.total != null) return money(market.total, currency);
@@ -54,13 +58,16 @@ export function deltaLabel(value, currency) {
   return `${value > 0 ? '+' : ''}${money(value, currency)}`;
 }
 
-// Every vendor of both flights at the best price, with the amount it charges in
-// its own currency. One with a `click` gets a button per flight; one that is
-// only named appears once.
+// Every vendor of the better ticket at the best price, with the amount it charges
+// in its own currency. For separate tickets one with a `click` gets a button per
+// flight; one that is only named appears once.
 export function vendorLinks(market) {
   const links = [];
-  for (const leg of [market.outbound, market.return]) {
-    for (const { vendor, original, click } of leg?.confirmed?.offers ?? []) {
+  const tickets = market.one_ticket
+    ? [market.roundtrip]
+    : [market.outbound, market.return];
+  for (const ticket of tickets) {
+    for (const { vendor, original, click } of ticket?.confirmed?.offers ?? []) {
       const label = original
         ? `${vendor} · ${money(original.amount, original.currency)}`
         : vendor;
@@ -76,7 +83,9 @@ export function vendorAria(market, { label, click }) {
   const isReturn = market.return?.confirmed?.offers.some(
     (offer) => offer.click === click,
   );
-  return `${label}, ${isReturn ? 'return' : 'outbound'} flight, ${countryName(market.code)}`;
+  const separate = isReturn ? 'return flight' : 'outbound flight';
+  const ticket = market.one_ticket ? 'round-trip ticket' : separate;
+  return `${label}, ${ticket}, ${countryName(market.code)}`;
 }
 
 export function itineraryLines(leg) {
@@ -92,6 +101,9 @@ export function stopLabel(leg) {
     ? 'direct'
     : `${leg.stops} ${leg.stops === 1 ? 'stop' : 'stops'}`;
 }
+
+export const marketLink = (market) =>
+  (market.roundtrip ?? market.outbound).booking_url;
 
 export const marketLinkLabel = (market) =>
   market.status === 'priced' ? 'Open' : 'Search';
@@ -113,8 +125,17 @@ export function estimateDuration(seconds) {
   return low ? `${low}–${high} minutes` : `up to ${high} minutes`;
 }
 
+const phases = {
+  searching: { label: 'Checking markets', progress: 'search' },
+  vendors: { label: 'Vendor prices', progress: 'vendors' },
+  roundtrip: { label: 'Round-trip prices', progress: 'roundtrips' },
+};
+const phaseOf = (comparison) => phases[comparison.phase] ?? phases.searching;
+
+export const phaseLabel = (comparison) => phaseOf(comparison).label;
+
 export const progressOf = (comparison) =>
-  comparison.phase === 'vendors' ? comparison.vendors : comparison.search;
+  comparison[phaseOf(comparison).progress];
 
 const flightText = (label, leg) =>
   `${label} flight ${leg.flights[0].origin} ${localTime(leg.departure)} → ${leg.flights.at(-1).destination}`;

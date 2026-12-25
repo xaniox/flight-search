@@ -1137,6 +1137,7 @@ export async function startMarketCompare(store, { allMarkets = false } = {}) {
     phase: answer.phase ?? 'searching',
     search: { done: 0, total: answer.total },
     vendors: { done: 0, total: 0 },
+    roundtrips: { done: 0, total: 0 },
     vendor_requests: answer.vendor_requests ?? 0,
     estimated_seconds: answer.estimated_seconds ?? 0,
     passes: answer.passes ?? 1,

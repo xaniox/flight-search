@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date, datetime
+from itertools import groupby
 from threading import Event
 from urllib.parse import parse_qs, urlsplit
 
@@ -21,6 +22,7 @@ from fake_markets import (
     FakeBrowser,
     FakeFactory,
     VirtualClock,
+    asked_pages,
     blank_page,
     booked,
     chosen_oneway,
@@ -86,10 +88,8 @@ def test_the_cheapest_vendor_total_wins_and_ranks_the_markets(monkeypatch, tmp_p
     assert (us["total"], de["total"]) == (pair["total"] + 20.0, pair["total"])
     assert (us["confirmed_total"], de["confirmed_total"]) == (140.0, 160.0)
     # Each market has its own link to Google.
-    assert [parse_qs(urlsplit(row["booking_url"]).query)["gl"] for row in (us, de)] == [
-        ["US"],
-        ["DE"],
-    ]
+    links = [row["roundtrip"]["booking_url"] for row in (us, de)]
+    assert [parse_qs(urlsplit(link).query)["gl"] for link in links] == [["US"], ["DE"]]
     # The history keeps every option Google gave and which one was chosen.
     assert heads(tmp_path) == ["done"]
     chosen = query(
@@ -103,8 +103,8 @@ def test_the_cheapest_vendor_total_wins_and_ranks_the_markets(monkeypatch, tmp_p
 def test_a_comparison_asks_each_market_once_per_flight_as_estimated(
     monkeypatch, tmp_path
 ):
-    """The dialog names the cost first. Thorough loads every vendor page twice;
-    neither run reads the cache or the history, as fresh prices are the purpose."""
+    """The dialog names the cost first, with a round-trip page for each market.
+    Thorough loads every vendor page twice; neither run reads the cache or the history, as fresh prices are the purpose."""
     client, path, result = searched_client(
         monkeypatch, cache_dir=tmp_path, query={"concurrency": 3}
     )
@@ -128,15 +128,15 @@ def test_a_comparison_asks_each_market_once_per_flight_as_estimated(
         estimate = response.get_json()
         assert estimate["markets"] == 2
         assert estimate["requests"] == 4
-        assert estimate["vendor_requests"] == (8 if flag else 4)
-        assert estimate["vendor_requests_max"] == 8
+        assert estimate["vendor_requests"] == (12 if flag else 6)
+        assert estimate["vendor_requests_max"] == 12
         assert estimate["over_limit"] is True  # this client's max_requests is 1
     # The pauses between the page starts, 2.75 s on average.
     more_seconds = (
         thorough.get_json()["estimated_seconds"]
         - normal.get_json()["estimated_seconds"]
     )
-    assert more_seconds == pytest.approx(2.75 * 4, abs=1)
+    assert more_seconds == pytest.approx(2.75 * 6, abs=1)
     assert asked == []
 
     # Each flight in each market, narrowed to its departure hour.
@@ -156,7 +156,8 @@ def test_a_comparison_asks_each_market_once_per_flight_as_estimated(
         assert sorted(asked, key=repr) == sorted(expected, key=repr)
         asked.clear()
 
-    assert [browser.options for browser in browsers] == [
+    # Every page of a run opens as chosen, whichever browser opens it.
+    assert [options for options, _ in groupby(b.options for b in browsers)] == [
         {"thorough": False, "concurrency": 3},
         {"thorough": True, "concurrency": 3},
     ]
@@ -205,7 +206,8 @@ def test_only_a_market_that_sells_every_flight_in_the_currency_is_ranked(monkeyp
         return options
 
     def book(item, booking):
-        sold = {"US": item.option.origin == home, "GB": item.option.origin != home}
+        [flight] = item.options
+        sold = {"US": flight.origin == home, "GB": flight.origin != home}
         if sold.get(item.market.code):
             return booked(offer(price=1.0))
         return BrowserBooking("partial")
@@ -228,8 +230,8 @@ def test_only_a_market_that_sells_every_flight_in_the_currency_is_ranked(monkeyp
     assert comparison["winner"] == "US"
     assert comparison["error"] is None
     # No page for a market without both flights.
-    [browser] = browsers
-    assert {item.market.code for item in browser.items} == {"US", "DE", "GB"}
+    asked = {item.market.code for item in asked_pages(browsers)}
+    assert asked == {"US", "DE", "GB"}
 
 
 @pytest.mark.parametrize(
@@ -414,6 +416,9 @@ def test_the_comparison_targets_the_flights_of_the_chosen_card(
     target = response.get_json()["target"]
     assert target["kind"] == kind
     assert target["shopping_total"] == total
+    # Both markets once per flight and, for a pair, once for the round-trip ticket.
+    pages = 2 * (len(legs) + (len(legs) == 2))
+    assert response.get_json()["vendor_requests"] == pages
     shown = [leg for leg in (target["outbound"], target["return"]) if leg is not None]
     assert [
         {name: leg[name] for name in ("date", "route", "flights", "price")}
@@ -432,15 +437,19 @@ def test_the_comparison_targets_the_flights_of_the_chosen_card(
     response = client.post(comparison_url(path), json=card)
     assert response.status_code == 202, response.get_json()
     comparison = wait_for_comparison(client, path, "done")
-    [browser] = browsers
+    flights = [(flight["legs"][0]["origin"], flight["price"]) for _, flight in legs]
+    # No market is cheaper than the own one, so only that gets the page of both
+    # flights in one ticket; a single flight has no such ticket.
     assert [
-        (item.market.code, item.option.origin, item.option.price)
-        for item in browser.items
+        (item.market.code, [(flight.origin, flight.price) for flight in item.options])
+        for item in asked_pages(browsers)
     ] == [
-        (code, flight["legs"][0]["origin"], flight["price"])
-        for code in ("DE", "US")
-        for _, flight in legs
+        *((code, [flight]) for code in ("DE", "US") for flight in flights),
+        *([("DE", flights)] if len(flights) == 2 else []),
     ]
+    assert [row["roundtrip"] is None for row in comparison["markets"]] == (
+        [len(flights) == 1] * 2
+    )
     # Every page of the fake sells its flight for 80.
     assert {row["code"]: row["confirmed_total"] for row in comparison["markets"]} == {
         code: 80.0 * len(legs) for code in ("DE", "US")
@@ -474,8 +483,11 @@ def test_a_comparison_prices_the_chosen_adults_or_those_of_the_search(
     assert response.status_code == 202, response.get_json()
     comparison = wait_for_comparison(client, path, "done")
     assert comparison["target"]["adults"] == adults
-    assert [browser.settings.adults for browser in browsers] == [adults]
-    links = {market["code"]: market["booking_url"] for market in comparison["markets"]}
+    assert {browser.settings.adults for browser in browsers} == {adults}
+    links = {
+        market["code"]: market["roundtrip"]["booking_url"]
+        for market in comparison["markets"]
+    }
     assert (links["DE"] == pair["booking_url"]) is same
 
 

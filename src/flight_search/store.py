@@ -286,11 +286,23 @@ class MarketVendorPageRecord:
 
 
 @dataclass(frozen=True, slots=True)
-class MarketLegRecord:
+class MarketVendorCheckRecord:
+    """The vendor check of one flight or of the ticket for both flights.
+
+    ``chosen`` is the (page_no, position) of the offer the comparison took.
+    """
+
+    vendor_status: VendorStatus | None
+    vendor_error: str | None
+    pages: tuple[MarketVendorPageRecord, ...]
+    chosen: tuple[int, int] | None
+
+
+@dataclass(frozen=True, slots=True)
+class MarketLegRecord(MarketVendorCheckRecord):
     """One direction of a market: the shopping answer and the vendor check.
 
-    ``selected_position`` points into ``options``; ``chosen`` is the
-    (page_no, position) of the offer the comparison took.
+    ``selected_position`` points into ``options``.
     """
 
     direction: Direction
@@ -301,15 +313,14 @@ class MarketLegRecord:
     shopping_error: str | None
     options: tuple[FlightOption, ...]
     selected_position: int | None
-    vendor_status: VendorStatus | None
-    vendor_error: str | None
-    pages: tuple[MarketVendorPageRecord, ...]
-    chosen: tuple[int, int] | None
 
 
 @dataclass(frozen=True, slots=True)
 class MarketResultRecord:
-    """One market of a comparison as the result showed it at the end."""
+    """One market of a comparison as the result showed it at the end.
+
+    ``roundtrip`` is None where the ticket for both flights was not checked.
+    """
 
     market: str
     name: str
@@ -320,6 +331,7 @@ class MarketResultRecord:
     confirmation_status: ConfirmationStatus
     vendor_eligible: bool
     legs: tuple[MarketLegRecord, ...]
+    roundtrip: MarketVendorCheckRecord | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,19 +372,23 @@ def _check_leg(market: str, leg: MarketLegRecord) -> None:
         0 <= leg.selected_position < len(leg.options)
     ):
         raise ValueError(f"{where}: no option at {leg.selected_position}")
-    pages = {page.page_no: page for page in leg.pages}
-    if len(pages) != len(leg.pages):
+    _check_vendors(where, leg)
+
+
+def _check_vendors(where: str, check: MarketVendorCheckRecord) -> None:
+    pages = {page.page_no: page for page in check.pages}
+    if len(pages) != len(check.pages):
         raise ValueError(f"{where}: a page number twice")
-    for page in leg.pages:
+    for page in check.pages:
         if page.offers and page.outcome != "parsed":
             raise ValueError(f"{where}: offers on a page that was not parsed")
-    if (leg.vendor_status == "full") != (leg.chosen is not None):
+    if (check.vendor_status == "full") != (check.chosen is not None):
         raise ValueError(f"{where}: a chosen offer only for a full vendor check")
-    if leg.chosen is not None:
-        page_no, position = leg.chosen
+    if check.chosen is not None:
+        page_no, position = check.chosen
         page = pages.get(page_no)
         if page is None or not 0 <= position < len(page.offers):
-            raise ValueError(f"{where}: no offer at {leg.chosen}")
+            raise ValueError(f"{where}: no offer at {check.chosen}")
 
 
 def _check_comparison(record: MarketComparisonRecord) -> None:
@@ -388,10 +404,47 @@ def _check_comparison(record: MarketComparisonRecord) -> None:
             raise ValueError(f"market {market.market}: legs are not {directions}")
         for leg in market.legs:
             _check_leg(market.market, leg)
+        if market.roundtrip is not None:
+            _check_vendors(f"market {market.market} round trip", market.roundtrip)
+
+
+def _vendor_rows(
+    key: dict, check: MarketVendorCheckRecord
+) -> tuple[list[dict], list[dict]]:
+    """The page and the offer rows of one vendor check, each with ``key``."""
+    pages, offers = [], []
+    for page in check.pages:
+        pages.append(
+            {
+                **key,
+                "page_no": page.page_no,
+                "finished_at": _seconds(page.finished_at),
+                "outcome": page.outcome,
+                "error": page.error,
+            }
+        )
+        for position, offer in enumerate(page.offers):
+            offers.append(
+                {
+                    **key,
+                    "page_no": page.page_no,
+                    "position": position,
+                    "vendor": offer.vendor,
+                    "price": float(offer.price),
+                    "currency": offer.currency,
+                    "airline_direct": int(offer.airline_direct),
+                    "fare_name": offer.fare_name,
+                    "original_amount": offer.original_amount,
+                    "original_currency": offer.original_currency,
+                    "chosen": int((page.page_no, position) == check.chosen),
+                }
+            )
+    return pages, offers
 
 
 def _comparison_rows(record: MarketComparisonRecord) -> tuple[dict, list[list[dict]]]:
-    """The head row and the rows of the five child tables, without the id."""
+    """The head row and the rows of the child tables, without the id; the child
+    tables in the order ``put_market_comparison`` fills them."""
     head = {
         "attempt_id": str(record.attempt_id),
         "kind": record.kind,
@@ -413,6 +466,7 @@ def _comparison_rows(record: MarketComparisonRecord) -> tuple[dict, list[list[di
         "vendor_error": record.vendor_error,
     }
     results, legs, options, pages, offers = [], [], [], [], []
+    roundtrips, roundtrip_pages, roundtrip_offers = [], [], []
     for market in record.markets:
         results.append(
             {
@@ -453,33 +507,25 @@ def _comparison_rows(record: MarketComparisonRecord) -> tuple[dict, list[list[di
                         "selected": int(position == leg.selected_position),
                     }
                 )
-            for page in leg.pages:
-                pages.append(
-                    {
-                        **key,
-                        "page_no": page.page_no,
-                        "finished_at": _seconds(page.finished_at),
-                        "outcome": page.outcome,
-                        "error": page.error,
-                    }
-                )
-                for position, offer in enumerate(page.offers):
-                    offers.append(
-                        {
-                            **key,
-                            "page_no": page.page_no,
-                            "position": position,
-                            "vendor": offer.vendor,
-                            "price": float(offer.price),
-                            "currency": offer.currency,
-                            "airline_direct": int(offer.airline_direct),
-                            "fare_name": offer.fare_name,
-                            "original_amount": offer.original_amount,
-                            "original_currency": offer.original_currency,
-                            "chosen": int((page.page_no, position) == leg.chosen),
-                        }
-                    )
-    return head, [results, legs, options, pages, offers]
+            leg_pages, leg_offers = _vendor_rows(key, leg)
+            pages += leg_pages
+            offers += leg_offers
+        if market.roundtrip is not None:
+            key = {"market": market.market}
+            roundtrips.append(
+                {
+                    **key,
+                    "vendor_status": market.roundtrip.vendor_status,
+                    "vendor_error": market.roundtrip.vendor_error,
+                }
+            )
+            ticket_pages, ticket_offers = _vendor_rows(key, market.roundtrip)
+            roundtrip_pages += ticket_pages
+            roundtrip_offers += ticket_offers
+    return head, [
+        *(results, legs, options, pages, offers),
+        *(roundtrips, roundtrip_pages, roundtrip_offers),
+    ]
 
 
 def _stored_fetch(row: sqlite3.Row) -> StoredFetch:
@@ -770,6 +816,9 @@ class FlightStore:
                     QUERIES.insert_market_shopping_options,
                     QUERIES.insert_market_vendor_pages,
                     QUERIES.insert_market_vendor_offers,
+                    QUERIES.insert_market_roundtrips,
+                    QUERIES.insert_market_roundtrip_pages,
+                    QUERIES.insert_market_roundtrip_offers,
                 )
                 for insert, rows in zip(inserts, children, strict=True):
                     if rows:

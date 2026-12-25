@@ -9,6 +9,7 @@ import {
   statusOf,
   totalLabel,
   usesShoppingFallback,
+  vendorAria,
   vendorLinks,
   vendorPagesLabel,
   winnerText,
@@ -127,6 +128,46 @@ test('the vendor column names every vendor with the amount it charges', () => {
   );
 });
 
+test('where the round-trip ticket wins, a row shows its price and vendors', () => {
+  const click = { url: 'https://www.google.com/travel/clk/f', fields: [] };
+  const sold = (vendor) => ({
+    confirmed: {
+      status: 'full',
+      offers: [{ vendor, original: null, click: { ...click } }],
+    },
+  });
+  // No vendor sells the return flight alone, so Google's price counts for it.
+  const row = {
+    ...market,
+    outbound: sold('Opodo'),
+    return: { confirmed: { status: 'partial', offers: [] } },
+    confirmation_status: 'partial',
+    roundtrip: sold('Kiwi'),
+    best_total: 150,
+    one_ticket: true,
+  };
+
+  assert.equal(totalLabel(row, 'EUR'), '€150 · round-trip ticket');
+  assert.equal(usesShoppingFallback(row), false);
+  const links = vendorLinks(row);
+  assert.deepEqual(
+    links.map((link) => link.label),
+    ['Kiwi'],
+  );
+  assert.match(
+    vendorAria(row, links[0]),
+    /^Kiwi.*round-trip ticket.*United States$/,
+  );
+
+  const separate = { ...row, best_total: 160, one_ticket: false };
+  assert.equal(totalLabel(separate, 'EUR'), '€160');
+  assert.equal(usesShoppingFallback(separate), true);
+  assert.deepEqual(
+    vendorLinks(separate).map((link) => link.label),
+    ['Opodo'],
+  );
+});
+
 test('the duration of a run reads as a range in steps of five minutes', () => {
   // A pair in all markets: 378 pages, 2.75 s apart, without and with the start.
   assert.equal(estimateDuration(1040), '15–30 minutes');
@@ -155,11 +196,16 @@ test('progress follows the phase the server reports', () => {
     phase: 'searching',
     search: { done: 3, total: 9 },
     vendors: { done: 1, total: 6 },
+    roundtrips: { done: 2, total: 5 },
   };
   assert.deepEqual(progressOf(comparison), { done: 3, total: 9 });
   assert.deepEqual(progressOf({ ...comparison, phase: 'vendors' }), {
     done: 1,
     total: 6,
+  });
+  assert.deepEqual(progressOf({ ...comparison, phase: 'roundtrip' }), {
+    done: 2,
+    total: 5,
   });
 });
 

@@ -139,11 +139,13 @@ The job searches the own market (`SearchSettings.country`) alone first, then the
 others, each with one-way searches at the departure hour through
 `fli_api.detail_results`, never from the cache, and matches the same physical
 flights. For these it reads the vendor prices from Google's booking pages in an
-offscreen Chrome (`booking_browser.py`; pace, reloads and stop rules: [ADR
-0015](adr/0015-browser-ota-vendor-prices.md)). Markets rank by their cheapest
-vendor total, or by the shopping price where no vendor has one. With the cache
-on, the result, also of a cancelled or failed run, goes in one transaction to
-tables of its own ([schema](../src/flight_search/sql/migrations/), [ADR
+offscreen Chrome (`booking_browser.py`), and last those of one round-trip ticket
+for the own and the cheapest markets; pace, reloads and stop rules: [ADR
+0015](adr/0015-browser-ota-vendor-prices.md). Markets rank by
+`MarketResult.best_total`, the lower of the round-trip ticket and separate
+tickets. With the cache on, the result, also of a cancelled or failed run, goes
+in one transaction to tables of its own
+([schema](../src/flight_search/sql/migrations/), [ADR
 0017](adr/0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md)); a
 failed write sets `history_save_failed` in the comparison state.
 

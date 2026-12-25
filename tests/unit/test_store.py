@@ -37,6 +37,7 @@ from market_records import (
     UNREACHABLE,
     comparison,
     oneway_comparison,
+    round_trip_comparison,
     with_leg,
 )
 
@@ -244,7 +245,7 @@ def test_a_market_history_of_version_1_keeps_its_offers_without_an_original_amou
         )
 
     flight_store = open_store(tmp_path, ttl=HOUR)
-    flight_store.put_market_comparison(oneway_comparison())
+    flight_store.put_market_comparison(round_trip_comparison())
     flight_store.close()
 
     assert query(tmp_path, "PRAGMA user_version") == [(len(store.MIGRATIONS),)]
@@ -253,10 +254,11 @@ def test_a_market_history_of_version_1_keeps_its_offers_without_an_original_amou
         "SELECT vendor, price, currency, chosen, original_amount, original_currency"
         " FROM market_vendor_offer WHERE comparison_id = 1 ORDER BY position",
     ) == [("Opodo", 99.0, "EUR", 0, None, None), ("Kiwi", 90.0, "EUR", 1, None, None)]
-    assert query(tmp_path, "SELECT attempt_id FROM market_comparison ORDER BY id") == [
-        ("old",),
-        (str(ATTEMPT),),
-    ]
+    assert query(
+        tmp_path,
+        "SELECT c.attempt_id, r.market FROM market_comparison c"
+        " LEFT JOIN market_roundtrip r ON r.comparison_id = c.id ORDER BY c.id",
+    ) == [("old", None), (str(ATTEMPT), "DE")]
 
 
 def test_open_waits_for_a_migration_in_progress_and_runs_no_step_twice(tmp_path):
@@ -526,6 +528,40 @@ def test_a_comparison_is_kept_with_every_answer_page_and_offer(
     assert [(*row[:7], market_flight(row[7])) for row in stored] == options
     [kept] = query(tmp_path, "SELECT target_out, target_ret FROM market_comparison")
     assert [market_flight(payload) for payload in kept] == targets
+
+
+def test_a_round_trip_ticket_is_kept_with_every_load_and_offer(flight_store, tmp_path):
+    """Beside the separate tickets, for the market that was checked; the kept
+    ranking total is that of the better ticket."""
+    flight_store.put_market_comparison(round_trip_comparison())
+
+    totals = "market, confirmed_total, ranking_total"
+    assert query(tmp_path, f"SELECT {totals} FROM market_result ORDER BY 1") == [
+        ("DE", 190.0, 170.0),
+        ("US", None, None),
+    ]
+    assert query(
+        tmp_path, "SELECT market, vendor_status, vendor_error FROM market_roundtrip"
+    ) == [("DE", "full", None)]
+    assert query(
+        tmp_path,
+        "SELECT market, page_no, finished_at, outcome, error"
+        " FROM market_roundtrip_page ORDER BY page_no",
+    ) == [
+        ("DE", 1, READ, "parsed", None),
+        ("DE", 2, READ, "parsed", None),
+        ("DE", 3, READ, "failed", "RuntimeError: third context failed"),
+    ]
+    assert query(
+        tmp_path,
+        "SELECT market, page_no, position, vendor, price, currency, airline_direct,"
+        " fare_name, original_amount, original_currency, chosen"
+        " FROM market_roundtrip_offer ORDER BY page_no, position",
+    ) == [
+        ("DE", 1, 0, "TAP", 185.0, "EUR", 1, "Basic", None, None, 0),
+        ("DE", 2, 0, "Opodo", 175.0, "EUR", 0, None, None, None, 0),
+        ("DE", 2, 1, "Kiwi", 170.0, "EUR", 0, None, 146.0, "GBP", 1),
+    ]
 
 
 TABLES = (

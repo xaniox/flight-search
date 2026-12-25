@@ -23,9 +23,11 @@ import {
   isRanked,
   itineraryLines,
   legLabel,
+  marketLink,
   marketLinkAria,
   marketLinkLabel,
   missingFlightText,
+  phaseLabel,
   progressOf,
   stopLabel,
   totalLabel,
@@ -133,8 +135,10 @@ export default {
       vendorAria,
       itineraryLines,
       stopLabel,
+      marketLink,
       marketLinkLabel,
       marketLinkAria,
+      phaseLabel,
       deltaLabel,
       totalLabel,
       usesShoppingFallback,
@@ -241,15 +245,12 @@ export default {
       <template v-if="comparison">
         <p class="market-progress" aria-live="polite">
           <template v-if="comparison.status === 'running'">
-            <template v-if="comparison.phase === 'vendors'">
-              Vendor prices … {{ progress.done }}/{{ progress.total }}
-              <template v-if="comparison.passes > 1"
-                >· {{ comparison.passes }} passes</template
-              >
-            </template>
-            <template v-else>
-              Checking markets … {{ progress.done }}/{{ progress.total }}
-            </template>
+            {{ phaseLabel(comparison) }} … {{ progress.done }}/{{ progress.total
+            }}
+            <template
+              v-if="comparison.passes > 1 && comparison.phase !== 'searching'"
+              >· {{ comparison.passes }} passes</template
+            >
           </template>
           <template v-else-if="comparison.status === 'cancelled'"
             >cancelled</template
@@ -334,9 +335,8 @@ export default {
                 >Google price</span
               >
               <a
-                v-if="market.booking_url"
                 class="market-open"
-                :href="market.booking_url"
+                :href="marketLink(market)"
                 target="_blank"
                 rel="noopener noreferrer"
                 :aria-label="marketLinkAria(market)"

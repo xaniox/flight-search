@@ -9,6 +9,7 @@ because the reload rule, the pace and the choice of the vendor have many cases
 
 from __future__ import annotations
 
+from dataclasses import replace
 from itertools import pairwise
 from threading import Event
 from urllib.parse import parse_qs, urlsplit
@@ -27,16 +28,20 @@ from fake_markets import (
     make_item,
     offer,
     one_offer_per_answer,
+    option,
     unanswered_page,
     vendor_page,
 )
+from market_records import RETURN_DAY
 
-from flight_search import booking_browser
+from flight_search import booking_browser, links
 from flight_search.booking_browser import (
     BookingBrowser,
     BookingBrowserUnavailable,
+    BookingItem,
 )
 from flight_search.config import SearchSettings
+from flight_search.markets import Market
 
 FULL = (offer("Opodo", 134.0), offer("Kiwi", 120.0), offer("eDreams", 150.0))
 # As long as a full list, but without a vendor beside the airline.
@@ -286,6 +291,39 @@ def test_the_booking_page_of_the_market_is_opened_and_all_its_responses_are_read
     asked = parse_qs(urlsplit(url).query)
     assert "tfs" in asked
     assert (asked["gl"], asked["curr"], asked["hl"]) == (["GB"], ["EUR"], ["en-GB"])
+
+
+def test_two_flights_of_one_ticket_open_one_page_for_the_round_trip(monkeypatch):
+    """Two pages would give the prices of two separate tickets."""
+    monkeypatch.setattr(booking_browser, "parse_booking_options", one_offer_per_answer)
+    clock = VirtualClock()
+    opened = []
+
+    def new_page():
+        opened.append(vendor_page(clock))
+        return opened[-1]
+
+    settings = SearchSettings(currency="EUR", language="en-GB")
+    outbound = option(number="100")
+    inbound = option(RETURN_DAY, origin="LIS", destination="FRA", number="101")
+    ticket = BookingItem(Market("GB", "United Kingdom"), (outbound, inbound))
+    reported = []
+
+    BookingBrowser(
+        settings,
+        settle=0,
+        browser_factory=FakeFactory(FakeBrowser(new_page)),
+        pause=clock.pause,
+    ).price_many(
+        [ticket],
+        cancel=Event(),
+        progress=lambda item, booking: reported.append((item, booking.status)),
+    )
+
+    assert reported == [(ticket, "full")]
+    [page] = opened
+    in_britain = replace(settings, country="GB")
+    assert page.opened == [links.itinerary_url(outbound, inbound, in_britain)]
 
 
 # --- The pace of the pages ----------------------------------------------------

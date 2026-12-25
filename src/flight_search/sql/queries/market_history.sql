@@ -41,3 +41,19 @@ INSERT INTO market_vendor_offer (comparison_id, market, direction, page_no, posi
 VALUES (:comparison_id, :market, :direction, :page_no, :position, :vendor,
         :price, :currency, :airline_direct, :fare_name,
         :original_amount, :original_currency, :chosen);
+
+-- name: insert_market_roundtrips*!
+INSERT INTO market_roundtrip (comparison_id, market, vendor_status, vendor_error)
+VALUES (:comparison_id, :market, :vendor_status, :vendor_error);
+
+-- name: insert_market_roundtrip_pages*!
+INSERT INTO market_roundtrip_page (comparison_id, market, page_no, finished_at, outcome, error)
+VALUES (:comparison_id, :market, :page_no, :finished_at, :outcome, :error);
+
+-- name: insert_market_roundtrip_offers*!
+INSERT INTO market_roundtrip_offer (comparison_id, market, page_no, position, vendor,
+                                    price, currency, airline_direct, fare_name,
+                                    original_amount, original_currency, chosen)
+VALUES (:comparison_id, :market, :page_no, :position, :vendor,
+        :price, :currency, :airline_direct, :fare_name,
+        :original_amount, :original_currency, :chosen);

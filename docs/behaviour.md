@@ -204,13 +204,17 @@ a new search in the same mode. A refresh needs the cache.
 **Compare markets** prices one exact itinerary in every Google Flights market.
 It first finds the exact flights in each market's shopping results, then opens
 each eligible market's booking page in an offscreen **headful** Chrome and
-reads the OTA/vendor prices ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)).
+reads the OTA/vendor prices of each flight as a separate ticket ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)).
 
 - **Needs** Chrome or `uv run playwright install chromium`, a desktop display,
   and no headless browser. A small strip of its windows may stay visible in a
   corner of the screen.
 - **Adults** chooses the number of adults priced; it starts at the search's
   count.
+- **One ticket or two.** For a pair, your market and up to ten markets that
+  separate tickets make cheaper also get the price of one round-trip ticket. A
+  market ranks by the better of the two; at the same total, markets with a
+  vendor that charges your currency come first.
 - **Cost.** **Thorough** loads every booking page twice and takes about twice
   as long. The dialog estimates the shopping requests, the booking pages and
   the time, and warns above `--max-requests`, but starts anyway when asked.

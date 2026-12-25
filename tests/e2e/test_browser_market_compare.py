@@ -92,12 +92,12 @@ def test_a_pair_comparison_runs_as_chosen_and_stays_reachable(page: Page, app_ur
     without vendor price and reopens from the notice after closing."""
     search(page, app_url)
     dialog = open_comparison(page.locator("#pairs").get_by_role("article").first)
-    expect(dialog).to_contain_text("≈ 6–12 vendor pages")
+    expect(dialog).to_contain_text("≈ 9–18 vendor pages")
 
     dialog.get_by_label("Adults").select_option("2")
     dialog.get_by_label("Thorough").check()
     expect(dialog).to_contain_text("≈ 6 search requests for 2 adults")
-    expect(dialog).to_contain_text("≈ 12 vendor pages")
+    expect(dialog).to_contain_text("≈ 18 vendor pages")
     expect(dialog).to_contain_text("2 passes")
 
     dialog.get_by_role("button", name="Start comparison").click()

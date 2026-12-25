@@ -84,7 +84,14 @@ def booked(*offers: VendorOffer) -> BrowserBooking:
     )
 
 
+# A booking page that loaded without an offer to compare.
+NO_PRICE = BrowserBooking("partial")
+
+
 class FakeBookingBrowser:
+    """Every flight costs 80; a round-trip ticket, both flights of an item on one
+    page, has no price."""
+
     def __init__(self, settings, **options):
         self.settings = settings
         self.options = options
@@ -96,19 +103,23 @@ class FakeBookingBrowser:
     def price_many(self, items, *, cancel, progress):
         bookings = []
         for item in items:
-            booking = self.booking()
+            booking = self.booking() if len(item.options) == 1 else NO_PRICE
             bookings.append(booking)
             progress(item, booking)
         return bookings
 
 
 def opened_browsers(
-    monkeypatch, book=lambda item, booking: booking
+    monkeypatch,
+    book=lambda item, booking: booking,
+    round_trip=lambda item: NO_PRICE,
 ) -> list[FakeBookingBrowser]:
     """Every booking browser the server opens from now on, with its ``items``.
 
     ``book(item, booking)`` gives the vendor's answer for one flight in one
     market, by default the full confirmation it gets; it may raise.
+    ``round_trip(item)`` gives the answer for the common ticket of both flights,
+    by default one without a price.
     """
     opened = []
 
@@ -122,7 +133,10 @@ def opened_browsers(
                 if cancel.is_set():
                     break
                 self.items.append(item)
-                progress(item, book(item, self.booking()))
+                if len(item.options) == 1:
+                    progress(item, book(item, self.booking()))
+                else:
+                    progress(item, round_trip(item))
 
     monkeypatch.setattr(market_compare, "BookingBrowser", OpenedBookingBrowser)
     return opened
@@ -131,8 +145,9 @@ def opened_browsers(
 def answered_booking_pages(monkeypatch, answer: Callable[[BookingItem], str]) -> None:
     """The real booking browser over pages that Google answers with ``answer``.
 
-    ``answer(item)`` is the body of the booking answer for one flight in one
-    market (``google_rows.booking_answer``), the same for every load.
+    ``answer(item)`` is the body of the booking answer for one flight or one
+    round-trip ticket in one market (``google_rows.booking_answer``), the same for
+    every load.
     """
 
     async def loader(page, item, timeout):
@@ -148,6 +163,11 @@ def answered_booking_pages(monkeypatch, answer: Callable[[BookingItem], str]) ->
         )
 
     monkeypatch.setattr(market_compare, "BookingBrowser", browser)
+
+
+def asked_pages(browsers: list[FakeBookingBrowser]) -> list[BookingItem]:
+    """The booking pages all ``browsers`` were asked for, in their order."""
+    return [item for browser in browsers for item in browser.items]
 
 
 def searched_client(
@@ -215,7 +235,7 @@ def chosen_oneway(result):
 
 
 def make_item(code="DE") -> BookingItem:
-    return BookingItem(Market(code, code), option(operating=None, price=50.0))
+    return BookingItem(Market(code, code), (option(operating=None, price=50.0),))
 
 
 def offer(vendor="Opodo", price=134.0, currency="EUR", direct=False, **fields: Any):

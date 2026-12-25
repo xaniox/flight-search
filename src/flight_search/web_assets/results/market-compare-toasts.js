@@ -4,7 +4,7 @@ import {
   sameComparisonTarget,
   useStore,
 } from '../store.js';
-import { progressOf, winnerText } from '../market-compare.js';
+import { phaseLabel, progressOf, winnerText } from '../market-compare.js';
 
 // One notice per run with a market comparison while its dialog is closed
 // (ADR 0015): progress and cancel while it runs, the winner or the final
@@ -33,6 +33,7 @@ export default {
       toasts,
       dismiss,
       winnerText,
+      phaseLabel,
       progress: progressOf,
       cancel: (toast) => cancelMarketCompare(store, toast.run),
       show: (toast) =>
@@ -44,15 +45,9 @@ export default {
       <div v-for="toast in toasts" :key="toast.id" class="toast">
         <template v-if="toast.comparison.status === 'running'">
           <span
-            ><strong>Market comparison</strong> ·
-            <template v-if="toast.comparison.phase === 'vendors'">
-              Vendor prices … {{ progress(toast.comparison).done }}/{{
-              progress(toast.comparison).total }}
-            </template>
-            <template v-else>
-              Checking markets … {{ progress(toast.comparison).done }}/{{
-              progress(toast.comparison).total }}
-            </template>
+            ><strong>Market comparison</strong> · {{
+            phaseLabel(toast.comparison) }} … {{ progress(toast.comparison).done
+            }}/{{ progress(toast.comparison).total }}
           </span>
           <progress
             :value="progress(toast.comparison).done"

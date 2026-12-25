@@ -295,6 +295,7 @@ class _SearchRun:
                 "phase": "searching",
                 "search": {"done": 0, "total": total},
                 "vendors": {"done": 0, "total": 0},
+                "roundtrips": {"done": 0, "total": 0},
                 "vendor_requests": vendor_requests,
                 "estimated_seconds": estimated_seconds,
                 "passes": passes,
@@ -309,15 +310,12 @@ class _SearchRun:
             return cancel
 
     def comparison_phase(self, phase: str, done: int, total: int) -> None:
-        """Record the progress of the shopping or vendor phase."""
+        """Record the progress of one phase of the comparison."""
         with self._lock:
             if self.comparison is None or self.comparison["status"] != "running":
                 return
             self.comparison["phase"] = phase
-            if phase == "searching":
-                self.comparison["search"] = {"done": done, "total": total}
-            elif phase == "vendors":
-                self.comparison["vendors"] = {"done": done, "total": total}
+            self.comparison[_PHASE_PROGRESS[phase]] = {"done": done, "total": total}
 
     def comparison_update(self, market: dict) -> None:
         """Replace the row of the same market, or append a new market."""
@@ -519,6 +517,14 @@ def _close_store(store: FlightStore) -> str | None:
 
 def _error_text(exc: BaseException) -> str:
     return str(exc) or type(exc).__name__
+
+
+#: The field of the comparison state that holds the progress of each phase.
+_PHASE_PROGRESS = {
+    "searching": "search",
+    "vendors": "vendors",
+    "roundtrip": "roundtrips",
+}
 
 
 def _estimated_seconds(vendor_requests: int) -> int:
