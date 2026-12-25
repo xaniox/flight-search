@@ -98,9 +98,13 @@ export const vendorPagesLabel = (estimate) =>
     ? `${estimate.vendor_requests}–${estimate.vendor_requests_max}`
     : String(estimate.vendor_requests);
 
+// A range in steps of five minutes: the estimate knows only the usual pauses,
+// while second loads and brakes after unanswered pages can add about 60 %.
 export function estimateDuration(seconds) {
-  const minutes = Math.max(1, Math.round((seconds ?? 0) / 60));
-  return countLabel(minutes, 'minute', 'minutes');
+  const inSteps = (value, round) => 5 * round(value / 60 / 5);
+  const low = inSteps(seconds, Math.floor);
+  const high = inSteps(seconds * 1.6, Math.ceil);
+  return low ? `${low}–${high} minutes` : `up to ${high} minutes`;
 }
 
 export const progressOf = (comparison) =>

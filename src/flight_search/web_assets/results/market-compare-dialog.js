@@ -213,7 +213,7 @@ export default {
         'adult', 'adults') }}<template v-if="dialog.estimate.over_limit">
           (above the request limit)</template
         >
-        · ≈ {{ vendorPagesLabel(dialog.estimate) }} vendor pages · about {{
+        · ≈ {{ vendorPagesLabel(dialog.estimate) }} vendor pages · {{
         estimateDuration(dialog.estimate.estimated_seconds) }}
         <template v-if="dialog.estimate.passes > 1"> · 2 passes</template>
       </p>
@@ -221,19 +221,19 @@ export default {
         Requests are being estimated …
       </p>
       <p class="muted market-note">
-        An offscreen Chrome window (not headless) opens the booking page of
-        every eligible market; this takes several minutes. Pages with an
-        incomplete vendor list are reloaded once, which can reveal more or
-        cheaper OTAs and make the run longer. If a vendor page fails, the row
-        falls back to the Google shopping price and is marked. A comparison
-        sends many requests from your IP; Google may answer with an
-        unusual-traffic page or block that address for a while, which also
-        affects normal Google use. Google can personalise prices by IP; the
-        cheapest market may require a local billing address or payment method.
-        Prices move while the comparison runs. “Not seen” means not on the
-        single returned page, not that the flight is not sold. Card-issuer
-        foreign-exchange fees, local taxes or payment restrictions can make the
-        cheapest price impractical.
+        An offscreen Chrome window (not headless) opens the booking pages of
+        every eligible market one after the other, with pauses so that Google
+        answers them. Pages with an incomplete vendor list are loaded once more
+        at the end, which can reveal more or cheaper OTAs and make the run
+        longer. If a vendor page fails, the row falls back to the Google
+        shopping price and is marked. A comparison sends many requests from your
+        IP; Google may answer with an unusual-traffic page or block that address
+        for a while, which also affects normal Google use. Google can
+        personalise prices by IP; the cheapest market may require a local
+        billing address or payment method. Prices move while the comparison
+        runs. “Not seen” means not on the single returned page, not that the
+        flight is not sold. Card-issuer foreign-exchange fees, local taxes or
+        payment restrictions can make the cheapest price impractical.
       </p>
 
       <template v-if="comparison">
