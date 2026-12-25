@@ -51,11 +51,9 @@ from flight_search.markets import Market, load_markets
 from flight_search.windows import HourBounds
 
 
-def ranking(comparison) -> list[tuple[str, float | None]]:
-    """Each market in the order of the table with its savings."""
-    return [
-        (market["code"], market["delta_to_current"]) for market in comparison["markets"]
-    ]
+def ranking(comparison) -> list[tuple[str, float]]:
+    """Each market in the order of the result with what it costs."""
+    return [(market["code"], market["best_total"]) for market in comparison["markets"]]
 
 
 # --- The result --------------------------------------------------------------
@@ -83,10 +81,14 @@ def test_the_cheapest_vendor_total_wins_and_ranks_the_markets(monkeypatch, tmp_p
     comparison = wait_for_comparison(client, path, "done")
 
     assert comparison["winner"] == "US"
-    assert ranking(comparison) == [("US", -20.0), ("DE", 0.0)]
+    assert ranking(comparison) == [("US", 140.0), ("DE", 160.0)]
     us, de = comparison["markets"]
-    assert (us["total"], de["total"]) == (pair["total"] + 20.0, pair["total"])
-    assert (us["confirmed_total"], de["confirmed_total"]) == (140.0, 160.0)
+    google_total = {
+        row["code"]: row["outbound"]["price"] + row["return"]["price"]
+        for row in (us, de)
+    }
+    assert google_total == {"US": pair["total"] + 20.0, "DE": pair["total"]}
+    assert (us["best_total"], de["best_total"]) == (140.0, 160.0)
     # Each market has its own link to Google.
     links = [row["roundtrip"]["booking_url"] for row in (us, de)]
     assert [parse_qs(urlsplit(link).query)["gl"] for link in links] == [["US"], ["DE"]]
@@ -97,7 +99,10 @@ def test_the_cheapest_vendor_total_wins_and_ranks_the_markets(monkeypatch, tmp_p
         "SELECT market, sum(price * selected), sum(selected), count(*) > 2"
         " FROM market_shopping_option GROUP BY market ORDER BY market",
     )
-    assert chosen == [("DE", de["total"], 2, 1), ("US", us["total"], 2, 1)]
+    assert chosen == [
+        ("DE", google_total["DE"], 2, 1),
+        ("US", google_total["US"], 2, 1),
+    ]
 
 
 def test_a_comparison_asks_each_market_once_per_flight_as_estimated(
@@ -218,8 +223,7 @@ def test_only_a_market_that_sells_every_flight_in_the_currency_is_ranked(monkeyp
     comparison = wait_for_comparison(client, path, "done")
 
     assert [
-        (row["code"], row["status"], row["ranking_total"])
-        for row in comparison["markets"]
+        (row["code"], row["status"], row["best_total"]) for row in comparison["markets"]
     ] == [
         ("US", "priced", 1.0 + pair["return"]["price"]),
         ("DE", "priced", pair["total"]),
@@ -264,7 +268,9 @@ def test_without_vendor_prices_the_google_prices_rank_the_markets(
     assert comparison["error"] is None
     assert comparison["vendor_error"] == message
     assert comparison["winner"] == "US"
-    assert ranking(comparison) == [("US", -20.0), ("DE", 0.0)]
+    pair = result["pairs"][0]
+    total = pair["outbound"]["price"] + pair["return"]["price"]
+    assert ranking(comparison) == [("US", total - 20.0), ("DE", total)]
     # Without a cache there is no history that could fail.
     assert "history_save_failed" not in comparison
 
@@ -451,9 +457,10 @@ def test_the_comparison_targets_the_flights_of_the_chosen_card(
         [len(flights) == 1] * 2
     )
     # Every page of the fake sells its flight for 80.
-    assert {row["code"]: row["confirmed_total"] for row in comparison["markets"]} == {
-        code: 80.0 * len(legs) for code in ("DE", "US")
-    }
+    assert {
+        row["code"]: (row["checked"], row["best_total"])
+        for row in comparison["markets"]
+    } == {code: (True, 80.0 * len(legs)) for code in ("DE", "US")}
 
 
 @pytest.mark.parametrize(
@@ -613,7 +620,11 @@ def test_a_throttled_search_stops_and_keeps_the_prices_it_has(
     assert comparison["shopping_error"]
     assert len(recorder.calls) == 2 * asked
     assert len(comparison["markets"]) == asked
-    ranked = [market["code"] for market in comparison["markets"] if market["ranked"]]
+    ranked = [
+        market["code"]
+        for market in comparison["markets"]
+        if market["best_total"] is not None
+    ]
     assert ranked == [code for code in MANY_CODES[:asked] if code not in failing]
     assert browsers == []
 
@@ -639,7 +650,7 @@ def test_too_many_failing_vendor_pages_end_the_vendor_phase(monkeypatch):
     assert len(browser.items) == 2 * TOLERATED_PAGES + 1
     assert comparison["vendor_error"]
     assert len(comparison["markets"]) == len(MANY_MARKETS)
-    confirmed = [row["code"] for row in comparison["markets"] if row["confirmed_total"]]
+    confirmed = [row["code"] for row in comparison["markets"] if row["checked"]]
     assert confirmed == MANY_CODES[1:TOLERATED_PAGES:2]
 
 
@@ -675,5 +686,5 @@ def test_eight_pages_in_a_row_without_an_answer_end_the_vendor_phase(monkeypatch
     assert len(pages) == 2 + 8
     assert comparison["vendor_error"]
     assert len(comparison["markets"]) == len(MANY_MARKETS)
-    confirmed = [row["code"] for row in comparison["markets"] if row["confirmed_total"]]
+    confirmed = [row["code"] for row in comparison["markets"] if row["checked"]]
     assert confirmed == MANY_CODES[:1]

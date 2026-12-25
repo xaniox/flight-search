@@ -13,13 +13,14 @@ import logging
 import os
 import sqlite3
 import threading
-from collections.abc import Callable, Collection, Generator, Sequence
+from collections import defaultdict
+from collections.abc import Callable, Collection, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 import aiosql
@@ -302,7 +303,8 @@ class MarketVendorCheckRecord:
 class MarketLegRecord(MarketVendorCheckRecord):
     """One direction of a market: the shopping answer and the vendor check.
 
-    ``selected_position`` points into ``options``.
+    ``selected_position`` points into ``options``, the whole answer when the
+    record is written; one read back holds the selected option alone.
     """
 
     direction: Direction
@@ -528,10 +530,150 @@ def _comparison_rows(record: MarketComparisonRecord) -> tuple[dict, list[list[di
     ]
 
 
+def _moment(seconds: int) -> datetime:
+    return datetime.fromtimestamp(seconds, UTC)
+
+
+def _stored_checks(
+    checks: Sequence[sqlite3.Row],
+    pages: Sequence[sqlite3.Row],
+    offers: Sequence[sqlite3.Row],
+    *key: str,
+) -> dict[tuple, dict[str, Any]]:
+    """The fields of each stored vendor check, by its ``key`` columns."""
+
+    def of(row: sqlite3.Row) -> tuple:
+        return tuple(row[column] for column in key)
+
+    page_offers: dict[tuple, list[MarketVendorOfferRecord]] = defaultdict(list)
+    chosen: dict[tuple, tuple[int, int]] = {}
+    for row in offers:
+        page_offers[*of(row), row["page_no"]].append(
+            MarketVendorOfferRecord(
+                vendor=row["vendor"],
+                price=row["price"],
+                currency=row["currency"],
+                airline_direct=bool(row["airline_direct"]),
+                fare_name=row["fare_name"],
+                original_amount=row["original_amount"],
+                original_currency=row["original_currency"],
+            )
+        )
+        if row["chosen"]:
+            chosen[of(row)] = (row["page_no"], row["position"])
+    check_pages: dict[tuple, list[MarketVendorPageRecord]] = defaultdict(list)
+    for row in pages:
+        check_pages[of(row)].append(
+            MarketVendorPageRecord(
+                page_no=row["page_no"],
+                finished_at=_moment(row["finished_at"]),
+                outcome=row["outcome"],
+                offers=tuple(page_offers[*of(row), row["page_no"]]),
+                error=row["error"],
+            )
+        )
+    return {
+        of(row): {
+            "vendor_status": row["vendor_status"],
+            "vendor_error": row["vendor_error"],
+            "pages": tuple(check_pages[of(row)]),
+            "chosen": chosen.get(of(row)),
+        }
+        for row in checks
+    }
+
+
+def _stored_comparison(
+    head: sqlite3.Row, read: Callable[[Any], list[sqlite3.Row]]
+) -> MarketComparisonRecord:
+    """The comparison of a head row; ``read`` gives its rows of one query.
+
+    Raises ValueError or TypeError for a payload or settings this code cannot
+    read.
+    """
+    target_ret = head["target_ret"]
+    record = MarketComparisonRecord(
+        attempt_id=UUID(head["attempt_id"]),
+        kind=head["kind"],
+        status=head["status"],
+        thorough=bool(head["thorough"]),
+        started_at=_moment(head["started_at"]),
+        finished_at=_moment(head["finished_at"]),
+        planned_markets=head["planned_markets"],
+        settings=SearchSettings(**json.loads(head["settings"])),
+        out_day=date.fromisoformat(head["out_day"]),
+        ret_day=date.fromisoformat(head["ret_day"]) if head["ret_day"] else None,
+        target_out=OPTION_ADAPTER.validate_json(head["target_out"]),
+        target_ret=OPTION_ADAPTER.validate_json(target_ret) if target_ret else None,
+        markets=(),
+        error=head["error"],
+        shopping_error=head["shopping_error"],
+        vendor_error=head["vendor_error"],
+    )
+    selected = {
+        (row["market"], row["direction"]): OPTION_ADAPTER.validate_json(row["payload"])
+        for row in read(QUERIES.selected_market_options_of)
+    }
+    leg_rows = read(QUERIES.market_legs_of)
+    checks = _stored_checks(
+        leg_rows,
+        read(QUERIES.market_vendor_pages_of),
+        read(QUERIES.market_vendor_offers_of),
+        "market",
+        "direction",
+    )
+    legs: dict[str, list[MarketLegRecord]] = defaultdict(list)
+    for row in leg_rows:
+        key = (row["market"], row["direction"])
+        legs[row["market"]].append(
+            MarketLegRecord(
+                **checks[key],
+                direction=row["direction"],
+                departure_hour=row["departure_hour"],
+                shopping_fetch_state=row["shopping_fetch_state"],
+                shopping_finished_at=(
+                    None
+                    if row["shopping_finished_at"] is None
+                    else _moment(row["shopping_finished_at"])
+                ),
+                shopping_status=row["shopping_status"],
+                shopping_error=row["shopping_error"],
+                options=(selected[key],) if key in selected else (),
+                selected_position=0 if key in selected else None,
+            )
+        )
+    roundtrips = _stored_checks(
+        read(QUERIES.market_roundtrips_of),
+        read(QUERIES.market_roundtrip_pages_of),
+        read(QUERIES.market_roundtrip_offers_of),
+        "market",
+    )
+    markets = tuple(
+        MarketResultRecord(
+            market=row["market"],
+            name=row["name"],
+            status=row["status"],
+            shopping_total=row["shopping_total"],
+            confirmed_total=row["confirmed_total"],
+            ranking_total=row["ranking_total"],
+            confirmation_status=row["confirmation_status"],
+            vendor_eligible=bool(row["vendor_eligible"]),
+            legs=tuple(legs[row["market"]]),
+            roundtrip=(
+                MarketVendorCheckRecord(**roundtrips[(row["market"],)])
+                if (row["market"],) in roundtrips
+                else None
+            ),
+        )
+        for row in read(QUERIES.market_results_of)
+    )
+    return replace(record, markets=markets)
+
+
 def _stored_fetch(row: sqlite3.Row) -> StoredFetch:
     return StoredFetch(
         fetch_id=row["fetch_id"],
-        fetched_at=datetime.fromtimestamp(row["fetched_at"], UTC),
+        fetched_at=_moment(row["fetched_at"]),
         option_count=row["option_count"],
     )
 
@@ -791,7 +933,7 @@ class FlightStore:
     # --- market history ---------------------------------------------------------
 
     def put_market_comparison(self, record: MarketComparisonRecord) -> None:
-        """Append one market comparison in one transaction; never read back.
+        """Append one market comparison in one transaction.
 
         Inactive, the store writes nothing and checks nothing. Active, it
         raises ``ValueError`` for a structurally invalid record before
@@ -826,6 +968,43 @@ class FlightStore:
                             connection,
                             [{**row, "comparison_id": comparison_id} for row in rows],
                         )
+
+    def market_comparisons(
+        self, origin: str, destination: str, out_day: date, ret_day: date | None
+    ) -> Iterator[MarketComparisonRecord]:
+        """The comparisons of one route and its days, the newest first.
+
+        ``ret_day`` is None for one-way comparisons. Each is read when it is
+        asked for; one this code cannot read is left out.
+        """
+
+        def rows(query: Any, **values: Any) -> list[sqlite3.Row]:
+            with self._lock:
+                if self._connection is None:
+                    return []
+                with self._errors():
+                    return list(query(self._connection, **values))
+
+        for head in rows(
+            QUERIES.market_comparisons,
+            origin=origin,
+            destination=destination,
+            out_day=out_day.isoformat(),
+            ret_day=ret_day.isoformat() if ret_day else None,
+            min_format=MIN_READABLE_FORMAT,
+        ):
+            try:
+                record = _stored_comparison(
+                    head, partial(rows, comparison_id=head["id"])
+                )
+            except (TypeError, ValueError) as exc:
+                logger.debug(
+                    "Ignoring an unreadable market comparison (%s) · %d",
+                    type(exc).__name__,
+                    head["id"],
+                )
+                continue
+            yield record
 
     def close(self) -> None:
         with self._lock:

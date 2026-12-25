@@ -195,9 +195,9 @@ export function checkedTime(iso, timeZone) {
   }).format(new Date(iso));
 }
 
-// The time a price was cached, with day, month and 24-hour clock in
-// `timeZone`, the browser's own by default: `8 Dec 14:32`.
-export function cachedTime(fetchedAt, timeZone) {
+// Day, month, year and 24-hour clock of a moment in `timeZone`, the browser's
+// own by default.
+function momentParts(moment, timeZone) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat(locale, {
       timeZone,
@@ -208,11 +208,28 @@ export function cachedTime(fetchedAt, timeZone) {
       minute: '2-digit',
       hourCycle: 'h23',
     })
-      .formatToParts(new Date(fetchedAt))
+      .formatToParts(new Date(moment))
       .map(({ type, value }) => [type, value]),
   );
-  const month = months[Number(parts.month) - 1];
-  return `${Number(parts.day)} ${month} ${parts.hour}:${parts.minute}`;
+  return {
+    day: `${Number(parts.day)} ${months[Number(parts.month) - 1]}`,
+    year: parts.year,
+    time: `${parts.hour}:${parts.minute}`,
+  };
+}
+
+// The time a price was cached: `8 Dec 14:32`.
+export function cachedTime(fetchedAt, timeZone) {
+  const { day, time } = momentParts(fetchedAt, timeZone);
+  return `${day} ${time}`;
+}
+
+// The time a comparison was stored, with the year only when it is not the
+// current one: `25 Dec, 18:22`, `25 Dec 2025, 18:22`.
+export function storedTime(storedAt, timeZone) {
+  const { day, year, time } = momentParts(storedAt, timeZone);
+  const current = momentParts(Date.now(), timeZone).year;
+  return `${day}${year === current ? '' : ` ${year}`}, ${time}`;
 }
 
 // The title of a stale price's mark.

@@ -8,6 +8,7 @@ import {
   dateLabel,
   dateRange,
   money,
+  storedTime,
 } from './format.js';
 
 // The whole numbers of adults a comparison can price. Google Flights refuses a
@@ -179,10 +180,25 @@ export function resultView(comparison) {
 
 const ends = { done: 'Finished', cancelled: 'Cancelled', error: 'Failed' };
 
-// `Finished 18:22 · 189 markets · 1 adult`
+// The view of the dialog. `comparison` is the one of this session for the
+// chosen flights and adults, `stored` the earlier one the server offers for
+// them, `loading` while it has not answered, and `choosing` whether the user
+// went to the options, which then stay until a start.
+export function dialogView({ comparison, stored, choosing, loading = false }) {
+  if (comparison?.status === 'running') return 'running';
+  if (choosing) return 'options';
+  if (comparison) return comparison.stopped ? 'stopped' : 'result';
+  if (stored) return 'stored';
+  return loading ? 'loading' : 'options';
+}
+
+// `Finished 18:22 · 189 markets · 1 adult`, for a stored comparison
+// `From 25 Dec, 18:22 · …`
 export const endLine = (comparison, timeZone) =>
   [
-    `${ends[comparison.status]} ${checkedTime(comparison.checked_at, timeZone)}`,
+    comparison.stored_at
+      ? `From ${storedTime(comparison.stored_at, timeZone)}`
+      : `${ends[comparison.status]} ${checkedTime(comparison.checked_at, timeZone)}`,
     marketsLabel(comparison.markets.length),
     adultsLabel(comparison.target.adults),
   ].join(' · ');

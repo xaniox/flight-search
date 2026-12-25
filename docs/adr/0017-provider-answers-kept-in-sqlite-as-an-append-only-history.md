@@ -27,13 +27,14 @@ was lost: there was no price history to query. The market comparison
 5. **One rule decides what a search fetch still needs**, for run, lookups
    and estimate, so they agree; the estimate applies it without reading the
    stored flights, as the browser's live estimate runs on every form change.
-6. **The market comparison appends, never reads.** Its results, vendor
-   offers and raw answers go to tables of their own, so a market answer
-   never becomes a search hit. The history serves a later analysis of which
-   markets often offer good prices.
+6. **The market comparison reads only its own tables.** Its results, vendor
+   offers and raw answers go there, so a market answer never becomes a search
+   hit. The dialog shows the last complete comparison of the same flights
+   again, dated; without a usable cache it shows none. The history also serves
+   a later analysis of which markets often offer good prices.
 7. **The schema migrates in numbered steps**, so the history survives each
-   change. An enabled but unusable cache stops a run, an
-   estimate or a comparison before its first request, as a run without it
+   change. An enabled but unusable cache stops a run, a
+   search estimate or a comparison before its first request, as a run without it
    would send more requests; the file is never replaced automatically.
 
 ## Considered options

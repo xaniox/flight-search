@@ -30,6 +30,12 @@ from results_page import search
 pytestmark = pytest.mark.parametrize("app_url", [{"per_city": 1}], indirect=True)
 
 
+@pytest.fixture
+def app_options(tmp_path):
+    """With the cache on, as it is by default: it keeps the comparisons."""
+    return {"cache_enabled": True, "cache_dir": tmp_path / "cache"}
+
+
 @pytest.fixture(autouse=True)
 def fake_markets(monkeypatch):
     use_markets(monkeypatch)
@@ -85,6 +91,81 @@ def test_a_pair_comparison_leads_from_its_options_to_the_result_and_back(
     expect(title).to_be_focused()
     expect(dialog.get_by_label("Adults")).to_have_value("2")
     expect(thorough).to_be_checked()
+
+
+def test_a_comparison_opens_again_after_a_reload_until_the_user_compares_again(
+    page: Page, app_url: str
+):
+    """A long run is not lost with the page. It keeps no vendor links, so the
+    vendors are only named. The options stay open while the user changes the adults
+    and lead back to the stored comparison of the chosen number."""
+    search(page, app_url)
+    dialog = open_comparison(first_pair(page))
+    start_comparison(dialog)
+    expect(dialog).to_contain_text(
+        ended("Finished", "3 markets · 1 adult"), timeout=15_000
+    )
+
+    search(page, app_url)
+    open_comparison(first_pair(page))
+
+    stored = dialog.get_by_text(
+        re.compile(r"From \d{1,2} \w{3}, \d\d:\d\d · 3 markets · 1 adult")
+    )
+    expect(stored).to_be_visible()
+    america = market_rows(dialog, AMERICA)
+    vendor = vendor_name(1, thorough=False)
+    expect(america).to_contain_text("Aegean")
+    expect(america).to_contain_text(f"{vendor} · £17")
+    expect(america.get_by_role("button")).to_have_count(0)
+    to_google = re.compile(rf"Google Flights.*Outbound.*{AMERICA.name}")
+    expect(america.get_by_role("link", name=to_google)).to_be_visible()
+    expect(dialog).to_contain_text("Use Google to book a stored offer.")
+
+    dialog.get_by_role("button", name="Compare again").click()
+    start = dialog.get_by_role("button", name="Start comparison")
+    back = dialog.get_by_role("button", name="Back to stored comparison")
+    expect(back).to_be_visible()
+    adults = dialog.get_by_label("Adults")
+    adults.select_option("2")
+    expect(start).to_be_enabled()
+    expect(back).to_be_hidden()
+    adults.select_option("1")
+    expect(back).to_be_visible()
+    expect(start).to_be_visible()
+
+    back.click()
+    expect(stored).to_be_visible()
+    expect(dialog.get_by_role("heading", name="Market prices")).to_be_focused()
+
+
+def test_a_stored_comparison_opens_while_another_one_runs(
+    page: Page, app_url: str, monkeypatch, held_vendors
+):
+    """A run can take half an hour. Meanwhile only the start of another one has to
+    wait, and the options say for which flights."""
+    search(page, app_url)
+    pairs = page.locator("#pairs").get_by_role("article")
+    dialog = open_comparison(pairs.nth(1))
+    start_comparison(dialog)
+    expect(dialog).to_contain_text("Finished", timeout=15_000)
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    use_markets(monkeypatch, held=held_vendors)
+    open_comparison(pairs.nth(0))
+    start_comparison(dialog)
+    expect(step(dialog, "vendor prices")).to_be_visible(timeout=15_000)
+    dialog.get_by_role("button", name="Close", exact=True).click()
+
+    open_comparison(pairs.nth(1))
+
+    expect(dialog).to_contain_text("Use Google to book a stored offer.")
+    dialog.get_by_role("button", name="Compare again").click()
+    expect(dialog.get_by_role("status")).to_contain_text("already running for FRA → ")
+    start = dialog.get_by_role("button", name="Start comparison")
+    expect(start).to_be_disabled()
+    held_vendors.set()
+    expect(start).to_be_enabled(timeout=15_000)
+    expect(dialog.get_by_role("status")).to_be_hidden()
 
 
 def test_a_vendor_of_the_cheapest_market_opens_in_a_new_tab(page: Page, app_url: str):

@@ -9,6 +9,7 @@ import {
 import {
   cancelMarketCompare,
   closeMarketCompare,
+  comparisonInTheWay,
   sameComparisonTarget,
   setMarketCompareAdults,
   setMarketCompareThorough,
@@ -24,6 +25,7 @@ import {
 } from '../format.js';
 import {
   ADULT_COUNTS,
+  dialogView,
   endLine,
   estimateDuration,
   gapsOf,
@@ -98,8 +100,9 @@ const ComparisonSteps = {
 };
 
 // The dialog of one market comparison: its options, its progress, what is
-// missing in the own market, or its result. It stays mounted while the job
-// streams and only reads the run's comparison.
+// missing in the own market, or its result, also that of an earlier comparison
+// from the history. It stays mounted while the job streams and only reads the
+// run's comparison and the estimate.
 export default {
   name: 'MarketCompareDialog',
   components: {
@@ -113,19 +116,33 @@ export default {
     const element = ref(null);
     const title = ref(null);
     const dialog = store.marketDialog;
-    const comparison = computed(() => {
+    // The options stay until a start, also when the chosen adults have a result.
+    const choosing = ref(false);
+    // The way back from the options leads to the stored comparison, also past
+    // one of this session that was cancelled or failed.
+    const backToStored = ref(false);
+    const session = computed(() => {
       const current = store.runs[dialog.mode]?.comparison;
-      return current && sameComparisonTarget(current.target, dialog)
+      return current &&
+        !backToStored.value &&
+        sameComparisonTarget(current.target, dialog)
         ? current
         : null;
     });
-    // The options stay until a start, also when the chosen adults have a result.
-    const choosing = ref(!comparison.value);
-    const view = computed(() => {
-      if (comparison.value?.status === 'running') return 'running';
-      if (choosing.value || !comparison.value) return 'options';
-      return comparison.value.stopped ? 'stopped' : 'result';
-    });
+    const stored = computed(() => dialog.estimate?.stored ?? null);
+    const comparison = computed(() => session.value ?? stored.value);
+    const view = computed(() =>
+      dialogView({
+        comparison: session.value,
+        stored: stored.value,
+        choosing: choosing.value,
+        loading: !dialog.estimate && !dialog.error,
+      }),
+    );
+    const inTheWay = computed(() =>
+      comparisonInTheWay(store.runs[dialog.mode], dialog),
+    );
+    const ended = computed(() => ['result', 'stored'].includes(view.value));
     onMounted(() => element.value.showModal());
     watch(view, async () => {
       await nextTick();
@@ -146,7 +163,7 @@ export default {
       return code ? countryName(code) : null;
     });
     const subtitle = computed(() =>
-      view.value === 'result'
+      ended.value
         ? endLine(comparison.value)
         : [
             ...(own.value ? [own.value, 'Current market'] : []),
@@ -157,7 +174,9 @@ export default {
 
     async function start(options) {
       await startMarketCompare(store, options);
-      if (!dialog.error) choosing.value = false;
+      if (dialog.error) return;
+      choosing.value = false;
+      backToStored.value = false;
     }
     function chooseAgain() {
       const thorough = comparison.value.passes > 1;
@@ -165,10 +184,17 @@ export default {
         setMarketCompareThorough(store, thorough);
       choosing.value = true;
     }
+    function showStored() {
+      backToStored.value = true;
+      choosing.value = false;
+    }
     return {
       dialog,
       comparison,
+      stored,
       view,
+      inTheWay,
+      ended,
       target,
       own,
       subtitle,
@@ -204,19 +230,26 @@ export default {
       tripLabel,
       vendorPagesLabel,
       chooseAgain,
+      showStored,
       start: () => start(),
       startAllMarkets: () => start({ allMarkets: true }),
       close: () => closeMarketCompare(store),
       cancel: () => cancelMarketCompare(store),
-      setThorough: (value) => setMarketCompareThorough(store, value),
-      setAdults: (value) => setMarketCompareAdults(store, value),
+      setThorough: (value) => {
+        choosing.value = true;
+        setMarketCompareThorough(store, value);
+      },
+      setAdults: (value) => {
+        choosing.value = true;
+        setMarketCompareAdults(store, value);
+      },
     };
   },
   template: /* HTML */ `
     <dialog
       ref="element"
       class="market-dialog"
-      :class="{ wide: view === 'result' }"
+      :class="{ wide: ended }"
       aria-labelledby="market-dialog-title"
       @close="close"
     >
@@ -252,7 +285,9 @@ export default {
       <div class="market-body">
         <p v-if="dialog.error" class="error" role="alert">{{ dialog.error }}</p>
 
-        <template v-if="view === 'options' && !dialog.blocked">
+        <p v-if="view === 'loading'" class="muted">Loading …</p>
+
+        <template v-else-if="view === 'options'">
           <section class="market-panel">
             <h3 v-if="dialog.estimate">
               Compare {{ countLabel(dialog.estimate.markets, 'market',
@@ -310,6 +345,9 @@ export default {
             </p>
           </template>
           <p v-else-if="!dialog.error" class="muted">Estimating requests …</p>
+          <p v-if="inTheWay" class="warning" role="status">
+            A market comparison is already running for {{ inTheWay }}.
+          </p>
           <warning-bar>
             Google may temporarily block other searches from your IP address.
           </warning-bar>
@@ -383,7 +421,7 @@ export default {
           </p>
         </template>
 
-        <template v-else-if="view === 'result'">
+        <template v-else-if="ended">
           <div v-if="comparison.error || gaps.length" role="alert">
             <p v-if="comparison.error" class="error">{{ comparison.error }}</p>
             <warning-bar v-if="gaps.length">
@@ -394,12 +432,21 @@ export default {
         </template>
       </div>
 
-      <div v-if="!dialog.blocked" class="market-foot">
+      <div v-if="view !== 'loading'" class="market-foot">
         <template v-if="view === 'options'">
+          <button
+            v-if="stored"
+            type="button"
+            class="link market-action"
+            :disabled="dialog.starting"
+            @click="showStored"
+          >
+            Back to stored comparison
+          </button>
           <button
             type="button"
             class="primary market-action"
-            :disabled="dialog.starting || !dialog.estimate"
+            :disabled="dialog.starting || !dialog.estimate || inTheWay"
             @click="start"
           >
             {{ dialog.starting ? 'Comparison starting …' : 'Start comparison' }}
@@ -431,7 +478,10 @@ export default {
           </button>
         </template>
         <template v-else>
-          <p class="muted">
+          <p v-if="view === 'stored'" class="muted">
+            Use Google to book a stored offer.
+          </p>
+          <p v-else class="muted">
             If a vendor link expires, use Google to open the same flight.
           </p>
           <button

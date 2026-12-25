@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  dialogView,
   endLine,
   estimateDuration,
   progressOf,
@@ -19,6 +20,7 @@ import {
   setMarketCompareAdults,
   setMarketCompareThorough,
   startMarketCompare,
+  comparisonInTheWay,
 } from '../../src/flight_search/web_assets/store.js';
 import {
   answer,
@@ -303,6 +305,70 @@ test('the line of an ended comparison tells its end, time and size', () => {
   );
 });
 
+test('the line of a stored comparison tells its day, with the year only when it is another one', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 28) });
+  const line = (storedAt) =>
+    endLine(
+      {
+        ...compared(own, priced('US', 'cheaper', 240)),
+        checked_at: storedAt,
+        stored_at: storedAt,
+        target: { adults: 1 },
+      },
+      'Europe/Berlin',
+    );
+  assert.equal(
+    line('2026-12-25T17:22:00+00:00'),
+    'From 25 Dec, 18:22 · 2 markets · 1 adult',
+  );
+  assert.equal(
+    line('2025-12-25T17:22:00+00:00'),
+    'From 25 Dec 2025, 18:22 · 2 markets · 1 adult',
+  );
+});
+
+// `comparison` is the one of this session for the chosen flights and adults,
+// `stored` the earlier one the server offers for them.
+for (const [name, state, view] of [
+  ['nothing to show', {}, 'options'],
+  ['a stored comparison', { stored: { status: 'done' } }, 'stored'],
+  [
+    'a finished and a stored comparison',
+    { comparison: { status: 'done' }, stored: { status: 'done' } },
+    'result',
+  ],
+  [
+    'a comparison that stopped at the own market and a stored one',
+    {
+      comparison: { status: 'done', stopped: true },
+      stored: { status: 'done' },
+    },
+    'stopped',
+  ],
+  [
+    'a running and a stored comparison',
+    { comparison: { status: 'running' }, stored: { status: 'done' } },
+    'running',
+  ],
+  [
+    'a stored comparison after the user went to the options',
+    { stored: { status: 'done' }, choosing: true },
+    'options',
+  ],
+  [
+    'a running comparison after the user went to the options',
+    { comparison: { status: 'running' }, choosing: true },
+    'running',
+  ],
+]) {
+  test(`with ${name} the dialog shows the view ${view}`, () => {
+    assert.equal(
+      dialogView({ comparison: null, stored: null, choosing: false, ...state }),
+      view,
+    );
+  });
+}
+
 for (const [phase, progress, pair, oneway] of [
   [
     'searching',
@@ -426,18 +492,23 @@ for (const [other, fields, target, open] of [
   ],
   ['another number of adults', PAIR, PAIR_TARGET, { ...PAIR, adults: 1 }],
 ]) {
-  test(`while a comparison runs, the dialog of ${other} is blocked and names it`, async (t) => {
-    const { server, store } = await comparing(t, target);
+  test(`while a comparison runs, the dialog of ${other} shows its stored one but names the running one`, async (t) => {
+    const stored = { status: 'done', markets: [] };
+    const { server, store } = await comparing(t, target, {
+      estimate: () => answer({ markets: 1, stored }),
+    });
     await compareMarkets(store, fields);
     closeMarketCompare(store);
-    const asked = server.estimates.length;
 
     await openMarketCompare(store, open);
 
-    assert.equal(openDialog(store).blocked, true);
-    assert.match(openDialog(store).error, /already running/);
-    assert.ok(openDialog(store).error.includes(target.label));
-    assert.equal(server.estimates.length, asked);
+    const run = currentRun(store);
+    assert.deepEqual(openDialog(store).estimate.stored, stored);
+    assert.equal(comparisonInTheWay(run, openDialog(store)), target.label);
+    // Once it ends, nothing is in the way of a start.
+    const comparison = { status: 'done', target, markets: [] };
+    await answerPoll(t, server, runState({ comparison }));
+    assert.equal(comparisonInTheWay(run, openDialog(store)), null);
   });
 }
 
@@ -452,7 +523,7 @@ test('the dialog of a running comparison opens with the adults it runs for', asy
   await openMarketCompare(store, PAIR);
 
   assert.equal(openDialog(store).adults, 3);
-  assert.equal(openDialog(store).blocked, undefined);
+  assert.equal(comparisonInTheWay(currentRun(store), openDialog(store)), null);
   assert.match(server.estimates.at(-1), /adults=3/);
 });
 

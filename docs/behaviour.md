@@ -206,6 +206,10 @@ It first finds the exact flights in each market's shopping results, then opens
 each eligible market's booking page in an offscreen **headful** Chrome and
 reads the OTA/vendor prices of each flight as a separate ticket ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)).
 
+- **Stored comparison.** With the cache on, **Compare markets** first shows
+  the last stored comparison of the same flights for as many adults, when it
+  checked all markets. It names the vendors without their links; **Compare
+  again** leads to a new one.
 - **Needs** Chrome or `uv run playwright install chromium`, a desktop display,
   and no headless browser. A small strip of its windows may stay visible in a
   corner of the screen.
@@ -218,10 +222,10 @@ reads the OTA/vendor prices of each flight as a separate ticket ([ADR 0015](adr/
 - **Cost.** **Thorough** loads every booking page twice and takes about twice
   as long. The dialog estimates the shopping requests, the booking pages and
   the time, and warns above `--max-requests`, but starts anyway when asked.
-  The comparison never reads the cache. It sends many requests from your IP;
-  Google may block that address for a while, which also affects normal Google
-  use. When failures pile up the comparison stops and opens no further booking
-  pages.
+  The comparison never takes a price from the cache. It sends many requests
+  from your IP; Google may block that address for a while, which also affects
+  normal Google use. When failures pile up the comparison stops and opens no
+  further booking pages.
 - One comparison runs at a time; cancel or failure keeps the finished rows.
   A flight marked **No vendor price** counts with the price of the market's
   search. With the cache on, a comparison is added to the history.

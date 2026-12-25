@@ -2462,8 +2462,17 @@ label.check input:checked::before,
 }
 
 /* The way back stands apart from the way on. */
-.market-foot > .outline:not(:last-child) {
+.market-foot > :is(.outline, .link):not(:last-child) {
   margin-right: auto;
+}
+
+.market-foot > .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .market-dialog p {
@@ -2779,6 +2788,7 @@ label.check input:checked::before,
 }
 
 .ticket-vendors,
+.ticket-names,
 .ticket-note {
   grid-area: vendors;
 }
@@ -2877,6 +2887,7 @@ label.check input:checked::before,
     grid-column-start: vendors;
   }
 
+  .ticket-names,
   .ticket-note {
     line-height: 1.5;
   }

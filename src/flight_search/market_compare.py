@@ -1204,18 +1204,13 @@ def market_payload(
         "code": result.code,
         "name": result.name,
         "status": result.status,
-        "ranked": result.ranked,
         "section": section,
         "checked": result.checked,
         "outbound": outbound,
         "return": return_leg,
         "roundtrip": roundtrip,
-        "total": _money(result.total),
-        "confirmed_total": _money(result.confirmed_total),
-        "ranking_total": _money(result.ranking_total),
         "best_total": _money(result.best_total),
         "one_ticket": result.one_ticket,
-        "delta_to_current": None,
         "error": error,
     }
 
@@ -1226,18 +1221,15 @@ def comparison_payload(
     settings: SearchSettings,
     *,
     status: str,
-    winner: str | None,
+    finished_at: datetime,
+    passes: int,
     error: str | None = None,
-    search: dict | None = None,
-    vendors: dict | None = None,
-    vendor_requests: int = 0,
-    estimated_seconds: int = 0,
-    passes: int = 1,
     vendor_error: str | None = None,
     shopping_error: str | None = None,
     stopped: bool = False,
 ) -> dict:
-    """The final comparison object: sorted markets and savings vs. the current market."""
+    """The final comparison object, of a run or from the history: the
+    markets in their order and sections."""
     settings = target.settings(settings)
     results = sorted(results, key=_market_order)
     sections = _sections(results, settings.country)
@@ -1246,48 +1238,18 @@ def comparison_payload(
         for result in results
     ]
 
-    if search is None:
-        search = {"done": len(results), "total": len(results)}
-    if vendors is None:
-        total = 0
-        done = 0
-        for result in results:
-            if not result.vendor_eligible:
-                continue
-            slots = [result.confirmed_outbound]
-            if result.return_leg is not None:
-                slots.append(result.confirmed_return)
-            total += len(slots)
-            done += sum(1 for slot in slots if slot is not None)
-        vendors = {"done": done, "total": total}
-
-    current = settings.country
-    current_row = next((row for row in markets if row["code"] == current), None)
-    current_total = current_row["best_total"] if current_row is not None else None
-    for row in markets:
-        best = row["best_total"]
-        row["delta_to_current"] = (
-            _money(best - current_total)
-            if best is not None and current_total is not None
-            else None
-        )
-
     return {
         "target": target.summary(),
         # Every market is fetched and ranked in the display currency, while the
         # target's own total stays in the currency the original search returned.
         "currency": settings.currency,
         "phase": "done",
-        "search": search,
-        "vendors": vendors,
-        "vendor_requests": vendor_requests,
-        "estimated_seconds": estimated_seconds,
         "passes": passes,
         "status": status,
         "markets": markets,
-        "winner": winner,
-        "current": current,
-        "checked_at": datetime.now(UTC).isoformat(),
+        "winner": winner_code(results),
+        "current": settings.country,
+        "checked_at": finished_at.isoformat(),
         "error": error,
         "vendor_error": vendor_error,
         "shopping_error": shopping_error,
