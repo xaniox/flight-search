@@ -328,5 +328,5 @@ The curated `metros.toml` groups multi-airport cities such as London, so open
 jaws work within a metro, and fixes display names of airports named after a
 suburb.
 
-`flight-search refresh-airports` regenerates the snapshot from the upstream
+`scripts/refresh_airports.py` regenerates the snapshot from the upstream
 dataset.

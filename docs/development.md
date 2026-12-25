@@ -46,7 +46,7 @@ project `FlightOption`s to CLI and Flask. A new test takes its helpers from:
 | a page in a real browser | fixtures `app_url` and `flight_gates` of `tests/e2e/conftest.py`, `open_app` of `tests/e2e/page_helpers.py` |
 
 A maintainer runs the live check of an fli update (ADR 0018) and
-`refresh-airports` deliberately.
+`scripts/refresh_airports.py` deliberately.
 
 After a change of the page's looks, take the pictures of its main views on a
 wide window and a phone and look at them. The run
