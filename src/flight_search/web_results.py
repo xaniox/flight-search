@@ -43,6 +43,11 @@ def _option_id(flight: FlightOption, *, outbound: bool) -> str:
     return _content_id("out" if outbound else "ret", *flight.identity)
 
 
+def combination_id(outbound_id: str, return_id: str) -> str:
+    """The id of a round trip from the ids of its two flights."""
+    return _content_id(outbound_id, return_id)
+
+
 def _compatible_instants(arrival: int | None, departure: int | None) -> bool:
     return arrival is None or departure is None or departure >= arrival
 
@@ -140,7 +145,7 @@ def confirmed_pairs(
     return [
         ConfirmedPair(
             pair,
-            _content_id(
+            combination_id(
                 _option_id(pair.out, outbound=True),
                 _option_id(pair.ret, outbound=False),
             ),

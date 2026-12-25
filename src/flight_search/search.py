@@ -27,6 +27,7 @@ from flight_search.detail import (
     SingleKey,
     cached_options,
     confirm_options,
+    confirmation_may_buy,
     fetch_options,
     rank_itineraries,
     reuse_singles,
@@ -35,6 +36,7 @@ from flight_search.discover import DiscoveryResult, plan_batches, run_discovery
 from flight_search.fallbacks import Fallbacks, read_only
 from flight_search.fli_api import RequestBudget, destination_batch_size
 from flight_search.leg_options import (
+    Direction,
     SearchCancelled,
     check_cancelled,
 )
@@ -96,6 +98,10 @@ class SearchRequest:
     A named airport can be missing from a shared batch result page, so broad
     destinations go in batches and named ones alone.
     """
+
+    def window(self, direction: Direction) -> DepartureWindow | ReturnWindow:
+        """The time window of the flights in ``direction``."""
+        return self.depart_window if direction == "out" else self.return_window
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,7 +426,6 @@ def fetch_unconfirmed(
     for candidate, key in _unconfirmed(result, candidates):
         _, day, direction = key
         reused, remaining = reuse_singles(key, candidate.city.codes, result.singles)
-        window = request.depart_window if direction == "out" else request.return_window
         if remaining:
             if cancel is not None and cancel.is_set():
                 break
@@ -430,13 +435,13 @@ def fetch_unconfirmed(
                     airports=remaining,
                     day=day,
                     direction=direction,
-                    restrictions=window.restrictions(),
+                    restrictions=request.window(direction).restrictions(),
                     settings=request.settings,
                     cache=cache,
                     budget=budget,
                     fallbacks=(
                         fallbacks
-                        if len(candidate.city.codes) == 1
+                        if confirmation_may_buy(candidate.city.codes)
                         else read_only(fallbacks)
                     ),
                     cancel=cancel,
