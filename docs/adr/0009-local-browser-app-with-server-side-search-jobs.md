@@ -26,10 +26,12 @@ cities to a finished result. Routes are in
   cancelled main search keeps no result.
 - **In-memory registry until restart.** Nothing evicts a run, so an open tab
   never loses it; a restart forgets all runs.
-- **Deep search is one job per city**, addressed by its city, which has at
-  most one running deep search. It keeps what it fetched before a cancel or
-  failure. A failed fetch ends a round-trip deep search with an error; a
-  one-way deep search goes on and shows the failed cells.
+- **One job per city changes its flights**, a deep search or a refresh of its
+  stale prices. A deep search is addressed by its city, a refresh by an id, as
+  it can cover several cities. Both keep what they fetched before a cancel or
+  failure. A failed fetch ends a round-trip job with an error; a one-way job
+  goes on and shows the failed cells. A one-way refresh, which can ask for
+  every batch of every day, stops after as many failures as a search.
 
 ## Considered options
 
@@ -52,4 +54,5 @@ cities to a finished result. Routes are in
 - Thread, lock and registry ownership stays in the browser adapter, not in
   the core (ADR 0006).
 - Enforced by `tests/integration/test_local_server.py`,
-  `tests/integration/test_jobs.py` and `tests/integration/test_deep_search.py`.
+  `tests/integration/test_jobs.py`, `tests/integration/test_deep_search.py`
+  and `tests/integration/test_refresh.py`.

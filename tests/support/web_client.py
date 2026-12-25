@@ -71,17 +71,18 @@ def client_from_cli(monkeypatch, *, airports=AIRPORTS, **options):
 # --- The end of a job --------------------------------------------------------
 
 
-def join_job(path, job, city=None) -> str:
+def join_job(path, job, part=None) -> str:
     """Wait for the end of a job's thread, which the server starts before its 202.
 
-    ``job`` is ``search``, ``deep-search`` (of ``city``) or ``market-compare``.
+    ``job`` is ``search``, ``market-compare``, or with its ``part``
+    ``deep-search`` (the city) or ``refresh`` (the id of the job).
     Returns what a caller that still sees the job running should say: without
     a thread of that name the job has ended, or its thread is called otherwise.
     """
     found = False
     name = f"{job}-{path.rsplit('/', 1)[-1][:8]}"
-    if city is not None:
-        name = f"{name}-{city}"
+    if part is not None:
+        name = f"{name}-{part}"
     for thread in threading.enumerate():
         if thread.name == name:
             thread.join(timeout=5)
@@ -137,6 +138,45 @@ def wait_for_completion(client, path, city, status):
     action = result["actions"][city]
     assert action["status"] == status, (thread, action)
     return result
+
+
+# --- The refresh of a city's stale prices ------------------------------------
+
+
+def refresh_url(path):
+    return f"{path}/refresh"
+
+
+def refresh_estimate(client, path, city) -> dict:
+    """What a refresh of the city would cost, asked before its start."""
+    answer = client.get(refresh_url(path), query_string={"scope": "city", "city": city})
+    assert answer.status_code == 200, answer.get_data(as_text=True)
+    return answer.get_json()
+
+
+def start_refresh(client, path, city) -> dict:
+    """Start the refresh of the city; the answer names its ``job``."""
+    answer = client.post(refresh_url(path), json={"scope": "city", "city": city})
+    assert answer.status_code == 202, answer.get_data(as_text=True)
+    return answer.get_json()
+
+
+def cancel_refresh(client, path, job):
+    return client.post(f"{path}/refreshes/{job}/cancel")
+
+
+def wait_for_refresh(client, path, job, status="done") -> tuple[dict, dict]:
+    """The result once the refresh ended, and the state of the refresh."""
+    thread = join_job(path, "refresh", job)
+    result = client.get(path).get_json()["result"]
+    refresh = result["refreshes"][job]
+    assert refresh["status"] == status, (thread, refresh)
+    return result, refresh
+
+
+def refreshed(client, path, city) -> tuple[dict, dict]:
+    """The result and the state of a refresh of the city that ended well."""
+    return wait_for_refresh(client, path, start_refresh(client, path, city)["job"])
 
 
 # --- The market comparison ---------------------------------------------------

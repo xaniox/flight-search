@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import date
 from threading import Event
 from time import monotonic
@@ -200,6 +200,13 @@ def reuse_singles(
     return tuple(reused), tuple(remaining)
 
 
+def confirmation_may_buy(airports: Collection[str]) -> bool:
+    """Whether the fetch of a city's ``airports`` may buy from the paid
+    fallbacks: only with one airport, as of several one can be missing only
+    because the others crowded it out (ADR 0018)."""
+    return len(airports) == 1
+
+
 def confirm_options(
     candidates: Sequence[Candidate],
     *,
@@ -261,7 +268,9 @@ def confirm_options(
                     cache=cache,
                     budget=budget,
                     fallbacks=(
-                        fallbacks if len(city.codes) == 1 else read_only(fallbacks)
+                        fallbacks
+                        if confirmation_may_buy(city.codes)
+                        else read_only(fallbacks)
                     ),
                     cancel=cancel,
                     transport=transport,
