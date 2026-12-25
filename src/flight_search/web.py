@@ -102,7 +102,8 @@ class _SearchRun:
         self.per_city = per_city
         self.max_requests = max_requests
         self._actions: dict[str, dict] = {}
-        self._action_cancels: dict[str, Event] = {}
+        # The cancel event of the job that holds a city, while it runs.
+        self._held: dict[str, Event] = {}
         self.comparison: dict[str, Any] | None = None
         self._comparison_cancel: Event | None = None
         self.result: SearchResult | OnewayResult | None = None
@@ -161,13 +162,12 @@ class _SearchRun:
             self.result = result_source
 
     def begin_action(self, city_key: str, total: int) -> Event | None:
-        """Mark a deep search of the city as running; None if one runs already."""
+        """Mark a deep search of the city as running; None while a job holds it."""
         with self._lock:
-            if self._actions.get(city_key, {}).get("status") == "running":
+            if city_key in self._held:
                 return None
-            cancel = Event()
+            cancel = self._held[city_key] = Event()
             self._actions[city_key] = {"status": "running", "done": 0, "total": total}
-            self._action_cancels[city_key] = cancel
             return cancel
 
     def action_progress(self, city_key: str, done: int) -> None:
@@ -176,9 +176,9 @@ class _SearchRun:
 
     def cancel_action(self, city_key: str) -> bool:
         with self._lock:
-            if self._actions.get(city_key, {}).get("status") != "running":
+            if city_key not in self._held:
                 return False
-            self._action_cancels[city_key].set()
+            self._held[city_key].set()
             return True
 
     def end_action(
@@ -206,6 +206,7 @@ class _SearchRun:
                 self._outbound = outbound
                 self.result = merged
             self._actions[city_key] = action
+            del self._held[city_key]
 
     def begin_comparison(
         self,
@@ -380,6 +381,21 @@ def _result_payload(
         build_roundtrip_matrix(result, pairs, start=plan.start, end=plan.end)
     )
     return payload, outbound
+
+
+def _payload(
+    run: _SearchRun, result: SearchResult | OnewayResult, stale: StaleCheck
+) -> tuple[dict, OutboundProjection | None]:
+    """The browser payload of a result of the run, also after a job's merge."""
+    if isinstance(run.plan, OnewayPlan):
+        # a one-way plan gives one-way results
+        assert isinstance(result, OnewayResult)
+        view = build_oneway_view(
+            result, plan=run.plan, per_city=run.per_city, stale=stale
+        )
+        return view, None
+    assert isinstance(result, SearchResult)
+    return _result_payload(result, run.plan, stale)
 
 
 def _city_name(payload: dict, city_key: str) -> str:
@@ -891,11 +907,10 @@ def create_app(
                 cache.stats.writes,
                 len(result.failures),
             )
+            payload, _ = _payload(run, result, stale())
             return {
                 "status": "done",
-                "result": build_oneway_view(
-                    result, plan=plan, per_city=run.per_city, stale=stale()
-                ),
+                "result": payload,
                 "result_source": result,
                 "warnings": warnings,
             }
@@ -924,7 +939,7 @@ def create_app(
                 cancel=run.cancel,
                 fallbacks=fallbacks,
             )
-            results, outbound = _result_payload(result, plan, stale())
+            results, outbound = _payload(run, result, stale())
             # The warnings of the plan went with the estimate (ADR 0016,
             # decision 5); the status keeps those of failed requests.
             failures = run.snapshot().get("discovery_failures", 0)
@@ -1388,17 +1403,13 @@ def create_app(
                             error = str(exc) or type(exc).__name__
                 with run.loading:
                     merged = job.merge(run.result, fetched)
-                    warnings = None
-                    if isinstance(run.plan, OnewayPlan):
-                        # a one-way plan plans a one-way deep search
-                        assert isinstance(merged, OnewayResult)
-                        payload = build_oneway_view(
-                            merged, plan=run.plan, per_city=run.per_city, stale=stale()
-                        )
-                        outbound = None
-                        warnings = _oneway_warnings(merged)
-                    else:
-                        payload, outbound = _result_payload(merged, run.plan, stale())
+                    payload, outbound = _payload(run, merged, stale())
+                    # A round trip keeps the warnings of its search.
+                    warnings = (
+                        _oneway_warnings(merged)
+                        if isinstance(merged, OnewayResult)
+                        else None
+                    )
                     logger.debug(
                         "Deep search %s for %s loaded · requests: %d",
                         fields["kind"],
