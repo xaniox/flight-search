@@ -140,23 +140,41 @@ def wait_for_completion(client, path, city, status):
     return result
 
 
-# --- The refresh of a city's stale prices ------------------------------------
+# --- The refresh of stale prices ---------------------------------------------
 
 
 def refresh_url(path):
     return f"{path}/refresh"
 
 
-def refresh_estimate(client, path, city) -> dict:
-    """What a refresh of the city would cost, asked before its start."""
-    answer = client.get(refresh_url(path), query_string={"scope": "city", "city": city})
+def refresh_fields(target: str | tuple[str, ...]) -> dict:
+    """The request body of a refresh: ``target`` is the key of a city, or the
+    ids of a card, one or those of its flight out and its flight back."""
+    if isinstance(target, str):
+        return {"scope": "city", "city": target}
+    return {"scope": "card", "ids": list(target)}
+
+
+def refresh_query(body: dict) -> dict:
+    """The fields of ``body`` as the estimate takes them in its address."""
+    fields = {name: value for name, value in body.items() if name != "ids"}
+    ids = body.get("ids", ())
+    names = ("id",) if len(ids) == 1 else ("outbound", "return")
+    return {**fields, **dict(zip(names, ids, strict=False))}
+
+
+def refresh_estimate(client, path, target) -> dict:
+    """What a refresh of the ``target`` (``refresh_fields``) would cost, asked
+    before its start."""
+    query = refresh_query(refresh_fields(target))
+    answer = client.get(refresh_url(path), query_string=query)
     assert answer.status_code == 200, answer.get_data(as_text=True)
     return answer.get_json()
 
 
-def start_refresh(client, path, city) -> dict:
-    """Start the refresh of the city; the answer names its ``job``."""
-    answer = client.post(refresh_url(path), json={"scope": "city", "city": city})
+def start_refresh(client, path, target) -> dict:
+    """Start the refresh of the ``target``; the answer names its ``job``."""
+    answer = client.post(refresh_url(path), json=refresh_fields(target))
     assert answer.status_code == 202, answer.get_data(as_text=True)
     return answer.get_json()
 
@@ -174,9 +192,9 @@ def wait_for_refresh(client, path, job, status="done") -> tuple[dict, dict]:
     return result, refresh
 
 
-def refreshed(client, path, city) -> tuple[dict, dict]:
-    """The result and the state of a refresh of the city that ended well."""
-    return wait_for_refresh(client, path, start_refresh(client, path, city)["job"])
+def refreshed(client, path, target) -> tuple[dict, dict]:
+    """The result and the state of a refresh of the ``target`` that ended well."""
+    return wait_for_refresh(client, path, start_refresh(client, path, target)["job"])
 
 
 # --- The market comparison ---------------------------------------------------

@@ -1,6 +1,7 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
-import { openMarketCompare, useStore } from '../store.js';
+import { currentRun, openMarketCompare, useStore } from '../store.js';
 import { countLabel } from '../format.js';
+import { cardTarget } from '../refresh-marks.js';
 import FlightCard from './flight-card.js';
 import FlightOption from './flight-option.js';
 import { PriceBox } from './trip-parts.js';
@@ -33,6 +34,8 @@ export default {
     return {
       links,
       countLabel,
+      refresh: ({ id }) =>
+        cardTarget(currentRun(store).data, props.row.cityKey, props.row.id, id),
       compare: () =>
         openMarketCompare(store, {
           kind: 'combination',
@@ -59,6 +62,7 @@ export default {
         ticket="return"
         :stale="entry.stale"
         :fetched-at="entry.fetched_at"
+        :refresh="refresh(entry)"
         :was="entry.was"
         :pressed="entry.id === chosen?.id"
         @select="$emit('choose', entry)"
@@ -85,6 +89,7 @@ export default {
           :currency="currency"
           :stale="chosen.stale"
           :fetched-at="chosen.fetched_at"
+          :refresh="refresh(chosen)"
           :was="chosen.was"
         />
         <button class="outline compare-btn" type="button" @click.stop="compare">

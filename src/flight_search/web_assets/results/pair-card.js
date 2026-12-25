@@ -13,6 +13,7 @@ import {
   money,
   priceRange,
 } from '../format.js';
+import { cardTarget } from '../refresh-marks.js';
 import FlightCard from './flight-card.js';
 import {
   CombinationList,
@@ -70,6 +71,14 @@ export default {
       const { pair } = shown;
       return {
         dates: dateRange(row.depart, row.ret),
+        refresh: pair
+          ? null
+          : cardTarget(
+              currentRun(store).data,
+              row.cityKey,
+              shown.outboundId,
+              shown.returnId,
+            ),
         facts: `${countLabel(row.nights, 'night', 'nights')} · ${countLabel(shown.keys.stops, 'stop', 'stops')}`,
         links: pair
           ? [
@@ -162,6 +171,7 @@ export default {
           :currency="currency"
           :stale="chosen.stale"
           :fetched-at="chosen.fetched_at"
+          :refresh="card.refresh"
           :was="chosen.was"
         />
         <button class="outline compare-btn" type="button" @click.stop="compare">

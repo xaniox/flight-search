@@ -106,8 +106,8 @@ City-scoped follow-up on a finished browser search, planned from that run's quer
 
 Fetches the stale prices of a finished browser result again. It sends only queries a later search reads, and builds the refreshed days from the cache with the functions, the lifetime and the paid providers of the next search, so that search shows the same without a request. In rare cases an old price stays with its stale mark, for example when the job's limit of paid requests is used up or a part of a batch failed; another refresh or a new search helps. A refresh runs like a deep search, with these differences:
 
-- **Estimate** `GET …/refresh?scope=city&city=<key>` → `refresh.plan_refresh` on a store that reads nothing older than `stale_after`: the stale prices, the Google requests and the cities a job holds.
-- **Start** `POST …/refresh` holds the city, which refuses a deep search or another refresh of it, and answers the job's id. After the fetches the job opens a second store with the cache lifetime under the run's merge lock and builds the refreshed days from it.
+- **Estimate** `GET …/refresh?scope=city&city=<key>`, or for one card `scope=card` with `id=<row>` or `outbound=<id>&return=<id>` → `refresh.plan_refresh` on a store that reads nothing older than `stale_after`: the stale prices, the Google requests and the cities a job holds.
+- **Start** `POST …/refresh` with `city` or the `ids` of the card holds the city, which refuses a deep search or another refresh of it, and answers the job's id. After the fetches the job opens a second store with the cache lifetime under the run's merge lock and builds the refreshed days from it.
 - **Result** `result.refreshes` by job id. A changed price carries `was`, a city its placeholders in `gone`; the run keeps both until the next search. `result.refreshable` is false without the cache, and the browser then offers no refresh.
 - **Cancel** `POST …/refreshes/<job>/cancel`; what was fetched is merged.
 
@@ -197,7 +197,7 @@ Search-domain validation errors derive from `search_setup.SearchInputError` and 
 | 2 | usage, input, config, airport data, unusable cache, abort and output errors, and errors of the search run itself, a failing cache included |
 | 130 | Ctrl-C, scope in [Cancellation and threads](#cancellation-and-threads) |
 
-Web statuses: 400 input, unknown deep-search or market-comparison kind, unknown refresh scope or untrusted host; 403 cross-origin POST; 404 unknown search, city, flight combination or comparison target; 409 search without a result, a deep search or refresh already running for the city, nothing stale to refresh, a refresh without the cache, no deep search or refresh to cancel, or a market comparison already running, none to cancel or one past its end status; 413 oversized body; 500 airport data, an unusable cache or booking link. Hosts are limited to `localhost`/`127.0.0.1` ([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
+Web statuses: 400 input, unknown deep-search or market-comparison kind, unknown refresh scope, a card without ids or untrusted host; 403 cross-origin POST; 404 unknown search, city, flight combination, card or comparison target; 409 search without a result, a deep search or refresh already running for the city, nothing stale to refresh, a refresh without the cache, no deep search or refresh to cancel, or a market comparison already running, none to cancel or one past its end status; 413 oversized body; 500 airport data, an unusable cache or booking link. Hosts are limited to `localhost`/`127.0.0.1` ([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
 
 ### Logging and diagnostics
 

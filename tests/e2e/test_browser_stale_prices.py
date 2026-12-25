@@ -41,6 +41,8 @@ from results_page import (
 CACHED_TIME = re.compile(r"\b\d{1,2} [A-Z][a-z]{2} \d{2}:\d{2}\b")
 # What a screen reader adds to the name of a stale price's control.
 STALE_NAME = re.compile(rf"Price from 2 days ago, cached {CACHED_TIME.pattern}")
+# The name of the age of a card, which is the button that refreshes it.
+REFRESH_NAME = re.compile(rf"^{STALE_NAME.pattern}, may have changed, refresh$")
 
 
 @pytest.fixture
@@ -64,17 +66,33 @@ def shown_cards(cards: Locator) -> list[Locator]:
     return cards.all()
 
 
-def assert_marked(cards: list[Locator], stale: list[bool]) -> None:
-    """Each card shows the age pill exactly where ``stale`` says."""
+def with_marks(rows: Locator) -> list[Locator]:
+    """Each shown row of ``Outbound first`` with the age beside it: the row is a
+    button, which cannot hold another one."""
+    return [row.locator("..") for row in rows.all()]
+
+
+def assert_marked(
+    cards: list[Locator], stale: list[bool], *, refreshable: bool = True
+) -> None:
+    """Each card shows the age pill exactly where ``stale`` says, as a button
+    or, in a combination of a date pair, as text."""
     for card, marked in zip(cards, stale, strict=True):
         # Without the pills in the closed list of a pair's combinations.
         pill = card.get_by_title(CACHED_TIME).filter(visible=True)
+        if refreshable:
+            pill = pill.or_(card.get_by_role("button", name=REFRESH_NAME))
         expect(pill).to_have_count(1 if marked else 0)
         if marked:
             expect(pill).to_have_text("2d ago")
-            expect(pill).to_have_attribute(
-                "aria-label", re.compile(rf"2 days ago, cached {CACHED_TIME.pattern}")
-            )
+            if refreshable:
+                expect(pill).to_have_role("button")
+                expect(pill).to_have_accessible_name(REFRESH_NAME)
+            else:
+                expect(pill).to_have_attribute(
+                    "aria-label",
+                    re.compile(rf"2 days ago, cached {CACHED_TIME.pattern}"),
+                )
 
 
 def trip_stale(data: dict, card: Locator) -> bool:
@@ -109,7 +127,7 @@ def test_round_trip_cards_show_the_age_of_a_stale_price(
     ids = outbound_ids_in_order(page)
     trips = [data["options"][option_id]["trip_stale"] for option_id in ids]
     assert set(trips) == {True, False}
-    assert_marked(outbound_cards(page).all(), trips)
+    assert_marked(with_marks(outbound_cards(page)), trips)
 
     # The returns of the first stale and of the first fresh outbound.
     for marked in (True, False):
@@ -117,7 +135,7 @@ def test_round_trip_cards_show_the_age_of_a_stale_price(
         outbound_cards(page).nth(index).click()
         entries = data["returns"][ids[index]]
         expect(return_cards(page)).to_have_count(len(entries))
-        assert_marked(return_cards(page).all(), [e["stale"] for e in entries])
+        assert_marked(with_marks(return_cards(page)), [e["stale"] for e in entries])
 
 
 def test_each_combination_of_a_date_pair_shows_the_age_of_its_stale_price(
@@ -134,7 +152,7 @@ def test_each_combination_of_a_date_pair_shows_the_age_of_its_stale_price(
             # A click shows the combination in the card and its link.
             button.click()
             stale.append(trip_stale(data, card))
-            assert_marked([button], stale[-1:])
+            assert_marked([button], stale[-1:], refreshable=False)
             if stale[-1]:
                 expect(button).to_have_accessible_name(STALE_NAME)
             else:

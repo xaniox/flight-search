@@ -44,6 +44,7 @@ from flight_search.refresh import (
     PriceMarks,
     RefreshError,
     RefreshJob,
+    UnknownCard,
     plan_refresh,
 )
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
@@ -228,7 +229,9 @@ class _SearchRun:
         with self._lock:
             return [key for key in cities if key in self._held]
 
-    def begin_refresh(self, job_id: str, cities: list[str], total: int) -> Event | None:
+    def begin_refresh(
+        self, job_id: str, scope: str, cities: list[str], total: int
+    ) -> Event | None:
         """Mark a refresh of the cities as running; None while a job holds one."""
         with self._lock:
             if any(key in self._held for key in cities):
@@ -237,7 +240,7 @@ class _SearchRun:
             self._held.update(dict.fromkeys(cities, cancel))
             self._refreshes[job_id] = {
                 "status": "running",
-                "scope": "city",
+                "scope": scope,
                 "done": 0,
                 "total": total,
                 "cities": cities,
@@ -573,6 +576,17 @@ CITY_BUSY = "A deep search or refresh of this city is running."
 # The adult range Google Flights accepts for one booking.
 MIN_ADULTS = 1
 MAX_ADULTS = 9
+
+
+def _card_ids(value: object) -> tuple[str, ...]:
+    """The ids of a refreshed card: one, or those of its two flights."""
+    if (
+        isinstance(value, list)
+        and len(value) in (1, 2)
+        and all(isinstance(card_id, str) for card_id in value)
+    ):
+        return tuple(value)
+    raise RefreshError("Name the card by its id or those of its two flights.")
 
 
 def _adults_field(value: object, default: int) -> int:
@@ -1593,11 +1607,13 @@ def create_app(
         try:
             cache, budget = open_resources(max_age=stale_age)
             try:
+                scope = fields.get("scope")
                 job = plan_refresh(
                     run.result,
                     run.plan,
-                    fields.get("scope"),
-                    fields.get("city"),
+                    scope,
+                    city_key=fields.get("city"),
+                    ids=_card_ids(fields.get("ids")) if scope == "card" else (),
                     stale=run.stale,
                     cache=cache,
                 )
@@ -1606,6 +1622,8 @@ def create_app(
                 raise
         except UnknownCity:
             return None, (jsonify(error="City not found."), 404)
+        except UnknownCard as exc:
+            return None, (jsonify(error=str(exc)), 404)
         except RefreshError as exc:
             return None, (jsonify(error=str(exc)), 400)
         except StoreError as exc:
@@ -1614,7 +1632,11 @@ def create_app(
 
     @app.get("/api/searches/<search_id>/refresh")
     def refresh_estimate(search_id: str):
-        planned, failure = planned_refresh(search_id, request.args)
+        query = request.args
+        # An address names a card by its id or by its two flights.
+        names = ("id",) if "id" in query else ("outbound", "return")
+        ids = [query.get(name) for name in names]
+        planned, failure = planned_refresh(search_id, {**query, "ids": ids})
         if failure:
             return failure
         run, job, cache, _ = planned
@@ -1646,7 +1668,7 @@ def create_app(
             _close_quietly(cache)
             return jsonify(error="Nothing to refresh."), 409
         job_id = uuid4().hex
-        cancel = run.begin_refresh(job_id, cities, job.requests)
+        cancel = run.begin_refresh(job_id, job.scope, cities, job.requests)
         if cancel is None:
             _close_quietly(cache)
             return jsonify(error=CITY_BUSY), 409

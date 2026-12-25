@@ -46,6 +46,7 @@ from flight_search.roundtrip import RoundtripPlan
 from flight_search.search import SearchResult, add_confirmed
 from flight_search.store import FlightStore, LegQuery
 from flight_search.web_results import (
+    cheapest_return,
     combination_id,
     oneway_results,
     project_outbound_choices,
@@ -59,7 +60,11 @@ from the paid fallbacks (ADR 0018)."""
 
 
 class RefreshError(ValueError):
-    """A refresh with an unknown scope."""
+    """A refresh with an unknown scope or without the ids of its card."""
+
+
+class UnknownCard(ValueError):
+    """The ids name no card of the shown result."""
 
 
 # --- What the user sees ------------------------------------------------------
@@ -125,24 +130,31 @@ def _price_lines(payload: dict) -> list[PriceLine]:
     return lines
 
 
+def _date_pair_id(group: dict, entry: dict) -> str:
+    """The id of the date pair of an outbound group and a return entry, like
+    that of its card in the browser (view-model.js)."""
+    return f"{group['city_key']}|{group['date']}|{entry['date']}"
+
+
 def _date_pairs(choices: dict) -> list[PriceLine]:
-    trips: dict[tuple[str, str, str], list[tuple[str, dict]]] = {}
+    trips: dict[str, tuple[dict, list[tuple[str, dict]]]] = {}
     for group in choices["outbound_groups"]:
         for outbound_id in group["options"]:
             for entry in choices["returns_by_outbound"][outbound_id]:
-                trip = (group["city_key"], group["date"], entry["date"])
-                trips.setdefault(trip, []).append((outbound_id, entry))
+                _, combinations = trips.setdefault(
+                    _date_pair_id(group, entry), (group, [])
+                )
+                combinations.append((outbound_id, entry))
     options = choices["options"]
     lines = []
-    for (city, depart, ret), combinations in trips.items():
+    for line_id, (group, combinations) in trips.items():
+        city, depart, ret = group["city_key"], group["date"], combinations[0][1]["date"]
         outbound_id, cheapest = min(combinations, key=lambda c: c[1]["keys"]["price"])
         stale: list[OptionKey] = []
         if any(options[outbound]["stale"] for outbound, _ in combinations):
             stale.append((city, date.fromisoformat(depart), "out"))
         if any(options[entry["id"]]["stale"] for _, entry in combinations):
             stale.append((city, date.fromisoformat(ret), "ret"))
-        # The id of the pair's card in the browser (view-model.js).
-        line_id = f"{city}|{depart}|{ret}"
         lines.append(
             PriceLine(
                 id=line_id,
@@ -154,6 +166,33 @@ def _date_pairs(choices: dict) -> list[PriceLine]:
             )
         )
     return lines
+
+
+def _card_line(payload: dict, ids: Sequence[str]) -> PriceLine | None:
+    """The price line of the card with these ids, or None without such a card.
+
+    One id names a one-way flight, a combination or an outbound flight, whose
+    price is that of its cheapest trip; two name an outbound and a return.
+    """
+    if "outbound_choices" in payload:
+        line_id = _date_pair_of(payload["outbound_choices"], tuple(ids))
+    else:
+        line_id = ids[0] if len(ids) == 1 else None
+    return next((line for line in _price_lines(payload) if line.id == line_id), None)
+
+
+def _date_pair_of(choices: dict, ids: tuple[str, ...]) -> str | None:
+    for group in choices["outbound_groups"]:
+        for outbound_id in group["options"]:
+            entries = choices["returns_by_outbound"][outbound_id]
+            cheapest = cheapest_return(entries)
+            if cheapest and ids == (outbound_id,):
+                return _date_pair_id(group, cheapest)
+            for entry in entries:
+                pair = (outbound_id, entry["id"])
+                if ids in (pair, (combination_id(*pair),)):
+                    return _date_pair_id(group, entry)
+    return None
 
 
 def _shown(
@@ -233,6 +272,8 @@ class PriceChanges:
 @dataclass(frozen=True, slots=True)
 class RefreshJob:
     plan: Plan
+    scope: str
+    """``city``, or ``card`` for one price of it."""
     cities: tuple[CityGroup, ...]
     """The cities with a stale price; the merge touches no other."""
     lines: tuple[PriceLine, ...]
@@ -424,24 +465,32 @@ def plan_refresh(
     result: Result,
     plan: Plan,
     scope: str | None,
-    city_key: str | None,
     *,
+    city_key: str | None = None,
+    ids: Sequence[str] = (),
     stale: StaleCheck,
     cache: FlightStore,
 ) -> RefreshJob:
-    """Plan the refresh of the stale prices of a city; sends no request.
+    """Plan the refresh of the stale prices of a city, or for the scope
+    ``card`` of the card with these ``ids``; sends no request.
 
     ``cache`` is the store the job will fetch with, so the plan counts the
     requests by the rule of the run (ADR 0005). Raises ``RefreshError`` for an
-    unknown scope and ``deep_search.UnknownCity`` for an unknown city.
+    unknown scope, ``deep_search.UnknownCity`` for an unknown city and
+    ``UnknownCard`` for ids the result does not show.
     """
-    if scope != "city":
-        raise RefreshError(f"Unknown refresh: {scope}.")
     destinations = (
         plan.destinations if isinstance(plan, OnewayPlan) else plan.request.destinations
     )
-    city = find_city(destinations, city_key or "")
-    shown = _price_lines(_shown(result, plan, (city,), stale))
+    if scope == "city":
+        city = find_city(destinations, city_key or "")
+        shown = _price_lines(_shown(result, plan, (city,), stale))
+    elif scope == "card":
+        line = _find_card(result, plan, ids, stale)
+        city = find_city(destinations, line.city)
+        shown = [line]
+    else:
+        raise RefreshError(f"Unknown refresh: {scope}.")
     lines = tuple(line for line in shown if line.stale)
     queries: dict[LegQuery, bool] = {}
     for _, day, direction in _stale_keys(lines):
@@ -454,12 +503,24 @@ def plan_refresh(
             queries[query] = may_buy or queries.get(query, False)
     return RefreshJob(
         plan=plan,
+        scope=scope,
         cities=(city,) if lines else (),
         lines=lines,
         queries=queries,
         requests=sum(bool(plan_leg(query, cache).rest) for query in queries),
         stale=stale,
     )
+
+
+def _find_card(
+    result: Result, plan: Plan, ids: Sequence[str], stale: StaleCheck
+) -> PriceLine:
+    listed = result.cities if isinstance(result, OnewayResult) else result.shortlist
+    for city in dict.fromkeys(entry.city for entry in listed):
+        line = _card_line(_shown(result, plan, (city,), stale), ids)
+        if line is not None:
+            return line
+    raise UnknownCard("This price is no longer in the results.")
 
 
 def _oneway_queries(

@@ -48,6 +48,12 @@ def combination_id(outbound_id: str, return_id: str) -> str:
     return _content_id(outbound_id, return_id)
 
 
+def cheapest_return(entries: list[dict]) -> dict | None:
+    """The return entry whose round trip gives an outbound flight its price
+    and its age, or None without a compatible return."""
+    return min(entries, key=lambda entry: entry["keys"]["price"], default=None)
+
+
 def _compatible_instants(arrival: int | None, departure: int | None) -> bool:
     return arrival is None or departure is None or departure >= arrival
 
@@ -294,9 +300,7 @@ class OutboundProjection:
                 if entries
                 else None
             )
-            cheapest = min(
-                entries, key=lambda entry: entry["keys"]["price"], default=None
-            )
+            cheapest = cheapest_return(entries)
             outbound["trip_fetched_at"] = cheapest["fetched_at"] if cheapest else None
             outbound["trip_stale"] = cheapest["stale"] if cheapest else False
             outbound["rank"] = rank

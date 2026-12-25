@@ -202,6 +202,10 @@ export function cachedTime(fetchedAt, timeZone) {
   return `${Number(parts.day)} ${month} ${parts.hour}:${parts.minute}`;
 }
 
+// The title of a stale price's mark.
+export const staleTitle = (fetchedAt) =>
+  `Price cached ${cachedTime(fetchedAt)} — may have changed`;
+
 // What a screen reader hears of a stale price, with its long age and the
 // cached time: `Price from 2 days ago, cached 8 Dec 14:32, may have changed`.
 export function staleLabel(fetchedAt, now, timeZone) {

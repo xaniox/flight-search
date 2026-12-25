@@ -894,7 +894,7 @@ const refreshEstimates = new WeakMap();
 
 // The server's estimate of a refresh of the shown run, asked once per result
 // and target; after a failure the next call asks again. `target` is
-// `{ city }` for the scope `city`.
+// `{ city }` for the scope `city` and `{ city, ids }` for `card`.
 export function refreshEstimate(store, scope, target) {
   const run = currentRun(store);
   if (!refreshEstimates.has(run)) refreshEstimates.set(run, new Map());

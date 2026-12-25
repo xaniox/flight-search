@@ -1,4 +1,5 @@
-"""The refresh of a city's stale prices, from its mark to the new prices.
+"""The refresh of stale prices, from the mark of a city or a card to the new
+prices.
 
 What a refresh asks and changes is in ``tests/integration/test_refresh.py``;
 its texts and the life of its job in the browser are in
@@ -12,11 +13,14 @@ from datetime import date, timedelta
 
 import pytest
 from fake_flights import use_provider
-from page_helpers import attribute
+from outbound_first_page import PHONE
+from page_helpers import attribute, watch_search_requests
 from playwright.sync_api import Page, expect
 from refresh_page import (
     DISCOUNT,
+    age_marks,
     changed_flights,
+    refresh_hint,
     refresh_notice,
     refresh_question,
     stale_mark,
@@ -31,8 +35,11 @@ from results_page import (
     SEARCH_RESULTS,
     TWO_PER_CITY,
     city_group,
+    combinations_list,
     deep_button,
     flight_cards,
+    money,
+    open_combinations,
     run_data,
     shown_pair,
 )
@@ -149,3 +156,103 @@ def test_placeholders_beyond_those_of_a_city_fold_away(
     expect(placeholders).to_contain_text(f"{first.day} {MONTHS[first.month - 1]} ·")
     lisbon.get_by_text("3 more no longer offered", exact=True).click()
     expect(placeholders).to_have_count(4)
+
+
+@TWO_PER_CITY
+def test_a_card_is_refreshed_from_its_age_mark_and_keeps_its_combination(
+    page: Page, app_url: str, app_options, flight_gates, monkeypatch
+):
+    """Pointing at the mark names the cost, so a click starts without a question."""
+    stale_search(page, app_url, app_options["cache_dir"])
+    lisbon = city_group(page, COMPLETE_PAIRS, "Lisbon")
+    expect(flight_cards(lisbon)).to_have_count(2)
+    # Named by their dates, as new prices may change their order.
+    card, other = (
+        lisbon.get_by_role("article", name=attribute(each, "aria-label"), exact=True)
+        for each in flight_cards(lisbon).all()
+    )
+    price = card.get_by_test_id("price").first
+    cheapest = money(price.inner_text())
+    open_combinations(card)
+    combinations_list(card).get_by_role("button", pressed=False).first.click()
+    expect(price).not_to_have_text(f"€{cheapest:.0f}")
+    chosen, chosen_price = shown_pair(card), money(price.inner_text())
+    asked: list[date] = []
+    use_provider(monkeypatch, changed_flights((), flight_gates, asked))
+
+    mark = age_marks(card)
+    hint = refresh_hint(page, "Click to refresh", 2)
+    expect(mark).to_have_accessible_name(
+        re.compile(r"^Price from 2 days ago, cached .*, refresh$")
+    )
+    expect(hint).not_to_be_visible()
+    mark.hover()
+    expect(hint).to_be_visible()
+    expect(mark).to_have_accessible_description(re.compile("^Cached .* 2 requests"))
+    assert asked == []
+
+    fetch = flight_gates.block_next("LIS")
+    mark.click()
+    assert fetch.entered.wait(5), "the refresh did not reach its flight fetch"
+    notice = refresh_notice(page, "Lisbon")
+    expect(notice).to_contain_text("Lisbon · Refresh · request 1 of 2")
+    expect(mark).to_contain_text("Refreshing")
+    for held in (mark, age_marks(other), stale_mark(lisbon)):
+        expect(held).to_be_disabled()
+    fetch.release.set()
+
+    expect(notice).to_contain_text(
+        "Lisbon · Refresh: 1 price · 1 cheaper", timeout=15_000
+    )
+    expect(card).to_contain_text(
+        re.compile(
+            rf"was\s*€{chosen_price:.0f}\s*↓\s*€{DISCOUNT}\s*"
+            rf"€{chosen_price - DISCOUNT:.0f}(?!\d)"
+        )
+    )
+    assert shown_pair(card) == chosen
+    expect(mark).to_have_count(0)
+    expect(age_marks(other)).to_be_enabled()
+
+
+@pytest.mark.browser_context_args(viewport=PHONE, has_touch=True, is_mobile=True)
+@pytest.mark.parametrize(
+    ("oneway", "requests", "prefix"),
+    [(True, 1, ""), (False, 2, "from ")],
+    ids=["oneway-card", "flight-out"],
+)
+@ONE_PER_CITY
+def test_the_first_tap_on_an_age_mark_names_the_cost_and_the_second_refreshes(
+    page: Page,
+    app_url: str,
+    app_options,
+    flight_gates,
+    monkeypatch,
+    oneway,
+    requests,
+    prefix,
+):
+    """A finger cannot point at the mark first."""
+    stale_search(page, app_url, app_options["cache_dir"], oneway=oneway)
+    if not oneway:
+        page.get_by_role("tab", name="Outbound first").click()
+    lisbon = city_group(page, SEARCH_RESULTS if oneway else OUTBOUND_FLIGHTS, "Lisbon")
+    asked: list[date] = []
+    use_provider(monkeypatch, changed_flights((), flight_gates, asked))
+    sent = watch_search_requests(page)
+    mark = age_marks(lisbon).first
+
+    mark.tap()
+    expect(
+        refresh_hint(page, "Tap the mark again to refresh", requests)
+    ).to_be_visible()
+    assert [request.url for request in sent if request.method == "POST"] == []
+
+    mark.tap()
+    expect(refresh_notice(page, "Lisbon")).to_contain_text(
+        "Lisbon · Refresh: 1 price · 1 cheaper", timeout=15_000
+    )
+    assert len(asked) == requests
+    expect(lisbon).to_contain_text(
+        re.compile(rf"was\s*€\d+\s*↓\s*€{DISCOUNT}\s*{prefix}€\d+")
+    )

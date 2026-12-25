@@ -1,25 +1,20 @@
-import {
-  computed,
-  onBeforeUnmount,
-  ref,
-  useId,
-  watch,
-} from '../vendor/vue.esm-browser.prod.js';
+import { computed, ref, useId } from '../vendor/vue.esm-browser.prod.js';
 import {
   cityHeld,
-  cityRefreshing,
   currentRun,
   refreshEstimate,
   startRefresh,
   useStore,
 } from '../store.js';
 import { countLabel, durationText } from '../format.js';
-import { staleCount } from '../refresh-marks.js';
+import { requestsText, staleCount } from '../refresh-marks.js';
+import { RefreshMark, useDismiss } from './refresh-mark.js';
 
 // The mark in a city's head that counts its stale prices, and the question
 // it opens: a refresh costs requests, so it starts only from there.
 export default {
   name: 'CityRefresh',
+  components: { RefreshMark },
   props: { cityKey: String, city: String },
   setup(props) {
     const store = useStore();
@@ -47,7 +42,7 @@ export default {
     }
     function close() {
       asked.value = null;
-      mark.value?.focus();
+      mark.value?.$el.focus();
     }
     async function start() {
       const opened = asked.value;
@@ -55,23 +50,17 @@ export default {
       if (!opened.error) asked.value = null;
     }
 
-    const onKey = (event) => {
-      if (event.key === 'Escape') close();
-    };
-    // A click elsewhere keeps the focus where it went.
-    const onClick = ({ target: clicked }) => {
-      if (!mark.value?.contains(clicked) && !question.value?.contains(clicked))
-        asked.value = null;
-    };
-    const listen = (change) => {
-      document[change]('keydown', onKey);
-      document[change]('click', onClick);
-    };
-    watch(
+    useDismiss(
       () => Boolean(asked.value),
-      (shown) => listen(shown ? 'addEventListener' : 'removeEventListener'),
+      () => [mark.value?.$el, question.value],
+      {
+        onEscape: close,
+        // A click elsewhere keeps the focus where it went.
+        onOutside: () => {
+          asked.value = null;
+        },
+      },
     );
-    onBeforeUnmount(() => listen('removeEventListener'));
 
     return {
       asked,
@@ -81,14 +70,11 @@ export default {
       mark,
       prices,
       question,
-      refreshing: computed(() => cityRefreshing(run.value, props.cityKey)),
       start,
       startLabel: computed(() => {
         const { requests } = asked.value;
         if (requests === null) return 'Refresh · estimating …';
-        return requests
-          ? `Refresh · ≈ ${countLabel(requests, 'request', 'requests')}`
-          : 'Refresh · no request needed';
+        return `Refresh · ${requestsText(requests)}`;
       }),
       staleAge: computed(() =>
         durationText(run.value.data.stale_after_seconds),
@@ -99,24 +85,15 @@ export default {
   },
   template: /* HTML */ `
     <template v-if="count">
-      <button
+      <refresh-mark
         ref="mark"
-        class="price-age stale-mark"
-        :class="{ busy: refreshing }"
-        type="button"
+        :city-key="cityKey"
         :aria-label="prices + ', refresh'"
         :aria-expanded="String(Boolean(asked))"
-        :disabled="held"
         @click="toggle"
+        >{{ count }} stale
+        <span class="caret" aria-hidden="true">▾</span></refresh-mark
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path v-if="refreshing" d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
-          <template v-else>
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 7v5l3 2" />
-          </template></svg
-        >{{ count }} stale <span class="caret" aria-hidden="true">▾</span>
-      </button>
       <div v-if="asked" class="refresh-question">
         <div ref="question" role="group" :aria-labelledby="titleId">
           <strong :id="titleId">Refresh {{ prices }}?</strong>

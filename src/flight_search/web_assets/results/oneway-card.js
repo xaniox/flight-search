@@ -1,6 +1,7 @@
 import FlightCard from './flight-card.js';
-import { openMarketCompare, useStore } from '../store.js';
+import { currentRun, openMarketCompare, useStore } from '../store.js';
 import { countLabel, dateLabel } from '../format.js';
+import { cardTarget } from '../refresh-marks.js';
 import { PriceBox } from './trip-parts.js';
 
 export default {
@@ -12,6 +13,8 @@ export default {
     return {
       countLabel,
       dateLabel,
+      refresh: () =>
+        cardTarget(currentRun(store).data, props.row.cityKey, props.row.id),
       compare: () =>
         openMarketCompare(store, { kind: 'oneway', row: props.row.id }),
     };
@@ -31,6 +34,7 @@ export default {
           :currency="row.option.currency"
           :stale="row.option.stale"
           :fetched-at="row.option.fetched_at"
+          :refresh="refresh()"
           :was="row.was"
         />
         <button class="outline compare-btn" type="button" @click.stop="compare">
