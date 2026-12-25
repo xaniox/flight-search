@@ -1,18 +1,28 @@
 import { computed, watch } from '../vendor/vue.esm-browser.prod.js';
 import {
   cityFullySearched,
+  cityHeld,
   currentRun,
   openDeepSearch,
   prefetchDeepSearch,
   useStore,
 } from '../store.js';
-import { currencyOf, lowestPrice, shownPerCity } from '../view-model.js';
+import {
+  currencyOf,
+  gonePrices,
+  lowestPrice,
+  shownPerCity,
+} from '../view-model.js';
 import { countryName, money, priceRange } from '../format.js';
+import CityRefresh from './city-refresh.js';
+import GonePrice from './gone-price.js';
 
-// A city's result rows, the fold or button that shows more of them and the
-// deep search of the city. The `row` slot renders one row.
+// A city's result rows, the placeholders of the prices a refresh removed, the
+// folds or the button that show more of both, and the refresh and the deep search of
+// the city. The `row` slot renders one row.
 export default {
   name: 'CityGroup',
+  components: { CityRefresh, GonePrice },
   props: {
     cityKey: String,
     city: String,
@@ -36,10 +46,9 @@ export default {
     );
     const rest = computed(() => props.rows.slice(limit.value));
     const folds = computed(() => store.view.folds[props.panel]);
+    const held = computed(() => cityHeld(run.value, props.cityKey));
     const searching = computed(
-      () =>
-        Boolean(run.value.loading[props.cityKey]) ||
-        run.value.actions[props.cityKey]?.status === 'running',
+      () => run.value.actions[props.cityKey]?.status === 'running',
     );
     // Each run estimates the deep search of the city ahead; a city with
     // nothing left to search offers none.
@@ -52,10 +61,18 @@ export default {
       () => !searching.value && cityFullySearched(run.value, props.cityKey),
     );
 
-    const price = computed(() =>
-      props.rows.length
-        ? `from ${money(lowestPrice(props.rows), currency.value)}`
-        : `estimated from ${money(pending.value.low, currency.value)}`,
+    // null for a city that shows only placeholders.
+    const price = computed(() => {
+      if (props.rows.length)
+        return `from ${money(lowestPrice(props.rows), currency.value)}`;
+      return pending.value
+        ? `estimated from ${money(pending.value.low, currency.value)}`
+        : null;
+    });
+    // `Outbound first` has no placeholders: a flight out can end while its
+    // date pair stays.
+    const gone = computed(() =>
+      props.panel === 'outbound' ? [] : gonePrices(data.value, props.cityKey),
     );
     const summary = computed(() => {
       const prices = rest.value.map((row) => row.price);
@@ -65,11 +82,14 @@ export default {
     return {
       countryName,
       rest,
+      currency,
       folds,
-      searching,
+      gone,
+      held,
       fullySearched,
       limit,
       oneway,
+      perCity,
       revealLabel: computed(
         () => `Show ${Math.min(perCity.value, rest.value.length)} more`,
       ),
@@ -87,11 +107,12 @@ export default {
         <strong>{{ city }}</strong>
         <small class="muted">{{ countryName(country) }}</small>
         <span class="price">{{ price }}</span>
+        <city-refresh :city-key="cityKey" :city="city" />
         <button
           class="deep-btn"
           type="button"
-          :disabled="searching || fullySearched"
-          :aria-busy="searching ? 'true' : null"
+          :disabled="held || fullySearched"
+          :aria-busy="held ? 'true' : null"
           @click="deepSearch"
         >
           {{ fullySearched ? 'Fully searched' : 'Deep search …' }}
@@ -102,6 +123,23 @@ export default {
           <slot name="row" :row="row" />
         </template>
       </div>
+      <gone-price
+        v-for="price in gone.slice(0, perCity)"
+        :key="price.id"
+        :gone="price"
+        :currency="currency"
+      />
+      <details v-if="gone.length > perCity" class="more">
+        <summary>{{ gone.length - perCity }} more no longer offered</summary>
+        <div class="more-list">
+          <gone-price
+            v-for="price in gone.slice(perCity)"
+            :key="price.id"
+            :gone="price"
+            :currency="currency"
+          />
+        </div>
+      </details>
       <button
         v-if="oneway && rest.length"
         class="more-btn"

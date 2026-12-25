@@ -1,6 +1,6 @@
 // Pure derivations of the result area from a run's data and the view state.
 
-// Whether the result area shows a run: a one-way flight, a confirmed pair,
+// Whether a run found something to show: a one-way flight, a confirmed pair,
 // a city to confirm more of, or a priced matrix cell, if only an estimate.
 export function hasResults(mode, result) {
   if (mode === 'oneway') return Boolean(result.count);
@@ -68,6 +68,7 @@ function datePairCombinations(
             stay_minutes: entry.stay_minutes,
             fetched_at: entry.fetched_at,
             stale: entry.stale,
+            was: entry.was,
           })),
       ),
     );
@@ -170,6 +171,7 @@ export function outboundRows({
           // The age of the round trip whose price the row shows.
           fetched_at: outbound.trip_fetched_at,
           stale: outbound.trip_stale,
+          was: outbound.was,
           rank: outbound.rank,
         },
       ];
@@ -201,6 +203,27 @@ export function pendingGroups(pending, groups) {
     .filter(([key]) => !shown.has(key))
     .map(([key, info]) => ({ key, ...info }))
     .sort((a, b) => a.low - b.low);
+}
+
+// Whether a refresh removed prices. Their placeholders keep the result area
+// open, but they are no results: the status still says that none are left.
+export const hasGonePrices = ({ cities }) =>
+  cities.some((city) => city.gone.length);
+
+// Cities without a row or a candidate whose prices a refresh removed; they
+// show only the placeholders.
+export function goneGroups({ cities }, groups) {
+  const shown = new Set(groups.map((group) => group.key));
+  return cities
+    .filter((city) => city.gone.length && !shown.has(city.key))
+    .map(({ key, name, country }) => ({ key, city: name, country }));
+}
+
+// The placeholders of a city, by date.
+export function gonePrices(data, cityKey) {
+  const day = (gone) => gone.date ?? gone.depart + gone.return;
+  const { gone } = data.cities.find((city) => city.key === cityKey);
+  return [...gone].sort((a, b) => day(a).localeCompare(day(b)));
 }
 
 export function lowestPrice(rows) {

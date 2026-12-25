@@ -141,7 +141,7 @@ at one credit per search; SerpApi charges an empty answer too
   fallbacks are off.
 - **Switching on and limiting.** A provider is on when its table in the
   config file has an `api_key` ([Configuration](#configuration)). Each
-  provider buys at most its limit per run and per deep search; a browser
+  provider buys at most its limit per run, deep search and refresh; a browser
   search counts as one run. No message, warning or log line shows the key. `roundtrip` and `oneway` override limit and
   switch for one run (`--serpapi-…`, `--searchapi-…`). A provider that
   reaches its limit, rejects the key or has no credits left is asked no more
@@ -176,9 +176,9 @@ machines and other websites cannot spend your requests
   address and port.
 - The form predicts the Google requests of the search, counting only what the
   cache cannot answer; for a round trip with broad destinations it includes
-  an upper bound for the confirmation. Deep searches and paid fallbacks are
-  not in it. Above `--max-requests` the prediction turns into a warning, but
-  the browser has no request budget: it still searches.
+  an upper bound for the confirmation. Deep searches, refreshes and paid
+  fallbacks are not in it. Above `--max-requests` the prediction turns into a
+  warning, but the browser has no request budget: it still searches.
 
 ### Results
 
@@ -188,7 +188,15 @@ confirmed still appears by estimated price, so you can start its deep
 search.
 
 A stale price shows its age; the mark is set when the result is built, so a
-result kept open past the stale age gets no mark until the next search.
+result kept open past the stale age gets no mark until the next search or
+until a deep search or refresh ends.
+
+**n stale** on a city refreshes its stale prices: it asks Google again for
+what the cache holds only older than `--stale-after`, one-way with the whole
+batch of each such day. Like a [deep search](#deep-search) it has no budget
+for Google requests, has its own limit of [paid fallbacks](#paid-fallbacks),
+which the estimate leaves out, and ends with a new search in the same mode. A
+refresh needs the cache.
 
 ### Market comparison
 
@@ -280,8 +288,8 @@ The config file `~/.config/flight-search/config.toml` (or
   by the built-in region.
 - The tables `[serpapi]` and `[searchapi]` set up the
   [paid fallbacks](#paid-fallbacks): `api_key` switches the provider on,
-  `max_requests` is its limit of paid requests per run or deep search, and
-  `fallback = false` or `max_requests = 0` switches it off:
+  `max_requests` is its limit of paid requests per run, deep search or
+  refresh, and `fallback = false` or `max_requests = 0` switches it off:
 
   ```toml
   [serpapi]

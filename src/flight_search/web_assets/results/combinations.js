@@ -27,13 +27,18 @@ export function departure(option, airports) {
 }
 
 // What a combination is called for a screen reader: `Outbound 11:05, return
-// 08:25: €297`, with the airports of a side that differs in them, and for a
-// stale price what its age mark says (docs/behaviour.md, Results).
+// 08:25: €297`, with the airports of a side that differs in them, the price
+// before a refresh, `was €303`, and for a stale price what its age mark says (docs/behaviour.md, Results).
 function combinationName(combination, sides, currency) {
   const name = `Outbound ${departure(combination.outbound, sides.outbound)}, return ${departure(combination.inbound, sides.inbound)}: ${money(combination.keys.price, currency)}`;
-  return combination.stale
-    ? `${name}. ${staleLabel(combination.fetched_at, new Date())}`
-    : name;
+  return [
+    combination.was == null
+      ? name
+      : `${name}, was ${money(combination.was, currency)}`,
+    ...(combination.stale
+      ? [staleLabel(combination.fetched_at, new Date())]
+      : []),
+  ].join('. ');
 }
 
 // The combinations of a date pair as outbound flights by return flights,
@@ -96,6 +101,7 @@ export const CombinationMatrix = {
                   :currency="currency"
                   :stale="cell[2].stale"
                   :fetched-at="cell[2].fetched_at"
+                  :was="cell[2].was"
                 />
               </button>
               <template v-else>{{ cellLabel(cell, currency) }}</template>
@@ -157,6 +163,7 @@ export const CombinationList = {
             :currency="currency"
             :stale="combination.stale"
             :fetched-at="combination.fetched_at"
+            :was="combination.was"
           />
         </button>
       </li>

@@ -61,7 +61,7 @@ def add_destinations(route, count: int) -> None:
             key = f"X{index:02d}"
             result["cities"].append(
                 {"key": key, "name": f"Extra {index:02d}", "country": "XX"}
-                | {"best": None, "rank": 99, "rows": []}
+                | {"best": None, "rank": 99, "rows": [], "gone": []}
             )
             for cells in result["matrix"].values():
                 cells[key] = [

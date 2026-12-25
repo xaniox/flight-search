@@ -11,14 +11,16 @@ import {
   cityGroups,
   currencyOf,
   datePairRows,
+  goneGroups,
+  hasGonePrices,
   hasResults,
   onewayRows,
   outboundRows,
   pendingGroups,
 } from '../view-model.js';
 import CityGroup from './city-group.js';
+import CityJobToasts from './city-job-toasts.js';
 import DeepSearchDialog from './deep-search-dialog.js';
-import DeepSearchToasts from './deep-search-toasts.js';
 import MarketCompareDialog from './market-compare-dialog.js';
 import MarketCompareToasts from './market-compare-toasts.js';
 import { countLabel } from '../format.js';
@@ -42,8 +44,8 @@ export default {
   name: 'ResultsApp',
   components: {
     CityGroup,
+    CityJobToasts,
     DeepSearchDialog,
-    DeepSearchToasts,
     MarketCompareDialog,
     MarketCompareToasts,
     OnewayCard,
@@ -59,7 +61,7 @@ export default {
       const run = currentRun(store);
       return store.active?.mode !== store.mode &&
         run &&
-        hasResults(store.mode, run.data)
+        (hasResults(store.mode, run.data) || hasGonePrices(run.data))
         ? run
         : null;
     });
@@ -72,9 +74,10 @@ export default {
     const data = computed(() => run.value.data);
     const currency = computed(() => currencyOf(data.value));
     const flights = computed(() => onewayRows(data.value));
-    const flightGroups = computed(() =>
-      cityGroups(flights.value, store.view.sort),
-    );
+    const flightGroups = computed(() => {
+      const groups = cityGroups(flights.value, store.view.sort);
+      return [...groups, ...goneGroups(data.value, groups)];
+    });
     const pairs = computed(() =>
       datePairRows(
         data.value.pairs,
@@ -87,10 +90,18 @@ export default {
     const outboundGroups = computed(() =>
       cityGroups(outbounds.value, store.view.sort),
     );
-    const pending = (groups) =>
-      computed(() => pendingGroups(data.value.pending || {}, groups.value));
-    const pairPending = pending(pairGroups);
-    const outboundPending = pending(outboundGroups);
+    // Cities without a date pair: those to confirm, then those a refresh left
+    // without one.
+    const pairPending = computed(() => {
+      const groups = pendingGroups(data.value.pending || {}, pairGroups.value);
+      return [
+        ...groups,
+        ...goneGroups(data.value, [...pairGroups.value, ...groups]),
+      ];
+    });
+    const outboundPending = computed(() =>
+      pendingGroups(data.value.pending || {}, outboundGroups.value),
+    );
 
     const context = computed(() => {
       const [rows, single, plural] = oneway.value
@@ -102,7 +113,7 @@ export default {
     });
 
     const buttons = {};
-    // The toast of a deep search in the hidden mode switches to that mode
+    // The toast of a job in the hidden mode switches to that mode
     // first; its form exists, because the mode has a run.
     async function showCity(cityKey, mode = store.mode) {
       if (mode !== store.mode) {
@@ -269,7 +280,7 @@ export default {
     </section>
     <deep-search-dialog v-if="store.dialog?.mode === store.mode" />
     <div class="toast-region">
-      <deep-search-toasts @show-city="showCity" />
+      <city-job-toasts @show-city="showCity" />
       <market-compare-toasts @show-comparison="showComparison" />
     </div>
     <market-compare-dialog v-if="store.marketDialog" />
