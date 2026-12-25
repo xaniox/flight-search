@@ -26,8 +26,8 @@ from flight_search.market_compare import (
     ConfirmedLeg,
     MarketLeg,
     MarketResult,
-    history_record,
 )
+from flight_search.market_history import history_record
 from flight_search.store import MarketComparisonRecord
 
 DAY = date(2027, 3, 25)
