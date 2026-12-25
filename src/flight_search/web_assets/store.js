@@ -890,7 +890,8 @@ export const cancelCityDeepSearch = (run, cityKey) =>
 
 // The server's estimate of a refresh of the shown run. It costs no request to
 // Google, and another search may have filled the cache meanwhile, so each call
-// asks. `target` is `{ city }` for the scope `city`.
+// asks. `target` is `{ city }` for the scope `city` and `{ city, id }` for
+// `card`.
 export function refreshEstimate(store, scope, target) {
   return refreshRequests(currentRun(store).url, scope, target);
 }

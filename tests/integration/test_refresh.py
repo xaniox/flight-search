@@ -4,8 +4,8 @@ It asks Google only for what is older than ``stale_after`` and names the number
 of requests before it starts. The new prices replace the old ones: a price that
 changed keeps its first one as ``was``, and a flight or a pair of dates that is
 gone leaves a placeholder (``gone``) until it returns or a new search starts.
-Every test refreshes one city through the browser server; what a refresh buys
-is in test_paid_fallbacks.py.
+Every test refreshes one city or one card of it through the browser server;
+what a refresh buys is in test_paid_fallbacks.py.
 """
 
 from __future__ import annotations
@@ -29,12 +29,14 @@ from fake_flights import fake_detail_results
 from recorded_searches import BARCELONA, LISBON, PALMA, Row, flights_of
 from search_inputs import AIRPORTS, next_friday
 from web_client import (
+    Card,
     cancel_refresh,
     deep_url,
     finished_search,
     join_job,
     launch_all,
     refresh_estimate,
+    refresh_fields,
     refresh_url,
     refreshed,
     start_refresh,
@@ -119,6 +121,7 @@ class Shown(NamedTuple):
     was: float | None
     stale: bool
     ids: tuple[str, ...]
+    card: Card
 
 
 def shown(result, city) -> list[Shown]:
@@ -126,12 +129,19 @@ def shown(result, city) -> list[Shown]:
     if result["mode"] == "oneway":
         options = result["options"]
         [entry] = [entry for entry in result["cities"] if entry["key"] == city]
-        rows = [(row["id"], row, (row["id"],)) for row in entry["rows"]]
+        rows = [
+            (row["id"], row, (row["id"],), Card(row["id"])) for row in entry["rows"]
+        ]
     else:
         choices = result["outbound_choices"]
         options = choices["options"]
         rows = [
-            (outbound, back, (outbound, back["id"]))
+            (
+                outbound,
+                back,
+                (outbound, back["id"]),
+                Card(f"{city}|{group['date']}|{back['date']}"),
+            )
             for group in choices["outbound_groups"]
             if group["city_key"] == city
             for outbound in group["options"]
@@ -144,8 +154,9 @@ def shown(result, city) -> list[Shown]:
             row.get("was"),
             row.get("stale", options[outbound]["stale"]),
             ids,
+            card,
         )
-        for outbound, row, ids in rows
+        for outbound, row, ids, card in rows
     )
 
 
@@ -287,6 +298,89 @@ def test_a_weekend_that_keeps_a_flight_is_not_gone(
     options = after["outbound_choices"]["options"]
     lines = [options[row.ids[0]] for row in shown(after, LISBON)[: len(now)]]
     assert [(line["keys"]["price"], line.get("was")) for line in lines] == expected
+
+
+# --- One card ----------------------------------------------------------------
+
+# The day of the flight out and those of the flights back, in days after it.
+WEEKEND = {"fri": 0, "sun": 2, "mon": 3}
+
+
+@pytest.mark.parametrize(
+    ("mode", "aged", "back", "asked"),
+    [
+        ("oneway", None, None, ("fri",)),
+        ("roundtrip", "ret", "sun", ("sun",)),
+        ("roundtrip", None, "sun", ("fri", "sun")),
+        ("roundtrip", None, None, ("fri", "mon")),
+    ],
+    ids=[
+        "oneway-flight",
+        "date-pair-with-a-stale-return",
+        "return-of-a-flight-out",
+        "flight-out-with-its-cheapest-return",
+    ],
+)
+def test_a_card_refreshes_only_its_own_stale_flights(
+    transport, tmp_path, mode, aged, back, asked
+):
+    """The card shows the dearer flight out of the Friday, alone or with a
+    flight ``back``, and counts as one price: one-way its flight, else its pair
+    of dates."""
+    friday = next_friday()
+    days = {name: friday + timedelta(days=n) for name, n in WEEKEND.items()}
+
+    def google_with(discount):
+        table = {
+            "fri": (Row(100 - discount, MORNING), Row(110 - discount, EVENING)),
+            "sun": (Row(40 - discount),),
+            "mon": (Row(30 - discount),),
+        }
+        return flights_of({("LIS", days[name]): rows for name, rows in table.items()})
+
+    transport.answer = google_with(0)
+    end = days["mon"].isoformat()
+    client = client_of(
+        tmp_path,
+        query={"return_days": ("sun", "mon"), "max_nights": 3, "end": end},
+    )
+    form = {"mode": mode} if mode == "roundtrip" else {"mode": mode, "end": end}
+    finished_search(client, **form)
+    age(tmp_path, direction=aged)
+    path, before = finished_search(client, **form)
+
+    def flies_back(row):
+        if mode == "oneway":
+            return True
+        out = before["outbound_choices"]["options"][row.ids[0]]
+        day = days[back].isoformat() if back else out["trip_return"]
+        return row.card.id.endswith(day)
+
+    [card] = {
+        row.card
+        for row in shown(before, LISBON)
+        if row.departs.startswith(f"{friday}T{EVENING}") and flies_back(row)
+    }
+    transport.calls.clear()
+    transport.answer = google_with(10)
+
+    estimate = refresh_estimate(client, path, card)
+    assert transport.calls == []
+    _, refresh = refreshed(client, path, card)
+
+    counts = [estimate[name] for name in ("stale", "requests", "cities")]
+    assert counts == [1, len(asked), [LISBON]]
+    batch = BATCH if mode == "oneway" else ("LIS",)
+    assert Counter(transport.calls) == Counter(
+        (("FRA",), batch, friday) if name == "fri" else (("LIS",), ("FRA",), days[name])
+        for name in asked
+    )
+    assert (refresh["scope"], refresh["total"]) == ("card", len(asked))
+    changes = refresh["summary"]
+    assert (changes["prices"], changes["cheaper"]) == (1, 1)
+    # The card is fresh now, so there is nothing left to fetch for it.
+    assert refresh_estimate(client, path, card)["stale"] == 0
+    assert_refused(client.post(refresh_url(path), json=refresh_fields(card)), 409)
 
 
 # --- The next search ---------------------------------------------------------
@@ -574,7 +668,7 @@ def test_a_city_takes_one_refresh_or_deep_search_at_a_time(
     """Another city is refreshed meanwhile, and both keep their new prices."""
     transport.answer = costs("oneway", LIS=[100] * 4, PMI=[80] * 4)
     client = client_of(tmp_path)
-    path, _ = stale_search(client, tmp_path, transport, "oneway")
+    path, before = stale_search(client, tmp_path, transport, "oneway")
     cheaper = costs("oneway", LIS=[90] * 4, PMI=[70] * 4)
     blocked, release = Event(), Event()
 
@@ -594,7 +688,8 @@ def test_a_city_takes_one_refresh_or_deep_search_at_a_time(
         assert blocked.wait(5)
         assert refresh_estimate(client, path, LISBON)["busy"] == [LISBON]
         for url, body in (
-            (refresh_url(path), {"scope": "city", "city": LISBON}),
+            (refresh_url(path), refresh_fields(LISBON)),
+            (refresh_url(path), refresh_fields(shown(before, LISBON)[0].card)),
             (deep_url(path, LISBON), {"kind": "all"}),
         ):
             assert_refused(client.post(url, json=body), 409)
@@ -622,8 +717,15 @@ def test_a_city_takes_one_refresh_or_deep_search_at_a_time(
         ({"scope": "everything", "city": LISBON}, 400),
         ({"city": LISBON}, 400),
         (["city", LISBON], 400),
+        ({"scope": "card", "id": "nowhere"}, 404),
     ],
-    ids=["unknown-city", "unknown-scope", "no-scope", "no-object"],
+    ids=[
+        "unknown-city",
+        "unknown-scope",
+        "no-scope",
+        "no-object",
+        "unknown-card",
+    ],
 )
 def test_a_wrong_refresh_is_refused_and_sends_nothing(
     transport, tmp_path, body, status

@@ -142,7 +142,8 @@ export function cancelDeepSearch(url, cityKey) {
 
 const refreshUrl = (url) => `${url}/refresh`;
 
-// `target` names what is refreshed within `scope`, like `{ city }`.
+// `target` names what is refreshed: `{ city }` for the scope `city`, for
+// `card` also the `id` of its price.
 export function refreshRequests(url, scope, target) {
   return json(
     `${refreshUrl(url)}?${new URLSearchParams({ scope, ...target })}`,
