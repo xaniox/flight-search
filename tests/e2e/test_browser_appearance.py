@@ -24,6 +24,7 @@ from page_helpers import (
 from playwright.sync_api import Page, ViewportSize, expect
 from refresh_page import (
     changed_flights,
+    refresh_all_button,
     refresh_notice,
     refresh_question,
     stale_mark,
@@ -178,6 +179,7 @@ def test_nothing_sticks_out_or_is_covered(
 
 
 @WINDOWS
+@pytest.mark.parametrize("app_url", [{"max_requests": 1}], indirect=True)
 def test_a_refresh_neither_sticks_out_nor_covers_anything(
     page: Page,
     app_url: str,
@@ -187,7 +189,8 @@ def test_a_refresh_neither_sticks_out_nor_covers_anything(
     viewport: ViewportSize,
     light: bool,
 ):
-    """One-way, whose placeholder is the longest: it names the flight too."""
+    """One-way, whose placeholder is the longest: it names the flight too. The
+    notice above the results warns of the requests, which is its longest text."""
     page.set_viewport_size(viewport)
     stale_search(page, app_url, app_options["cache_dir"], oneway=True)
     if light:
@@ -200,6 +203,7 @@ def test_a_refresh_neither_sticks_out_nor_covers_anything(
     stale_mark(lisbon).click()
     start = start_button(refresh_question(page, "Lisbon"))
     expect(start).to_be_enabled()
+    expect(refresh_all_button(page)).to_contain_text("Refresh anyway")
     assert page.evaluate(DAMAGE) == []
 
     start.click()

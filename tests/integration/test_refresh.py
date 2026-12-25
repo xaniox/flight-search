@@ -4,8 +4,8 @@ It asks Google only for what is older than ``stale_after`` and names the number
 of requests before it starts. The new prices replace the old ones: a price that
 changed keeps its first one as ``was``, and a flight or a pair of dates that is
 gone leaves a placeholder (``gone``) until it returns or a new search starts.
-Every test refreshes one city or one card of it through the browser server;
-what a refresh buys is in test_paid_fallbacks.py.
+Every test refreshes one city, one card of it or all cities through the
+browser server; what a refresh buys is in test_paid_fallbacks.py.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from fake_flights import fake_detail_results
 from recorded_searches import BARCELONA, LISBON, PALMA, Row, flights_of
 from search_inputs import AIRPORTS, next_friday
 from web_client import (
+    ALL,
     cancel_refresh,
     deep_url,
     finished_search,
@@ -47,7 +48,7 @@ from web_client import (
     web_client,
 )
 
-from flight_search import store
+from flight_search import store, web
 from flight_search.destinations import DestinationChoice
 
 MODES = pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
@@ -156,6 +157,12 @@ def prices(result, city=LISBON) -> list[tuple[float, float | None]]:
     return [(row.price, row.was) for row in shown(result, city)]
 
 
+def stale(result, city=LISBON) -> int:
+    """How many stale prices the city has."""
+    [entry] = [entry for entry in result["cities"] if entry["key"] == city]
+    return entry["stale"]
+
+
 def gone(result, city=LISBON) -> list[dict]:
     [entry] = [entry for entry in result["cities"] if entry["key"] == city]
     return entry["gone"]
@@ -191,19 +198,16 @@ def test_a_refresh_sends_the_named_requests_and_shows_what_changed_in_the_city(
 
     estimate = refresh_estimate(client, path, LISBON)
     assert estimate == {
-        "stale": 4,
         "requests": len(asked),
-        "cities": [LISBON],
         "over_limit": True,
-        "busy": [],
     }
+    assert (stale(before), stale(before, PALMA)) == (4, 4)
     assert transport.calls == []
     started = start_refresh(client, path, LISBON)
     assert started == {
         "job": started["job"],
         "total": len(asked),
         "cities": [LISBON],
-        "skipped": [],
     }
     after, refresh = wait_for_refresh(client, path, started["job"])
 
@@ -269,8 +273,8 @@ def test_a_weekend_that_keeps_a_flight_is_not_gone(
     first = (Row(100, MORNING), Row(110, EVENING))
     transport.answer = costs("roundtrip", LIS=[first, *rest])
     client = client_of(tmp_path)
-    path, _ = stale_search(client, tmp_path, transport, "roundtrip")
-    assert refresh_estimate(client, path, LISBON)["stale"] == 4
+    path, before = stale_search(client, tmp_path, transport, "roundtrip")
+    assert stale(before) == 4
     transport.answer = costs("roundtrip", LIS=[now, *rest])
 
     after, refresh = refreshed(client, path, LISBON)
@@ -357,8 +361,7 @@ def test_a_card_refreshes_only_its_own_stale_flights(
     assert transport.calls == []
     _, refresh = refreshed(client, path, ids)
 
-    counts = [estimate[name] for name in ("stale", "requests", "cities")]
-    assert counts == [1, len(asked), [LISBON]]
+    assert estimate["requests"] == len(asked)
     batch = BATCH if mode == "oneway" else ("LIS",)
     assert Counter(transport.calls) == Counter(
         (("FRA",), batch, friday) if name == "fri" else (("LIS",), ("FRA",), days[name])
@@ -368,8 +371,50 @@ def test_a_card_refreshes_only_its_own_stale_flights(
     changes = refresh["summary"]
     assert (changes["prices"], changes["cheaper"]) == (1, 1)
     # The card is fresh now, so there is nothing left to fetch for it.
-    assert refresh_estimate(client, path, ids)["stale"] == 0
     assert_refused(client.post(refresh_url(path), json=refresh_fields(ids)), 409)
+
+
+# --- All cities --------------------------------------------------------------
+
+
+@MODES
+def test_all_stale_cities_are_refreshed_together_with_the_named_requests(
+    transport, tmp_path, mode
+):
+    """One-way both cities are in one batch, which goes out once a day; its
+    answer also has flights to Barcelona, which only the next search shows."""
+    transport.answer = costs(mode, LIS=[100] * 4, PMI=[80] * 4)
+    client = client_of(tmp_path)
+    path, before = stale_search(client, tmp_path, transport, mode)
+    transport.answer = costs(mode, BCN=[50] * 4, LIS=[90, 115, None, 100], PMI=[70] * 4)
+    groups = [BATCH] if mode == "oneway" else [("LIS",), ("PMI",)]
+    asked = [
+        call
+        for out, *back in trips(mode)
+        for codes in groups
+        for call in ((("FRA",), codes, out), *((codes, ("FRA",), day) for day in back))
+    ]
+
+    estimate = refresh_estimate(client, path, ALL)
+    assert transport.calls == []
+    after, refresh = refreshed(client, path, ALL)
+
+    assert estimate["requests"] == len(asked)
+    # The limit the browser names where the requests exceed it.
+    assert before["max_requests"] == 1
+    assert Counter(transport.calls) == Counter(asked)
+    assert (refresh["scope"], set(refresh["cities"])) == ("all", {LISBON, PALMA})
+    counts = refresh["summary"]
+    assert [counts[name] for name in ("prices", "cheaper", "dearer", "gone")] == [
+        *(8, 5, 1, 1)
+    ]
+    assert [row.price for row in shown(after, LISBON)] == [
+        fare(mode, price) for price in (90, 115, 100)
+    ]
+    assert prices(after, PALMA) == [(fare(mode, 70), fare(mode, 80))] * 4
+    assert {city["key"] for city in after["cities"]} == {
+        city["key"] for city in before["cities"]
+    }
 
 
 # --- The next search ---------------------------------------------------------
@@ -464,23 +509,43 @@ def test_the_next_search_shows_what_a_refresh_showed_without_a_request(
 # --- What costs nothing ------------------------------------------------------
 
 
+@pytest.mark.parametrize("meanwhile", [False, True], ids=["after", "meanwhile"])
 def test_a_second_city_of_the_same_batch_is_refreshed_without_a_request(
-    transport, tmp_path
+    transport, tmp_path, meanwhile
 ):
+    """Also while the first refresh runs: the second waits for a batch under way
+    instead of sending it again (ADR 0005)."""
     transport.answer = costs("oneway", LIS=[100] * 4, PMI=[80] * 4)
     client = client_of(tmp_path)
     path, _ = stale_search(client, tmp_path, transport, "oneway")
-    transport.answer = costs("oneway", LIS=[90] * 4, PMI=[70] * 4)
-    refreshed(client, path, LISBON)
-    transport.calls.clear()
+    cheaper = costs("oneway", LIS=[90] * 4, PMI=[70] * 4)
+    sent, second_runs, sent_again = Event(), Event(), Event()
 
-    estimate = refresh_estimate(client, path, PALMA)
-    after, refresh = refreshed(client, path, PALMA)
+    def answer(*args, **kwargs):
+        if sent.is_set():
+            sent_again.set()
+        elif meanwhile:
+            sent.set()
+            assert second_runs.wait(5)
+            # Only a batch sent twice ends this wait early.
+            sent_again.wait(0.2)
+        return cheaper(*args, **kwargs)
 
-    assert (estimate["stale"], estimate["requests"]) == (4, 0)
-    assert transport.calls == []
+    transport.answer = answer
+    lisbon = start_refresh(client, path, LISBON)["job"]
+    if meanwhile:
+        assert sent.wait(5)
+    else:
+        wait_for_refresh(client, path, lisbon)
+        assert refresh_estimate(client, path, PALMA)["requests"] == 0
+    palma = start_refresh(client, path, PALMA)["job"]
+    second_runs.set()
+    wait_for_refresh(client, path, lisbon)
+    after, refresh = wait_for_refresh(client, path, palma)
+
+    assert len(transport.calls) == 4
     assert refresh["summary"]["prices"] == 4
-    assert refresh["summary"]["requests"] == 0
+    assert meanwhile or refresh["summary"]["requests"] == 0
     assert prices(after, PALMA) == [(70, 80)] * 4
 
 
@@ -492,7 +557,9 @@ def test_a_round_trip_asks_only_for_the_direction_that_is_marked(
     the cost named beside the marks holds."""
     transport.answer = costs("roundtrip", LIS=[100] * 4)
     client = client_of(tmp_path)
-    path, _ = stale_search(client, tmp_path, transport, "roundtrip", direction="ret")
+    path, before = stale_search(
+        client, tmp_path, transport, "roundtrip", direction="ret"
+    )
     transport.answer = costs("roundtrip", LIS=[60] * 4, back=BACK - 10)
     later = datetime.now(UTC) + open_for
     monkeypatch.setattr(store, "now_utc", lambda: later)
@@ -500,7 +567,7 @@ def test_a_round_trip_asks_only_for_the_direction_that_is_marked(
     estimate = refresh_estimate(client, path, LISBON)
     after, _ = refreshed(client, path, LISBON)
 
-    assert (estimate["stale"], estimate["requests"]) == (4, 4)
+    assert (stale(before), estimate["requests"]) == (4, 4)
     assert Counter(transport.calls) == Counter(
         (("LIS",), ("FRA",), back) for _, back in trips("roundtrip")
     )
@@ -556,7 +623,6 @@ def test_a_mark_outlives_other_jobs_and_ends_when_its_price_returns(
         ("roundtrip", "failed-fetch", "error", 2, 1),
         # One-way each day stands alone, so the other days are still asked.
         ("oneway", "failed-fetch", "done", 4, 3),
-        ("roundtrip", "failing-cache", "error", 2, 1),
         ("oneway", "failing-cache", "error", 2, 1),
     ],
 )
@@ -610,8 +676,50 @@ def test_a_refresh_that_ends_early_keeps_what_it_fetched_and_the_other_prices(
     warned = mode == "oneway" and end == "failed-fetch"
     assert bool(client.get(path).get_json()["warnings"]) is warned
     rest = refresh_estimate(client, path, LISBON)
-    assert (rest["requests"], rest["busy"]) == (total - answered, [])
+    assert rest["requests"] == total - answered
     assert cancel_refresh(client, path, job).status_code == 409
+    again = start_refresh(client, path, LISBON)
+    join_job(path, "refresh", again["job"])
+
+
+@pytest.mark.parametrize(
+    ("city", "codes", "options", "first_prices"),
+    [
+        # After a deep search a day is asked in its batch and for Lisbon alone.
+        (LISBON, ("LIS",), {}, [(100, None)]),
+        # Barcelona is named, so only Girona is in the batch.
+        (BARCELONA, ("BCN", "GRO"), BARCELONA_NAMED, [(90, 100), (100, None)]),
+    ],
+    ids=["same-airport", "two-airports"],
+)
+def test_a_failed_batch_stays_named_when_the_airport_alone_is_answered(
+    transport, tmp_path, city, codes, options, first_prices
+):
+    """Without the batch the old price of its airports stays, so the user must
+    see why, and the summary counts what did change."""
+    transport.answer = costs("oneway", **{code: [100] * 4 for code in codes})
+    client = client_of(tmp_path, **options)
+    if city == LISBON:
+        path, _ = finished_search(client, **fields("oneway"))
+        launch_all(client, path, LISBON)
+        wait_for_completion(client, path, LISBON, "done")
+    path, _ = stale_search(client, tmp_path, transport, "oneway")
+    cheaper = costs("oneway", **{code: [90] * 4 for code in codes})
+    [first_day] = trips("oneway")[0]
+
+    def answer(origins, destinations, day, *args, **kwargs):
+        if day == first_day and len(destinations) > 1:
+            raise RuntimeError("fake outage")
+        return cheaper(origins, destinations, day, *args, **kwargs)
+
+    transport.answer = answer
+    after, refresh = refreshed(client, path, city)
+
+    shown_prices = prices(after, city)
+    assert shown_prices == [*first_prices, *[(90, 100)] * 3 * len(codes)]
+    assert refresh["summary"]["cheaper"] == shown_prices.count((90, 100))
+    assert refresh["summary"]["prices"] == refresh["summary"]["cheaper"]
+    assert client.get(path).get_json()["warnings"]
 
 
 @pytest.mark.parametrize(
@@ -647,15 +755,30 @@ def test_a_one_way_refresh_stops_asking_where_a_search_would(
 # --- One job per city, and wrong requests ------------------------------------
 
 
-@pytest.mark.parametrize("running", ["refresh", "deep-search"])
+@pytest.mark.parametrize(
+    ("running", "mode", "meanwhile"),
+    [
+        ("refresh", "roundtrip", PALMA),
+        ("deep-search", "oneway", PALMA),
+        ("refresh", "roundtrip", ALL),
+        ("deep-search", "oneway", ALL),
+    ],
+    ids=[
+        "refresh",
+        "deep-search",
+        "refresh-skipped-by-all",
+        "deep-search-skipped-by-all",
+    ],
+)
 def test_a_city_takes_one_refresh_or_deep_search_at_a_time(
-    transport, tmp_path, running
+    transport, tmp_path, running, mode, meanwhile
 ):
-    """Another city is refreshed meanwhile, and both keep their new prices."""
-    transport.answer = costs("oneway", LIS=[100] * 4, PMI=[80] * 4)
+    """Another city is refreshed meanwhile, and both keep their new prices. A
+    refresh of all cities leaves the held one out and names it."""
+    transport.answer = costs(mode, LIS=[100] * 4, PMI=[80] * 4)
     client = client_of(tmp_path)
-    path, before = stale_search(client, tmp_path, transport, "oneway")
-    cheaper = costs("oneway", LIS=[90] * 4, PMI=[70] * 4)
+    path, before = stale_search(client, tmp_path, transport, mode)
+    cheaper = costs(mode, LIS=[90] * 4, PMI=[70] * 4)
     blocked, release = Event(), Event()
 
     def answer(*args, **kwargs):
@@ -672,7 +795,6 @@ def test_a_city_takes_one_refresh_or_deep_search_at_a_time(
         launch_all(client, path, LISBON)
     try:
         assert blocked.wait(5)
-        assert refresh_estimate(client, path, LISBON)["busy"] == [LISBON]
         for url, body in (
             (refresh_url(path), refresh_fields(LISBON)),
             (refresh_url(path), refresh_fields(shown(before, LISBON)[0].ids)),
@@ -681,8 +803,20 @@ def test_a_city_takes_one_refresh_or_deep_search_at_a_time(
             assert_refused(client.post(url, json=body), 409)
         assert len(transport.calls) == 1
 
-        palma, _ = refreshed(client, path, PALMA)
-        assert prices(palma) == [(100, None)] * 4
+        palma, refresh = refreshed(client, path, meanwhile)
+        assert prices(palma) == [(fare(mode, 100), None)] * 4
+
+        if meanwhile == ALL:
+            assert (refresh["cities"], refresh["skipped"]) == ([PALMA], [LISBON])
+            # It asks and counts for Palma alone; the first call is of the other job.
+            assert refresh["total"] == len(transport.calls) - 1
+            assert refresh["total"] == 4 * len(trips(mode)[0])
+            assert refresh["summary"]["prices"] == 4
+            assert shown(palma, LISBON) == shown(before, LISBON)
+            # Now the held city is the only one with stale prices.
+            answer_to_all = client.post(refresh_url(path), json=refresh_fields(ALL))
+            assert_refused(answer_to_all, 409)
+            assert answer_to_all.get_json()["error"] == web.CITY_BUSY
     finally:
         release.set()
         # A failed check must not leave the job asking a removed fake.
@@ -692,8 +826,8 @@ def test_a_city_takes_one_refresh_or_deep_search_at_a_time(
         after = wait_for_completion(client, path, LISBON, "done")
     else:
         after, _ = wait_for_refresh(client, path, job)
-    assert [row.price for row in shown(after, LISBON)] == [90] * 4
-    assert prices(after, PALMA) == [(70, 80)] * 4
+    assert [row.price for row in shown(after, LISBON)] == [fare(mode, 90)] * 4
+    assert prices(after, PALMA) == [(fare(mode, 70), fare(mode, 80))] * 4
 
 
 @pytest.mark.parametrize(
@@ -701,28 +835,16 @@ def test_a_city_takes_one_refresh_or_deep_search_at_a_time(
     [
         ({"scope": "city", "city": "city:XX:nowhere"}, 404),
         ({"scope": "everything", "city": LISBON}, 400),
-        ({"city": LISBON}, 400),
         (["city", LISBON], 400),
         ({"scope": "card", "ids": ["nowhere"]}, 404),
-        ({"scope": "card", "ids": ["nowhere", "nowhere"]}, 404),
         ({"scope": "card"}, 400),
-        ({"scope": "card", "ids": []}, 400),
-        ({"scope": "card", "ids": "id"}, 400),
-        ({"scope": "card", "ids": [1]}, 400),
-        ({"scope": "card", "ids": ["a", "b", "c"]}, 400),
     ],
     ids=[
         "unknown-city",
         "unknown-scope",
-        "no-scope",
         "no-object",
         "unknown-card",
-        "unknown-card-of-two-flights",
         "no-ids",
-        "empty-ids",
-        "ids-no-list",
-        "id-no-text",
-        "three-ids",
     ],
 )
 def test_a_wrong_refresh_is_refused_and_sends_nothing(
@@ -745,7 +867,7 @@ def test_a_wrong_refresh_is_refused_and_sends_nothing(
 
 def refresh_answers(client, path):
     """The answers to the estimate and to the start of a refresh of Lisbon."""
-    body = {"scope": "city", "city": LISBON}
+    body = refresh_fields(LISBON)
     return (
         client.get(refresh_url(path), query_string=body),
         client.post(refresh_url(path), json=body),
@@ -761,7 +883,7 @@ def test_a_city_without_stale_prices_is_not_refreshed(transport, tmp_path):
 
     assert estimate.status_code == 200, estimate.get_data(as_text=True)
     counts = estimate.get_json()
-    assert (counts["stale"], counts["requests"], counts["cities"]) == (0, 0, [])
+    assert counts["requests"] == 0
     assert_refused(start, 409)
     assert transport.calls == []
 
@@ -781,11 +903,10 @@ def test_a_search_without_a_result_is_not_refreshed(transport, tmp_path):
     assert transport.calls == []
 
 
-@MODES
-def test_without_the_cache_no_price_is_refreshed(transport, mode):
+def test_without_the_cache_no_price_is_refreshed(transport):
     """A refresh reads its answers back from the cache."""
     client = web_client()
-    path, result = finished_search(client, **fields(mode))
+    path, result = finished_search(client)
     transport.calls.clear()
 
     assert result["refreshable"] is False

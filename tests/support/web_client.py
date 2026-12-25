@@ -143,13 +143,19 @@ def wait_for_completion(client, path, city, status):
 # --- The refresh of stale prices ---------------------------------------------
 
 
+# The target of a refresh of the whole search, in place of a city or a card.
+ALL = "all"
+
+
 def refresh_url(path):
     return f"{path}/refresh"
 
 
 def refresh_fields(target: str | tuple[str, ...]) -> dict:
-    """The request body of a refresh: ``target`` is the key of a city, or the
-    ids of a card, one or those of its flight out and its flight back."""
+    """The request body of a refresh: ``target`` is ``ALL``, the key of a city,
+    or the ids of a card, one or those of its flight out and its flight back."""
+    if target == ALL:
+        return {"scope": "all"}
     if isinstance(target, str):
         return {"scope": "city", "city": target}
     return {"scope": "card", "ids": list(target)}

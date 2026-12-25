@@ -2,7 +2,7 @@ import { computed, ref, useId } from '../vendor/vue.esm-browser.prod.js';
 import {
   cityHeld,
   currentRun,
-  refreshEstimate,
+  refreshCost,
   startRefresh,
   useStore,
 } from '../store.js';
@@ -27,18 +27,11 @@ export default {
     );
     const mark = ref(null);
     const question = ref(null);
-    // Set while the question is open: `{ requests, error }`, first empty.
+    // Set while the question is open: see `refreshCost`.
     const asked = ref(null);
 
-    async function open() {
-      asked.value = { requests: null, error: null };
-      const opened = asked.value;
-      try {
-        const { requests } = await refreshEstimate(store, 'city', target);
-        opened.requests = requests;
-      } catch (error) {
-        opened.error = error.message;
-      }
+    function open() {
+      asked.value = refreshCost(store, 'city', target);
     }
     function close() {
       asked.value = null;
@@ -71,11 +64,9 @@ export default {
       prices,
       question,
       start,
-      startLabel: computed(() => {
-        const { requests } = asked.value;
-        if (requests === null) return 'Refresh · estimating …';
-        return `Refresh · ${requestsText(requests)}`;
-      }),
+      startLabel: computed(
+        () => `Refresh · ${requestsText(asked.value.requests)}`,
+      ),
       staleAge: computed(() =>
         durationText(run.value.data.stale_after_seconds),
       ),

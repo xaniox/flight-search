@@ -143,26 +143,28 @@ export function cancelDeepSearch(url, cityKey) {
 const refreshUrl = (url) => `${url}/refresh`;
 
 // `target` names what is refreshed: `{ city }` for the scope `city`, for
-// `card` also the `ids` of the card, which alone tell the server its city.
-export function refreshRequests(url, scope, { city, ids }) {
-  const [first, second] = ids ?? [];
-  const fields =
-    scope === 'city'
-      ? { city }
-      : second
-        ? { outbound: first, return: second }
-        : { id: first };
+// `card` also the `ids` of the card, which alone tell the server its city,
+// and nothing for `all`.
+function refreshFields(scope, { city, ids } = {}) {
+  if (scope === 'all') return { scope };
+  return scope === 'city' ? { scope, city } : { scope, ids };
+}
+
+export function refreshRequests(url, scope, target) {
+  const { ids, ...fields } = refreshFields(scope, target);
+  if (ids?.length === 2) [fields.outbound, fields.return] = ids;
+  else if (ids) [fields.id] = ids;
   return json(
-    `${refreshUrl(url)}?${new URLSearchParams({ scope, ...fields })}`,
+    `${refreshUrl(url)}?${new URLSearchParams(fields)}`,
     {},
     'The refresh could not be estimated.',
   );
 }
 
-export function startRefresh(url, scope, { city, ids }) {
+export function startRefresh(url, scope, target) {
   return postFields(
     refreshUrl(url),
-    scope === 'city' ? { scope, city } : { scope, ids },
+    refreshFields(scope, target),
     undefined,
     'The refresh could not be started.',
   );

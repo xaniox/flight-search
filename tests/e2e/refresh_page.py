@@ -1,4 +1,4 @@
-"""Refreshing the stale prices of a city or a card in browser tests.
+"""Refreshing the stale prices of a city, a card or all cities in browser tests.
 
 The cache must be on (fixture ``app_options`` of ``conftest.py``).
 """
@@ -86,8 +86,15 @@ def start_button(question: Locator) -> Locator:
     return question.get_by_role("button", name=re.compile("^Refresh · "))
 
 
+def refresh_all_button(page: Page) -> Locator:
+    """The button under the head of the results that refreshes all cities; it
+    warns above ``max_requests``."""
+    return page.get_by_role("button", name=re.compile("^Refresh (all|anyway) · "))
+
+
 def refresh_notice(page: Page, city: str) -> Locator:
-    """The notice of the city's refresh: its progress, then its outcome."""
+    """The notice of the refresh of a city, or of ``All cities``: its progress,
+    then its outcome."""
     return page.get_by_role("group").filter(
         has_text=re.compile(rf"^\s*{city} · Refresh")
     )

@@ -192,11 +192,12 @@ result kept open past the stale age gets no mark until the next search or
 until a deep search or refresh ends.
 
 **n stale** on a city refreshes its stale prices, the age on a card only the
-flights of that card: it asks Google again for what the cache holds only older
-than `--stale-after`, one-way with the whole batch of each such day. Like a [deep search](#deep-search) it has no budget
-for Google requests, has its own limit of [paid fallbacks](#paid-fallbacks),
-which the estimate leaves out, and ends with a new search in the same mode. A
-refresh needs the cache.
+days of that card, and **Refresh all** those of all cities: it asks Google
+again for what the cache holds only older than `--stale-after`. Like a
+[deep search](#deep-search) it has no budget for Google requests, so
+**Refresh all** may exceed `--max-requests` after a warning. It has its own limit
+of [paid fallbacks](#paid-fallbacks), which the estimate leaves out, and ends with
+a new search in the same mode. A refresh needs the cache.
 
 ### Market comparison
 

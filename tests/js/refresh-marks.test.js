@@ -1,120 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  priceChange,
-  refreshText,
-  staleCount,
-} from '../../src/flight_search/web_assets/refresh-marks.js';
+import * as refreshMarks from '../../src/flight_search/web_assets/refresh-marks.js';
 
-// What the page says about a refresh: how many prices of a city are stale,
-// how a price changed, and the notice of the job.
+// What the page says about a refresh: how a price changed, the notice above the results that offers to refresh all
+// cities, and the notice of the job.
+
+const { priceChange, refreshText } = refreshMarks;
 
 const keys = (price) => ({ price, travel: 200, stops: 0 });
-
-const oneway = {
-  mode: 'oneway',
-  refreshable: true,
-  options: {
-    'lis-1': { stale: true },
-    'lis-2': { stale: false },
-    'lis-3': { stale: true },
-    'rom-1': { stale: true },
-  },
-  cities: [
-    ['LIS', ['lis-1', 'lis-2', 'lis-3']],
-    ['ROM', ['rom-1']],
-  ].map(([key, ids]) => ({
-    key,
-    name: key,
-    country: 'XX',
-    rows: ids.map((id, rank) => ({ id, rank, keys: keys(100) })),
-    gone: [],
-  })),
-};
-
-const FRIDAYS = ['2027-03-05', '2027-03-12', '2027-03-19'];
-const SUNDAYS = ['2027-03-07', '2027-03-14', '2027-03-21'];
-
-// A round trip on three weekends. Each weekend has one flight out and the
-// flights back of `backs`, given as whether that combination is stale; the
-// first is the cheapest. The first weekend is confirmed twice, over two
-// airports.
-function roundtrip(cityKey, backs) {
-  const options = {};
-  const returns = {};
-  const groups = [];
-  const pairs = [];
-  for (const [week, stales] of backs.entries()) {
-    const [depart, ret] = [FRIDAYS[week], SUNDAYS[week]];
-    const out = `${cityKey}-out-${week}`;
-    options[out] = { departure: `${depart}T09:00`, price: 50 };
-    returns[out] = stales.map((stale, index) => {
-      const id = `${cityKey}-back-${week}-${index}`;
-      options[id] = { departure: `${ret}T1${index}:00`, price: 50 + index };
-      return { id, date: ret, rank: index, keys: keys(100 + index), stale };
-    });
-    groups.push({
-      city_key: cityKey,
-      city: cityKey,
-      country: 'XX',
-      date: depart,
-      options: [out],
-    });
-    for (const airport of week === 0 ? ['a', 'b'] : ['a'])
-      pairs.push({
-        id: `${out}-${airport}`,
-        city_key: cityKey,
-        city: cityKey,
-        country: 'XX',
-        depart_date: depart,
-        return_date: ret,
-        nights: 2,
-        rank: pairs.length,
-        keys: keys(100),
-        stale: stales[0],
-      });
-  }
-  return {
-    mode: 'roundtrip',
-    refreshable: true,
-    pairs,
-    outbound_choices: {
-      options,
-      outbound_groups: groups,
-      returns_by_outbound: returns,
-    },
-  };
-}
-
-// The second weekend is stale only in its dearer combination.
-const weekends = roundtrip('LIS', [
-  [true, true],
-  [false, true],
-  [false, false],
-]);
-
-for (const [scenario, data, city, count] of [
-  ['one-way counts its flights', oneway, 'LIS', 2],
-  ['one-way counts no other city', oneway, 'ROM', 1],
-  ['a round trip counts its date pairs, not combinations', weekends, 'LIS', 2],
-  ['a round trip counts no other city', weekends, 'ROM', 0],
-  [
-    'one-way without the cache counts none',
-    { ...oneway, refreshable: false },
-    'LIS',
-    0,
-  ],
-  [
-    'a round trip without the cache counts none',
-    { ...weekends, refreshable: false },
-    'LIS',
-    0,
-  ],
-]) {
-  test(`stale prices of a city: ${scenario}`, () => {
-    assert.equal(staleCount(data, city), count);
-  });
-}
 
 for (const [scenario, price, was, change] of [
   ['fell', 83, 89, { was: 89, difference: 6, cheaper: true }],
@@ -123,6 +16,90 @@ for (const [scenario, price, was, change] of [
 ]) {
   test(`a price that ${scenario} shows ${change ? 'its first price and the difference' : 'no change'}`, () => {
     assert.deepEqual(priceChange(price, was), change);
+  });
+}
+
+// A one-way result whose cities have the given number of stale prices, and a
+// fresh one each.
+function staleCities(counts) {
+  const options = {};
+  const cities = Object.entries(counts).map(([name, count]) => {
+    const key = `city:${name}`;
+    const rows = Array.from({ length: count + 1 }, (_, rank) => {
+      const id = `${key}-${rank}`;
+      options[id] = { stale: rank < count };
+      return { id, rank, keys: keys(100) };
+    });
+    return { key, name, country: 'XX', rows, gone: [], stale: count };
+  });
+  return {
+    mode: 'oneway',
+    refreshable: true,
+    stale_after_seconds: 86_400,
+    max_requests: 200,
+    options,
+    cities,
+  };
+}
+
+const three = { Rome: 3, Barcelona: 2, Lisbon: 2 };
+
+for (const [scenario, counts, requests, text, action] of [
+  [
+    'three cities',
+    three,
+    6,
+    '7 prices in Rome, Barcelona and Lisbon are older than 24 hours.',
+    'Refresh all · ≈ 6 requests',
+  ],
+  [
+    'two of three cities',
+    { ...three, Barcelona: 0 },
+    1,
+    '5 prices in Rome and Lisbon are older than 24 hours.',
+    'Refresh all · ≈ 1 request',
+  ],
+  [
+    'a single city',
+    { Rome: 3 },
+    0,
+    '3 prices in Rome are older than 24 hours.',
+    'Refresh all · no request needed',
+  ],
+  [
+    'more than three cities',
+    { ...three, Palma: 1, Porto: 1 },
+    10,
+    '9 prices in Rome, Barcelona, Lisbon and 2 more are older than 24 hours.',
+    'Refresh all · ≈ 10 requests',
+  ],
+]) {
+  test(`the offer to refresh all names the stale prices of ${scenario} and the cost`, () => {
+    const estimate = { requests, over_limit: false };
+    const offer = refreshMarks.refreshAllOffer(staleCities(counts), estimate);
+    assert.equal(`${offer.prices} ${offer.where}`, text);
+    assert.match(offer.prices, /^\d+ prices$/);
+    assert.equal(offer.warning, null);
+    assert.equal(offer.action, action);
+  });
+}
+
+test('the offer to refresh all warns above max requests', () => {
+  const estimate = { requests: 240, over_limit: true };
+  const offer = refreshMarks.refreshAllOffer(staleCities(three), estimate);
+  assert.equal(
+    offer.warning,
+    '⚠ ≈ 240 requests, more than max requests (200). Google may throttle you.',
+  );
+  assert.equal(offer.action, 'Refresh anyway · ≈ 240');
+});
+
+for (const [scenario, data] of [
+  ['stale prices', staleCities({ Rome: 0, Lisbon: 0 })],
+  ['the cache', { ...staleCities(three), refreshable: false }],
+]) {
+  test(`without ${scenario} there is no offer to refresh all`, () => {
+    assert.equal(refreshMarks.refreshAllOffer(data, null), null);
   });
 }
 
@@ -140,6 +117,13 @@ function ended(changes, status = 'done') {
   };
   return { status, done: summary.requests, total: 3, summary };
 }
+
+const ofAll = (refresh, cities, skipped = []) => ({
+  ...refresh,
+  scope: 'all',
+  cities,
+  skipped,
+});
 
 for (const [scenario, refresh, text] of [
   ['before its first answer', running(0, 3), 'Refresh · request 1 of 3'],
@@ -161,6 +145,11 @@ for (const [scenario, refresh, text] of [
     'Refresh: 2 prices already fresh, no request needed',
   ],
   [
+    'that took changed prices from the cache',
+    ended({ prices: 4, cheaper: 3, gone: 1, requests: 0 }),
+    'Refresh: 4 prices · 3 cheaper · 1 gone · no request needed',
+  ],
+  [
     'that only bought a price',
     ended({ prices: 2, cheaper: 1, requests: 0, paid: 1 }),
     'Refresh: 2 prices · 1 cheaper · 1 unchanged',
@@ -174,6 +163,16 @@ for (const [scenario, refresh, text] of [
     'that failed',
     { ...ended({ prices: 1, cheaper: 1 }, 'error'), error: 'Google failed.' },
     'Refresh failed · Google failed.',
+  ],
+  [
+    'of all cities',
+    ofAll(ended({ prices: 7, cheaper: 3, dearer: 2 }), ['a', 'b', 'c']),
+    'Refresh: 7 prices in 3 cities · 3 cheaper · 2 dearer · 2 unchanged',
+  ],
+  [
+    'of all cities but one with a job',
+    ofAll(ended({ prices: 5, cheaper: 5 }), ['a', 'b'], ['c']),
+    'Refresh: 5 prices in 2 cities · 5 cheaper · 1 city skipped, a job was running',
   ],
 ]) {
   test(`the notice of a refresh ${scenario}`, () => {

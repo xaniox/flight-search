@@ -330,18 +330,15 @@ test('a refused refresh returns the reason of the server and is no job', async (
 // The estimate reads the cache, so its answer holds until the prices of the
 // run change.
 test('the requests of a refresh are estimated once per city and result', async (t) => {
-  const counts = {
-    stale: 4,
-    requests: 3,
-    cities: ['rome'],
-    over_limit: false,
-    busy: [],
-  };
+  const counts = { requests: 3, over_limit: false };
   const server = serveRun(t, { estimate: () => answer(counts) });
   const store = createStore();
   await searched(store);
-  const estimate = (city) =>
-    storeModule.refreshEstimate(store, 'city', { city });
+  const estimate = async (city) => {
+    const cost = storeModule.refreshCost(store, 'city', { city });
+    await settle();
+    return cost;
+  };
   const asked = () =>
     server.estimates.filter((url) => url.startsWith(`${RUN}/refresh?`));
   const url = (city) => `${RUN}/refresh?scope=city&city=${city}`;
@@ -349,7 +346,7 @@ test('the requests of a refresh are estimated once per city and result', async (
   const together = await Promise.all([estimate('rome'), estimate('rome')]);
   assert.deepEqual(
     [...together, await estimate('rome')],
-    Array(3).fill(counts),
+    Array(3).fill({ ...counts, error: null }),
   );
   await estimate('lisbon');
   assert.deepEqual(asked(), [url('rome'), url('lisbon')]);
