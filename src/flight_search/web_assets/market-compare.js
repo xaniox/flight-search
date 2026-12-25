@@ -106,7 +106,22 @@ export function estimateDuration(seconds) {
 export const progressOf = (comparison) =>
   comparison.phase === 'vendors' ? comparison.vendors : comparison.search;
 
+const flightText = (label, leg) =>
+  `${label} flight ${leg.flights[0].origin} ${localTime(leg.departure)} → ${leg.flights.at(-1).destination}`;
+
+// Which flights the own market does not list, after a comparison stopped there.
+export function missingFlightText({ target, markets, current }) {
+  const own = markets.find((market) => market.code === current);
+  const missing = [
+    own?.outbound?.status === 'not_seen' &&
+      flightText('Outbound', target.outbound),
+    own?.return?.status === 'not_seen' && flightText('Return', target.return),
+  ].filter(Boolean);
+  return `${missing.join(' and ')} not found in ${countryName(current)} for ${countLabel(target.adults, 'adult', 'adults')}`;
+}
+
 export function winnerText(comparison) {
+  if (comparison.stopped) return missingFlightText(comparison);
   const winner = comparison.winner;
   if (!winner) return 'no market with a price';
   const row = comparison.markets.find((market) => market.code === winner);

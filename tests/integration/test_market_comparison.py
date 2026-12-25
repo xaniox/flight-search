@@ -293,6 +293,98 @@ def test_without_vendor_prices_the_google_prices_rank_the_markets(
     assert "history_save_failed" not in comparison
 
 
+# --- The own market first ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("missing", ["outbound", "return"])
+def test_a_flight_missing_in_the_own_market_stops_before_the_other_markets(
+    missing, monkeypatch, tmp_path
+):
+    """Two requests show that the market of the search does not list a flight;
+    the hundreds for the other markets follow only when the user asks for them."""
+    client, path, result = searched_client(
+        monkeypatch,
+        markets=(MARKET_US, MARKET_DE),
+        cache_dir=tmp_path,
+        query={"concurrency": 2},
+    )
+    pair = result["pairs"][0]
+    departs_from = pair[missing]["legs"][0]["origin"]
+    asked = []
+
+    def answer(market, options):
+        asked.append(market)
+        if market == "DE" and options[0].origin == departs_from:
+            return []
+        return options
+
+    use_provider(monkeypatch, google(answer))
+    browsers = opened_browsers(monkeypatch)
+
+    start_comparison(client, path, pair)
+    comparison = wait_for_comparison(client, path, "done")
+
+    assert asked == ["DE", "DE"]
+    assert browsers == []
+    assert comparison["stopped"] is True
+    assert comparison["error"] is None
+    assert comparison["winner"] is None
+    # The row of the own market tells which flight is missing.
+    [own] = comparison["markets"]
+    assert own["code"] == "DE"
+    assert {leg: own[leg]["status"] for leg in ("outbound", "return")} == {
+        "outbound": "priced",
+        "return": "priced",
+        missing: "not_seen",
+    }
+    kept = (
+        "SELECT status, shopping_error IS NOT NULL FROM market_comparison ORDER BY id"
+    )
+    assert query(tmp_path, kept) == [("done", 1)]
+
+    asked.clear()
+    response = client.post(
+        comparison_url(path), json={**pair_card(result), "all_markets": True}
+    )
+    assert response.status_code == 202, response.get_json()
+    comparison = wait_for_comparison(client, path, "done")
+
+    assert sorted(asked) == ["DE", "DE", "US", "US"]
+    assert not comparison.get("stopped")
+    assert comparison["winner"] == "US"
+    assert {row["code"]: row["status"] for row in comparison["markets"]} == {
+        "DE": "not_seen",
+        "US": "priced",
+    }
+    assert query(tmp_path, kept) == [("done", 1), ("done", 0)]
+
+
+def test_a_failed_request_in_the_own_market_does_not_stop_the_comparison(monkeypatch):
+    """A failure says nothing about the flight. The own market is asked first,
+    wherever it stands in the list."""
+    client, path, result = searched_client(monkeypatch, markets=(MARKET_US, MARKET_DE))
+    asked = []
+
+    def answer(market, options):
+        asked.append(market)
+        if market == "DE":
+            raise RuntimeError("market unavailable")
+        return options
+
+    use_provider(monkeypatch, google(answer))
+
+    start_comparison(client, path, result["pairs"][0])
+    comparison = wait_for_comparison(client, path, "done")
+
+    assert asked == ["DE", "DE", "US", "US"]
+    assert not comparison.get("stopped")
+    assert comparison["winner"] == "US"
+    assert {row["code"]: row["status"] for row in comparison["markets"]} == {
+        "DE": "failed",
+        "US": "priced",
+    }
+
+
 # --- The chosen card ----------------------------------------------------------------
 
 
@@ -581,7 +673,7 @@ def test_the_history_holds_the_end_the_browser_shows(
 # --- Failures ---------------------------------------------------------------------------
 
 MANY_MARKETS = tuple(
-    Market(f"{first}{second}", "X") for first in "ABCD" for second in "ABCDEFGHIJ"
+    Market(f"{first}{second}", "X") for first in "ABCE" for second in "ABCDEFGHIJ"
 )
 MANY_CODES = [market.code for market in MANY_MARKETS]
 

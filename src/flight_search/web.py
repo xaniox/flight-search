@@ -1225,6 +1225,7 @@ def create_app(
         settings = target.settings(_plan_settings(run.plan))
         markets = market_compare.load_markets()
         thorough = _flag(fields.get("thorough"))
+        all_markets = _flag(fields.get("all_markets"))
         plan = market_compare.plan_market_comparison(target, markets, thorough=thorough)
         vendor_requests = plan.vendor_requests
         estimated_seconds = _estimated_seconds(vendor_requests)
@@ -1299,6 +1300,7 @@ def create_app(
                 error = None
                 vendor_error = None
                 shopping_error = None
+                stopped = False
                 results: list[market_compare.MarketResult] = []
                 job: market_compare.MarketComparisonJob | None = None
                 try:
@@ -1309,6 +1311,7 @@ def create_app(
                         workers=concurrency,
                         browser_concurrency=concurrency,
                         thorough=thorough,
+                        all_markets=all_markets,
                     )
                     results = job.run(
                         cancel=cancel,
@@ -1317,6 +1320,8 @@ def create_app(
                     )
                     if run.settle_comparison():
                         status = "cancelled"
+                    elif job.stopped_at_own_market:
+                        stopped = True
                     elif results and all(
                         result.status == "failed" for result in results
                     ):
@@ -1352,6 +1357,7 @@ def create_app(
                         passes=plan.passes,
                         vendor_error=vendor_error,
                         shopping_error=shopping_error,
+                        stopped=stopped,
                     )
                 except Exception as exc:
                     logger.exception("Market comparison finalisation failed")
@@ -1374,7 +1380,11 @@ def create_app(
                         finished_at,
                         {
                             "error": error,
-                            "shopping_error": shopping_error,
+                            "shopping_error": (
+                                market_compare.OWN_MARKET_STOP
+                                if stopped
+                                else shopping_error
+                            ),
                             "vendor_error": vendor_error,
                         },
                     )

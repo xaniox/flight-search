@@ -1102,7 +1102,8 @@ export async function setMarketCompareThorough(store, value) {
   await refreshMarketEstimate(store, dialog);
 }
 
-export async function startMarketCompare(store) {
+// `allMarkets` goes on although the own market does not list a flight.
+export async function startMarketCompare(store, { allMarkets = false } = {}) {
   const dialog = store.marketDialog;
   if (!dialog || dialog.starting) return;
   const run = store.runs[dialog.mode];
@@ -1115,7 +1116,10 @@ export async function startMarketCompare(store) {
   delete dialog.error;
   let answer;
   try {
-    answer = await startMarketCompareRequest(run.url, targetFields(dialog));
+    answer = await startMarketCompareRequest(run.url, {
+      ...targetFields(dialog),
+      ...(allMarkets && { all_markets: true }),
+    });
   } catch (error) {
     dialog.error = error.message;
     return;

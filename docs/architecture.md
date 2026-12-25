@@ -135,32 +135,17 @@ comparison prices, `search_adults` the count of the finished search, and
   none is running or the job thread has already fixed the end status
   (`_SearchRun.settle_comparison`), so browser and history agree.
 
-The job first repeats one-way shopping searches
-in every market of the snapshot with a departure-hour bound and matches the same
-physical itinerary (codeshares by reported operator, route and times). It goes
-directly to `fli_api.detail_results` and never reads the cache, so prices are
-fresh; a throttled shopping phase stops at the discovery thresholds.
-It then opens each eligible leg's `links.leg_url` in one offscreen headful
-Chrome with the run's `--concurrency`, captures every `GetBookingResults`
-response, parses it in `fli_api.py`, and merges/reloads a sparse list. The final
-table ranks by the cheapest vendor total, falling back to the shopping price and
-marking it. Progress is `searching` then `vendors`; cancel stops queued pages,
-and one comparison per process is enforced in `web.py`.
-
-The job keeps every accepted shopping answer (`MarketLeg.raw_options`, the
-matched `selected_position`) and every vendor confirmation with all its page
-loads (`BookingPageObservation`, `ConfirmedLeg.chosen`) before it tells the
-browser; `MarketComparisonJob.observed_results()` is its immutable snapshot in
-plan order, used when `run` raises, and workers still running after a cancel
-never change it. At the end the thread maps the markets with
-`market_compare.history_record` and writes them once with
-`FlightStore.put_market_comparison`: six tables of their own
-(`market_comparison`, `market_result`, `market_leg`, `market_shopping_option`,
-`market_vendor_page`, `market_vendor_offer`), validated before and written in
-one transaction, never read by a search. A failed mapping or write is logged
-and sets `history_save_failed` in the comparison state; without a cache
-nothing is written and the field is absent ([ADR
-0017](adr/0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md)).
+The job searches the own market (`SearchSettings.country`) alone first, then the
+others, each with one-way searches at the departure hour through
+`fli_api.detail_results`, never from the cache, and matches the same physical
+flights. For these it reads the vendor prices from Google's booking pages in an
+offscreen Chrome (`booking_browser.py`; [ADR
+0015](adr/0015-browser-ota-vendor-prices.md)). Markets rank by their cheapest
+vendor total, or by the shopping price where no vendor has one. With the cache
+on, the result, also of a cancelled or failed run, goes in one transaction to
+tables of its own ([schema](../src/flight_search/sql/migrations/), [ADR
+0017](adr/0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md)); a
+failed write sets `history_save_failed` in the comparison state.
 
 ### Request estimate and cached pairs
 

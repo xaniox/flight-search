@@ -52,6 +52,9 @@ RATIO_MIN_DONE = 20
 #: The vendor phase aborts on a wider share: one broken page is common.
 VENDOR_FAILURE_RATIO = 0.25
 
+#: The reason the history keeps for a comparison that ended at the own market.
+OWN_MARKET_STOP = "stopped: a flight is not listed in the market of the search"
+
 
 class UnknownTarget(LookupError):
     """The selected row does not identify a target of the current result."""
@@ -154,6 +157,12 @@ class MarketResult:
                 return None
             total += return_leg.price
         return total
+
+    @property
+    def misses_flight(self) -> bool:
+        """Whether the market answered without one of the flights."""
+        legs = (self.outbound, self.return_leg)
+        return any(leg is not None and leg.status == "not_seen" for leg in legs)
 
     @property
     def _confirmations(self) -> list[ConfirmedLeg | None]:
@@ -663,6 +672,7 @@ class MarketComparisonJob:
         workers: int = 6,
         browser_concurrency: int | None = None,
         thorough: bool = False,
+        all_markets: bool = False,
     ) -> None:
         if workers < 1:
             raise ValueError("a comparison job needs at least one worker.")
@@ -675,8 +685,10 @@ class MarketComparisonJob:
         self.workers = workers
         self.browser_concurrency = browser_concurrency or workers
         self.thorough = thorough
+        self.all_markets = all_markets
         self.vendor_error: str | None = None
         self.shopping_error: str | None = None
+        self.stopped_at_own_market = False
         self._results = _Observed()
 
     def run(
@@ -688,6 +700,9 @@ class MarketComparisonJob:
     ) -> list[MarketResult]:
         """Fetch every market, then price every eligible leg in one browser phase.
 
+        The own market (``settings.country``) goes first and alone. When it
+        does not list a flight, the run ends there with
+        ``stopped_at_own_market``, unless ``all_markets`` asks for the rest.
         On cancellation, markets that already completed are returned in market
         order; queued fetches are dropped and running fetches are not awaited.
         A shopping abort drains the requests already in flight, keeps their
@@ -698,11 +713,17 @@ class MarketComparisonJob:
         """
         self.vendor_error = None
         self.shopping_error = None
+        self.stopped_at_own_market = False
         results = self._results = _Observed()
         owners: dict[Future[MarketResult | None], int] = {}
         pending: set[Future[MarketResult | None]] = set()
         total_markets = len(self.plan.markets)
-        markets = iter(enumerate(self.plan.markets))
+        own = self.settings.country
+        ordered = sorted(
+            enumerate(self.plan.markets), key=lambda entry: entry[1].code != own
+        )
+        check_own = not self.all_markets and bool(ordered) and ordered[0][1].code == own
+        markets = iter(ordered)
         stop = Event()
 
         def submit_next() -> bool:
@@ -721,8 +742,9 @@ class MarketComparisonJob:
         executor = ThreadPoolExecutor(max_workers=self.workers)
         try:
             # Keep only a worker's worth of requests in flight, so an abort
-            # stops queued markets instead of sending all of them.
-            for _ in range(self.workers):
+            # stops queued markets instead of sending all of them. The own
+            # market starts alone: its answer decides whether others follow.
+            for _ in range(1 if check_own else self.workers):
                 if not submit_next():
                     break
             done_count = 0
@@ -737,6 +759,9 @@ class MarketComparisonJob:
                     results[owners[future]] = result
                     progress(result)
                     done_count += 1
+                    if check_own and result.code == own and result.misses_flight:
+                        self.stopped_at_own_market = True
+                        stop.set()
                     if result.status == "failed":
                         failed += 1
                         consecutive_failures += 1
@@ -765,7 +790,7 @@ class MarketComparisonJob:
                     results,
                     progress,
                 )
-            if stop.is_set() and not cancel.is_set():
+            if stop.is_set() and not cancel.is_set() and not self.stopped_at_own_market:
                 self.shopping_error = (
                     f"shopping phase aborted after {failed} of "
                     f"{done_count} markets failed"
@@ -1175,6 +1200,7 @@ def comparison_payload(
     passes: int = 1,
     vendor_error: str | None = None,
     shopping_error: str | None = None,
+    stopped: bool = False,
 ) -> dict:
     """The final comparison object: sorted markets and savings vs. the current market."""
     settings = target.settings(settings)
@@ -1231,4 +1257,6 @@ def comparison_payload(
         "error": error,
         "vendor_error": vendor_error,
         "shopping_error": shopping_error,
+        # The own market does not list a flight, so no other market was asked.
+        "stopped": stopped,
     }
