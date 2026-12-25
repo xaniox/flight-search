@@ -332,6 +332,9 @@ class FakeBrowser:
         self.contexts.append(context)
         return context
 
+    async def new_browser_cdp_session(self):
+        raise RuntimeError("no DevTools to place a window with")
+
     async def close(self):
         pass
 
