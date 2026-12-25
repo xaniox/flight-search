@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as storeModule from '../../src/flight_search/web_assets/store.js';
 import {
   cancelCityDeepSearch,
   cancelMarketCompare,
@@ -14,6 +15,7 @@ import {
   submitSearch,
 } from '../../src/flight_search/web_assets/store.js';
 import {
+  JOB,
   RUN,
   answer,
   answerPoll,
@@ -21,18 +23,23 @@ import {
   deepSearch,
   held,
   openDialog,
+  refreshState,
   result,
   runState,
   searched,
   serveRun,
   settle,
+  started,
 } from './fakes.js';
 
-// Searches, deep searches and market comparisons as the page runs them: it
+// Searches, deep searches, refreshes and market comparisons as the page runs them: it
 // starts them through the store, the fake server answers. The dialog of a
 // market comparison is in market-compare.test.js.
 
 const NEWER_RUN = '/api/searches/bbbb';
+
+const refresh = (store, city) =>
+  storeModule.startRefresh(store, 'city', { city });
 
 test('a new search starts with a fresh view and without the loading cities and errors of the old run', async (t) => {
   serveRun(t, {
@@ -141,26 +148,29 @@ test('a run replaced by a search of the other mode is not polled after its cance
   assert.equal(store.endedJobs, 1);
 });
 
-test('three failed polls end the running comparison and deep search as errors', async (t) => {
+test('three failed polls end the running comparison, deep search and refresh as errors', async (t) => {
   const server = serveRun(t);
   const store = createStore();
   await searched(store);
   await deepSearch(store, 'rome');
+  await refresh(store, 'lisbon');
   await compareMarkets(store);
   const before = store.endedJobs;
 
   for (let failed = 0; failed < 3; failed += 1)
     await answerPoll(t, server, Promise.reject(new Error('network down')));
 
-  const { comparison, actions } = currentRun(store);
+  const { comparison, actions, refreshes } = currentRun(store);
   assert.equal(comparison.status, 'error');
   assert.match(comparison.error, /could not be loaded/);
   assert.equal(actions.rome.status, 'error');
-  assert.equal(store.endedJobs, before + 2);
+  assert.equal(refreshes[JOB].status, 'error');
+  assert.match(refreshes[JOB].error, /could not be loaded/);
+  assert.equal(store.endedJobs, before + 3);
   assert.deepEqual(server.polls, []);
 });
 
-// `url` starts the job, `state` is what a poll of the run says about it.
+// `url` with `/cancel` ends the job, `state` is what a poll of the run says about it.
 const RUN_JOBS = [
   {
     job: 'deep search',
@@ -169,6 +179,14 @@ const RUN_JOBS = [
     start: (store) => deepSearch(store, 'rome'),
     cancel: (store) => cancelCityDeepSearch(currentRun(store), 'rome'),
     shownError: (store) => currentRun(store).actions.rome.error,
+  },
+  {
+    job: 'refresh',
+    url: `${RUN}/refreshes/${JOB}`,
+    state: (status) => ({ refreshes: { [JOB]: refreshState(status) } }),
+    start: (store) => refresh(store, 'rome'),
+    cancel: (store) => storeModule.cancelRefresh(currentRun(store), JOB),
+    shownError: (store) => currentRun(store).refreshes[JOB].error,
   },
   {
     job: 'market comparison',
@@ -272,6 +290,77 @@ for (const [scenario, earlier] of [
   });
 }
 
+test('a poll sent before the refresh of a second city does not end it', async (t) => {
+  const starts = [started('job-1', 'rome'), started('job-2', 'lisbon')];
+  const server = serveRun(t, { start: () => starts.shift() });
+  const store = createStore();
+  await searched(store);
+  await refresh(store, 'rome');
+  await refresh(store, 'lisbon');
+  const rome = refreshState('done', 'rome');
+  await answerPoll(t, server, runState({ refreshes: { 'job-1': rome } }));
+
+  const { refreshes } = currentRun(store);
+  assert.deepEqual(refreshes['job-1'], rome);
+  assert.partialDeepStrictEqual(refreshes['job-2'], {
+    status: 'running',
+    total: 2,
+    cities: ['lisbon'],
+  });
+
+  const both = { 'job-1': rome, 'job-2': refreshState('done', 'lisbon') };
+  await answerPoll(t, server, runState({ refreshes: both }));
+  assert.deepEqual(currentRun(store).refreshes, both);
+  assert.deepEqual(server.polls, []);
+});
+
+test('a refused refresh returns the reason of the server and is no job', async (t) => {
+  const error = 'A deep search or refresh of this city is running.';
+  const server = serveRun(t, { start: () => answer({ error }, 409) });
+  const store = createStore();
+  await searched(store);
+
+  assert.equal(await refresh(store, 'rome'), error);
+
+  await settle();
+  assert.deepEqual(currentRun(store).refreshes, {});
+  assert.deepEqual(server.polls, []);
+});
+
+// The estimate reads the cache, so its answer holds until the prices of the
+// run change.
+test('the requests of a refresh are estimated once per city and result', async (t) => {
+  const counts = {
+    stale: 4,
+    requests: 3,
+    cities: ['rome'],
+    over_limit: false,
+    busy: [],
+  };
+  const server = serveRun(t, { estimate: () => answer(counts) });
+  const store = createStore();
+  await searched(store);
+  const estimate = (city) =>
+    storeModule.refreshEstimate(store, 'city', { city });
+  const asked = () =>
+    server.estimates.filter((url) => url.startsWith(`${RUN}/refresh?`));
+  const url = (city) => `${RUN}/refresh?scope=city&city=${city}`;
+
+  const together = await Promise.all([estimate('rome'), estimate('rome')]);
+  assert.deepEqual(
+    [...together, await estimate('rome')],
+    Array(3).fill(counts),
+  );
+  await estimate('lisbon');
+  assert.deepEqual(asked(), [url('rome'), url('lisbon')]);
+
+  await refresh(store, 'rome');
+  const refreshes = { [JOB]: refreshState('done') };
+  await answerPoll(t, server, runState({ refreshes, data: result(2, 'Rome') }));
+  await estimate('rome');
+  assert.deepEqual(asked(), [url('rome'), url('lisbon'), url('rome')]);
+});
+
 test('a started deep search counts against the total the server answered, not its estimate', async (t) => {
   const estimated = { kind: 'all', requests: 96, pairs: 3 };
   serveRun(t, {
@@ -361,9 +450,9 @@ for (const { job, start, state, url, cancel, shownError } of RUN_JOBS) {
     await deepSearch(store, 'lisbon');
     await start(store);
     const polled = (status) => {
-      const { actions, comparison } = state(status);
+      const { actions, ...others } = state(status);
       const lisbon = { status: 'running' };
-      return runState({ actions: { ...actions, lisbon }, comparison });
+      return runState({ actions: { ...actions, lisbon }, ...others });
     };
 
     await answerPoll(t, server, polled('running'));
@@ -416,7 +505,7 @@ for (const { job, start, state, url, cancel, shownError } of RUN_JOBS) {
     await settle();
     await searched(store, result(1, 'Palma'), 'bbbb');
     assert.deepEqual(server.cancels, []);
-    answered.release(answer({ total: 2 }, 202));
+    answered.release(started());
     await starting;
     await settle();
 

@@ -59,6 +59,7 @@ export default {
         ticket="return"
         :stale="entry.stale"
         :fetched-at="entry.fetched_at"
+        :was="entry.was"
         :pressed="entry.id === chosen?.id"
         @select="$emit('choose', entry)"
       />
@@ -84,6 +85,7 @@ export default {
           :currency="currency"
           :stale="chosen.stale"
           :fetched-at="chosen.fetched_at"
+          :was="chosen.was"
         />
         <button class="outline compare-btn" type="button" @click.stop="compare">
           Compare markets

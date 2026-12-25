@@ -1,14 +1,17 @@
 import {
   cancelDeepSearch,
   cancelMarketCompare as cancelMarketCompareRequest,
+  cancelRefresh as cancelRefreshRequest,
   cancelSearch,
   deepSearchChoices,
   estimateSearch,
   marketCompareEstimate,
   pollSearch,
   pollWhile,
+  refreshRequests,
   startDeepSearch,
   startMarketCompare as startMarketCompareRequest,
+  startRefresh as startRefreshRequest,
   startSearch,
 } from './api.js';
 import { weekdays } from './format.js';
@@ -351,8 +354,8 @@ export function createStore() {
     // The open market-comparison dialog: { mode, url, kind, ... }.
     marketDialog: null,
     switchingSearch: false,
-    // Counts the ends the store sets on runs, deep searches and market
-    // comparisons; the menu asks the status again on each
+    // Counts the ends the store sets on runs, deep searches, refreshes and
+    // market comparisons; the menu asks the status again on each
     // (docs/architecture.md, Status).
     endedJobs: 0,
     statuses: { oneway: { ...hiddenStatus }, roundtrip: { ...hiddenStatus } },
@@ -444,10 +447,12 @@ export function bookingLink(runUrl, outboundId, returnId) {
 
 function showRun(store, url, data, mode, submitted) {
   leaveRun(store.runs[mode]);
-  // By city key: `loading` while a deep search starts, `errors` when it could
-  // not start, `actions` its deep searches, local starts merged with what the
-  // server reports, `dismissed` once its finished notice was closed, and
-  // `estimates` the ways of its deep search as estimated ahead. They belong
+  // By city key: `loading` while a deep search or a refresh starts, `errors`
+  // when a deep search could not start, `actions` its deep searches, local
+  // starts merged with what the server reports, and `estimates` the ways of
+  // its deep search as estimated ahead. By job id: `refreshes`, kept like
+  // `actions`. `dismissed` holds the keys of both whose finished notice was
+  // closed. They belong
   // to the run, so a start that answers late clears `loading` only in the run
   // it began in, not in a replacement that starts the same city.
   store.runs[mode] = {
@@ -457,6 +462,7 @@ function showRun(store, url, data, mode, submitted) {
     loading: {},
     errors: {},
     actions: {},
+    refreshes: {},
     dismissed: {},
     estimates: {},
     comparison: null,
@@ -609,35 +615,61 @@ export async function submitSearch(store, fields, confirmCancellation) {
 
 const watchers = new WeakMap();
 // Three failed polls in a row (about a second at the poll interval) bridge a
-// short hiccup before a deep search shows as failed.
+// short hiccup before a running job shows as failed.
 const FAILED_POLLS_UNTIL_ERROR = 3;
 
-// A run that `showRun` replaces is no longer watched, and its running deep
-// searches end: no toast could show or cancel them any more. A 409 means the
+// The jobs that change the flights of cities, by the field of the run that
+// keeps them: the server ends one by its key, and it holds its cities.
+const cityJobs = {
+  actions: { cancel: cancelDeepSearch, cities: (cityKey) => [cityKey] },
+  refreshes: {
+    cancel: cancelRefreshRequest,
+    cities: (_, refresh) => refresh.cities,
+  },
+};
+
+const runningCityJobs = (run) =>
+  Object.entries(cityJobs).flatMap(([kind, { cities }]) =>
+    Object.entries(run[kind])
+      .filter(([, job]) => job.status === 'running')
+      .map(([key, job]) => ({ kind, key, job, cities: cities(key, job) })),
+  );
+
+// Whether a deep search or a refresh of the city starts or runs; the server
+// refuses another one meanwhile (ADR 0009).
+export const cityHeld = (run, cityKey) =>
+  Boolean(run.loading[cityKey]) ||
+  runningCityJobs(run).some(({ cities }) => cities.includes(cityKey));
+
+export const cityRefreshing = (run, cityKey) =>
+  runningCityJobs(run).some(
+    ({ kind, cities }) => kind === 'refreshes' && cities.includes(cityKey),
+  );
+
+// A run that `showRun` replaces is no longer watched, and its running jobs
+// end: no toast could show or cancel them any more. A 409 means the
 // job ended already.
 function leaveRun(run) {
   if (!run) return;
   watchers.get(run)?.abort();
   if (run.comparison?.status === 'running')
     cancelMarketCompareRequest(run.url).catch(() => {});
-  for (const [cityKey, action] of Object.entries(run.actions)) {
-    if (action.status === 'running')
-      cancelDeepSearch(run.url, cityKey).catch(() => {});
-  }
+  for (const { kind, key } of runningCityJobs(run))
+    cityJobs[kind].cancel(run.url, key).catch(() => {});
 }
 
 const running = (run) =>
-  run.comparison?.status === 'running' ||
-  Object.values(run.actions).some((action) => action.status === 'running');
+  run.comparison?.status === 'running' || runningCityJobs(run).length > 0;
 
-// Counts the starts of deep searches; by run and city key the count of the
-// latest start. A poll remembers the count when it is sent.
+// Counts the starts of deep searches and refreshes; by run and the key of the
+// job the count of its latest start. A poll remembers the count when it is sent.
 let starts = 0;
 const startedAt = new WeakMap();
 
-// Takes a polled state into the run. Its actions join those of the run
-// instead of replacing them: an answer that left the server before a city's
-// start does not know that city yet, and its local `running` entry stays.
+// Takes a polled state into the run. Its deep searches and refreshes join
+// those of the run instead of replacing them: an answer that left the server
+// before a start does not know that job yet, and its local `running` entry
+// stays.
 // An answer to a poll sent before a city's latest start may still show that
 // city's earlier job, so the city keeps its local entry.
 // A poll sent before a new comparison started can still answer after its
@@ -658,15 +690,15 @@ function takeState(store, run, mode, { result, warnings, comparison }, sent) {
       store.endedJobs += 1;
     run.comparison = comparison;
   }
-  const before = run.actions;
+  const before = runningCityJobs(run);
   const changed = applyAnswer(store, run.url, result);
   const latest = startedAt.get(run) ?? {};
-  const actions = Object.fromEntries(
-    Object.entries(result.actions).filter(
-      ([cityKey]) => !(latest[cityKey] > sent),
-    ),
-  );
-  run.actions = { ...before, ...actions };
+  for (const kind of Object.keys(cityJobs)) {
+    const polled = Object.entries(result[kind]).filter(
+      ([key]) => !(latest[key] > sent),
+    );
+    run[kind] = { ...run[kind], ...Object.fromEntries(polled) };
+  }
   // A merged result may confirm the first pair, end the only-estimates note
   // or repair failed fetches: the status follows the data and its warnings,
   // like after the search itself.
@@ -674,19 +706,21 @@ function takeState(store, run, mode, { result, warnings, comparison }, sent) {
     run.warnings = warnings.join(' ');
     showEndStatus(store, mode);
   }
-  for (const [cityKey, action] of Object.entries(actions)) {
-    if (before[cityKey]?.status !== 'running' || action.status === 'running')
-      continue;
+  for (const { kind, key, cities } of before) {
+    const job = run[kind][key];
+    if (job.status === 'running') continue;
     store.endedJobs += 1;
-    if (action.new) openFolds(store, cityKey, mode);
-    // The ended deep search outdates the estimate ahead of its city.
-    delete run.estimates[cityKey];
-    estimatesAsked.get(run)?.delete(cityKey);
-    if (store.runs[mode] === run) prefetchDeepSearch(store, cityKey, mode);
+    for (const cityKey of cities) {
+      if (job.new) openFolds(store, cityKey, mode);
+      // The ended job outdates the estimate ahead of the city's deep search.
+      delete run.estimates[cityKey];
+      estimatesAsked.get(run)?.delete(cityKey);
+      if (store.runs[mode] === run) prefetchDeepSearch(store, cityKey, mode);
+    }
   }
 }
 
-// Polls the run while one of its deep searches runs, until `showRun` replaces
+// Polls the run while one of its jobs runs, until `showRun` replaces
 // the run. Progress comes with every state; a merged result only with a
 // higher revision.
 async function watchActions(store, run) {
@@ -718,11 +752,9 @@ async function watchActions(store, run) {
       });
       store.endedJobs += 1;
     }
-    for (const action of Object.values(run.actions)) {
-      if (action.status === 'running') {
-        Object.assign(action, { status: 'error', error: error.message });
-        store.endedJobs += 1;
-      }
+    for (const { job } of runningCityJobs(run)) {
+      Object.assign(job, { status: 'error', error: error.message });
+      store.endedJobs += 1;
     }
   } finally {
     if (watchers.get(run) === controller) watchers.delete(run);
@@ -791,51 +823,106 @@ export function closeDeepSearch(store) {
   store.dialog = null;
 }
 
+// Starts a job of `cityJobs` for a city and polls the run while it runs.
+// `start` sends the request, `entry` gives the key and further fields of the
+// job from its answer. Returns the reason if the job could not start, else
+// null.
+async function startCityJob(store, run, kind, cityKey, start, entry) {
+  run.loading[cityKey] = true;
+  let answer;
+  try {
+    answer = await start();
+  } catch (error) {
+    return error.message;
+  } finally {
+    delete run.loading[cityKey];
+  }
+  const { key, ...fields } = entry(answer);
+  // `showRun` replaced the run while the start was on its way: no toast could
+  // show or cancel the job, so it ends at once, like in `leaveRun`.
+  if (!Object.values(store.runs).includes(run)) {
+    cityJobs[kind].cancel(run.url, key).catch(() => {});
+    return null;
+  }
+  delete run.dismissed[key];
+  run[kind][key] = {
+    status: 'running',
+    done: 0,
+    total: answer.total,
+    ...fields,
+  };
+  startedAt.set(run, { ...startedAt.get(run), [key]: (starts += 1) });
+  watchActions(store, run);
+  return null;
+}
+
+async function cancelCityJob(run, kind, key) {
+  try {
+    await cityJobs[kind].cancel(run.url, key);
+  } catch (error) {
+    // 409: the job ended before the cancel came; the next poll shows how.
+    if (error.status === 409) return;
+    run[kind][key].error = error.message;
+  }
+}
+
 export async function startCityDeepSearch(store, choice) {
   const dialog = store.dialog;
   const { cityKey } = dialog;
   const run = store.runs[dialog.mode];
   if (!run || run.url !== dialog.url || run.loading[cityKey]) return;
-  run.loading[cityKey] = true;
   delete run.errors[cityKey];
-  let answer;
-  try {
-    answer = await startDeepSearch(run.url, cityKey, {
-      kind: choice.kind,
-      ...dialog.pair,
-    });
-  } catch (error) {
-    run.errors[cityKey] = error.message;
-    return;
-  } finally {
-    delete run.loading[cityKey];
-  }
-  // `showRun` replaced the run while the start was on its way: no toast could
-  // show or cancel the job, so it ends at once, like in `leaveRun`.
-  if (store.runs[dialog.mode] !== run) {
-    cancelDeepSearch(run.url, cityKey).catch(() => {});
-    return;
-  }
-  if (store.dialog === dialog) store.dialog = null;
-  delete run.dismissed[cityKey];
-  run.actions[cityKey] = {
-    status: 'running',
-    done: 0,
-    total: answer.total,
-  };
-  startedAt.set(run, { ...startedAt.get(run), [cityKey]: (starts += 1) });
-  watchActions(store, run);
+  const error = await startCityJob(
+    store,
+    run,
+    'actions',
+    cityKey,
+    () =>
+      startDeepSearch(run.url, cityKey, { kind: choice.kind, ...dialog.pair }),
+    () => ({ key: cityKey }),
+  );
+  if (error) run.errors[cityKey] = error;
+  else if (store.dialog === dialog) store.dialog = null;
 }
 
-export async function cancelCityDeepSearch(run, cityKey) {
-  try {
-    await cancelDeepSearch(run.url, cityKey);
-  } catch (error) {
-    // 409: the job ended before the cancel came; the next poll shows how.
-    if (error.status === 409) return;
-    run.actions[cityKey].error = error.message;
+export const cancelCityDeepSearch = (run, cityKey) =>
+  cancelCityJob(run, 'actions', cityKey);
+
+// By run the estimates of its refreshes, each by the revision of the result
+// and what it would refresh.
+const refreshEstimates = new WeakMap();
+
+// The server's estimate of a refresh of the shown run, asked once per result
+// and target; after a failure the next call asks again. `target` is
+// `{ city }` for the scope `city`.
+export function refreshEstimate(store, scope, target) {
+  const run = currentRun(store);
+  if (!refreshEstimates.has(run)) refreshEstimates.set(run, new Map());
+  const asked = refreshEstimates.get(run);
+  const key = JSON.stringify([run.data.revision, scope, target]);
+  if (!asked.has(key)) {
+    const estimate = refreshRequests(run.url, scope, target);
+    asked.set(key, estimate);
+    estimate.catch(() => asked.delete(key));
   }
+  return asked.get(key);
 }
+
+// Starts a refresh of the shown run; returns null once it runs, else the
+// reason of the server.
+export async function startRefresh(store, scope, target) {
+  const run = currentRun(store);
+  return startCityJob(
+    store,
+    run,
+    'refreshes',
+    target.city,
+    () => startRefreshRequest(run.url, scope, target),
+    ({ job, cities }) => ({ key: job, cities }),
+  );
+}
+
+export const cancelRefresh = (run, job) => cancelCityJob(run, 'refreshes', job);
 
 // The target fields of a comparison dialog: only IDs, never flight data.
 function targetFields({

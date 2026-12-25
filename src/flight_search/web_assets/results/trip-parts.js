@@ -1,3 +1,4 @@
+import { computed } from '../vendor/vue.esm-browser.prod.js';
 import {
   arrivalTime,
   atCheapest,
@@ -12,6 +13,7 @@ import {
   staleLabel,
   stayLabel,
 } from '../format.js';
+import { priceChange } from '../refresh-marks.js';
 import { connectionMarks } from '../view-model.js';
 
 export const TripMetrics = {
@@ -219,23 +221,39 @@ export const PriceAge = {
   >`,
 };
 
+// The price before a refresh, `was €89`; only the amount is struck through.
+export const PriceWas = {
+  name: 'PriceWas',
+  props: { price: Number, currency: String },
+  setup() {
+    return { money };
+  },
+  template: /* HTML */ `<span class="price-was"
+    >was <s>{{ money(price, currency) }}</s></span
+  >`,
+};
+
 // A price in large type and below it `cheapest` or the surcharge over the
-// cheapest, like `+€4`. A stale price shows its age left of the price, or
-// with `age-in-marks` beside the mark below it.
+// cheapest, like `+€4`, if one is given. A stale price shows its age left of
+// the price, or with `age-in-marks` beside the mark below it. A price a
+// refresh changed shows `was €89 ↓ €6` before it.
 export const PriceBox = {
   name: 'PriceBox',
-  components: { PriceAge },
+  components: { PriceAge, PriceWas },
   props: {
-    surcharge: Number,
+    surcharge: { type: Number, default: null },
     total: Number,
     currency: String,
     prefix: { type: String, default: '' },
     stale: Boolean,
     fetchedAt: String,
     ageInMarks: Boolean,
+    was: Number,
   },
   setup(props) {
     return {
+      money,
+      change: computed(() => priceChange(props.total, props.was)),
       cheapest: () => atCheapest(props.surcharge),
       delta: () => `+${money(props.surcharge, props.currency)}`,
       sum: () => `${props.prefix}${money(props.total, props.currency)}`,
@@ -245,12 +263,19 @@ export const PriceBox = {
     <span class="pricebox">
       <span class="price-line"
         ><price-age v-if="stale && !ageInMarks" :fetched-at="fetchedAt" /><span
-          class="total"
-          data-testid="price"
-          >{{ sum() }}</span
-        ></span
+          v-if="change"
+          class="price-change"
+          ><price-was :price="change.was" :currency="currency" />{{ ' ' }}<span
+            class="price-delta"
+            :class="change.cheaper ? 'down' : 'up'"
+            role="img"
+            :aria-label="money(change.difference, currency) + (change.cheaper ? ' cheaper' : ' dearer')"
+            >{{ change.cheaper ? '↓' : '↑' }} {{ money(change.difference,
+            currency) }}</span
+          >{{ ' ' }}</span
+        ><span class="total" data-testid="price">{{ sum() }}</span></span
       >
-      <span class="marks"
+      <span v-if="surcharge !== null" class="marks"
         ><span v-if="cheapest()" class="best" data-testid="price-mark"
           >cheapest</span
         ><span v-else class="delta" data-testid="price-mark">{{ delta() }}</span

@@ -140,6 +140,34 @@ export function cancelDeepSearch(url, cityKey) {
   );
 }
 
+const refreshUrl = (url) => `${url}/refresh`;
+
+// `target` names what is refreshed within `scope`, like `{ city }`.
+export function refreshRequests(url, scope, target) {
+  return json(
+    `${refreshUrl(url)}?${new URLSearchParams({ scope, ...target })}`,
+    {},
+    'The refresh could not be estimated.',
+  );
+}
+
+export function startRefresh(url, scope, target) {
+  return postFields(
+    refreshUrl(url),
+    { scope, ...target },
+    undefined,
+    'The refresh could not be started.',
+  );
+}
+
+export function cancelRefresh(url, job) {
+  return json(
+    `${url}/refreshes/${encodeURIComponent(job)}/cancel`,
+    { method: 'POST' },
+    'The refresh could not be cancelled.',
+  );
+}
+
 function marketCompareUrl(url) {
   return `${url}/market-comparison`;
 }

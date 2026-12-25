@@ -27,6 +27,7 @@ export default {
     // The age of the round trip whose price `total` is, from the view model.
     stale: Boolean,
     fetchedAt: String,
+    was: Number,
   },
   emits: ['select'],
   setup(props) {
@@ -61,6 +62,7 @@ export default {
           :prefix="prefix"
           :stale="stale"
           :fetched-at="fetchedAt"
+          :was="was"
           age-in-marks
         />
       </span>

@@ -101,6 +101,7 @@ class _SearchRun:
         per_city: int,
         max_requests: int,
         refreshable: bool,
+        stale_after_seconds: int,
     ) -> None:
         self._lock = Lock()
         self.loading = Lock()
@@ -110,6 +111,7 @@ class _SearchRun:
         self.per_city = per_city
         self.max_requests = max_requests
         self.refreshable = refreshable
+        self.stale_after_seconds = stale_after_seconds
         self._actions: dict[str, dict] = {}
         self._refreshes: dict[str, dict] = {}
         # The cancel event of the job that holds a city, while it runs: a deep
@@ -406,6 +408,7 @@ class _SearchRun:
             mode=self.mode,
             query=self.query,
             refreshable=self.refreshable,
+            stale_after_seconds=self.stale_after_seconds,
         )
 
     def booking_url(self, outbound_id: str, return_id: str) -> str | None:
@@ -975,6 +978,7 @@ def create_app(
             max(1, query.per_city),
             query.max_requests,
             cache_on,
+            int(stale_age.total_seconds()),
         )
         with runs_lock:
             runs[search_id] = run
