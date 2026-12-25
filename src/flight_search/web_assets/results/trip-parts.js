@@ -16,6 +16,7 @@ import {
 import { priceChange } from '../refresh-marks.js';
 import { connectionMarks } from '../view-model.js';
 import CardRefresh from './card-refresh.js';
+import { AgeIcon } from './refresh-mark.js';
 
 export const TripMetrics = {
   name: 'TripMetrics',
@@ -201,6 +202,7 @@ export function airportsOf(option) {
 // name; the server decides which price is stale (ADR 0010).
 export const PriceAge = {
   name: 'PriceAge',
+  components: { AgeIcon },
   props: { fetchedAt: String },
   setup(props) {
     return {
@@ -214,10 +216,7 @@ export const PriceAge = {
     role="img"
     :title="title()"
     :aria-label="label()"
-    ><svg viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" /></svg
-    >{{ short() }}</span
+    ><age-icon />{{ short() }}</span
   >`,
 };
 

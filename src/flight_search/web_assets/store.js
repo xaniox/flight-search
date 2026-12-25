@@ -16,6 +16,7 @@ import {
 } from './api.js';
 import { weekdays } from './format.js';
 import { ADULT_COUNTS } from './market-compare.js';
+import { staleCities } from './refresh-marks.js';
 import { hasResults } from './view-model.js';
 import { inject, reactive } from './vendor/vue.esm-browser.prod.js';
 
@@ -646,6 +647,9 @@ export const cityRefreshing = (run, cityKey) =>
     ({ kind, cities }) => kind === 'refreshes' && cities.includes(cityKey),
   );
 
+export const allRefreshing = (run) =>
+  runningCityJobs(run).some(({ job }) => job.scope === 'all');
+
 // A run that `showRun` replaces is no longer watched, and its running jobs
 // end: no toast could show or cancel them any more. A 409 means the
 // job ended already.
@@ -823,19 +827,19 @@ export function closeDeepSearch(store) {
   store.dialog = null;
 }
 
-// Starts a job of `cityJobs` for a city and polls the run while it runs.
+// Starts a job of `cityJobs` for cities and polls the run while it runs.
 // `start` sends the request, `entry` gives the key and further fields of the
 // job from its answer. Returns the reason if the job could not start, else
 // null.
-async function startCityJob(store, run, kind, cityKey, start, entry) {
-  run.loading[cityKey] = true;
+async function startCityJob(store, run, kind, cityKeys, start, entry) {
+  for (const cityKey of cityKeys) run.loading[cityKey] = true;
   let answer;
   try {
     answer = await start();
   } catch (error) {
     return error.message;
   } finally {
-    delete run.loading[cityKey];
+    for (const cityKey of cityKeys) delete run.loading[cityKey];
   }
   const { key, ...fields } = entry(answer);
   // `showRun` replaced the run while the start was on its way: no toast could
@@ -876,7 +880,7 @@ export async function startCityDeepSearch(store, choice) {
     store,
     run,
     'actions',
-    cityKey,
+    [cityKey],
     () =>
       startDeepSearch(run.url, cityKey, { kind: choice.kind, ...dialog.pair }),
     () => ({ key: cityKey }),
@@ -888,25 +892,40 @@ export async function startCityDeepSearch(store, choice) {
 export const cancelCityDeepSearch = (run, cityKey) =>
   cancelCityJob(run, 'actions', cityKey);
 
-// The server's estimate of a refresh of the shown run. It costs no request to
-// Google, and another search may have filled the cache meanwhile, so each call
-// asks. `target` is `{ city }` for the scope `city` and `{ city, id }` for
-// `card`.
-export function refreshEstimate(store, scope, target) {
-  return refreshRequests(currentRun(store).url, scope, target);
+// The server's estimate of a refresh of the shown run: `requests` is null until
+// it is there, and `error` is set if it failed. It costs no request to Google,
+// and another search may have filled the cache meanwhile, so each call asks.
+// `target` is `{ city }` for the scope `city`, `{ city, id }` for `card` and
+// left out for `all`.
+export function refreshCost(store, scope, target) {
+  const cost = reactive({ requests: null, error: null });
+  refreshRequests(currentRun(store).url, scope, target).then(
+    (estimate) => Object.assign(cost, estimate),
+    (error) => {
+      cost.error = error.message;
+    },
+  );
+  return cost;
 }
 
 // Starts a refresh of the shown run; returns null once it runs, else the
-// reason of the server.
+// reason of the server. The refresh of `all` leaves out the cities another job
+// holds.
 export async function startRefresh(store, scope, target) {
   const run = currentRun(store);
+  const cityKeys =
+    scope === 'all'
+      ? staleCities(run.data)
+          .map(({ key }) => key)
+          .filter((key) => !cityHeld(run, key))
+      : [target.city];
   return startCityJob(
     store,
     run,
     'refreshes',
-    target.city,
+    cityKeys,
     () => startRefreshRequest(run.url, scope, target),
-    ({ job, cities }) => ({ key: job, cities }),
+    ({ job, cities }) => ({ key: job, scope, cities }),
   );
 }
 

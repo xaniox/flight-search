@@ -144,6 +144,10 @@ def wait_for_completion(client, path, city, status):
 # --- The refresh of stale prices ---------------------------------------------
 
 
+# The target of a refresh of the whole search, in place of a city or a card.
+ALL = "all"
+
+
 def refresh_url(path):
     return f"{path}/refresh"
 
@@ -155,8 +159,10 @@ class Card(NamedTuple):
 
 
 def refresh_fields(target: str | Card) -> dict:
-    """The fields of a refresh and its estimate: ``target`` is the key of a city
-    or a card."""
+    """The fields of a refresh and its estimate: ``target`` is ``ALL``, the key
+    of a city or a card."""
+    if target == ALL:
+        return {"scope": "all"}
     if isinstance(target, str):
         return {"scope": "city", "city": target}
     return {"scope": "card", "id": target.id}

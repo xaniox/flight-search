@@ -28,6 +28,7 @@ import OnewayCard from './oneway-card.js';
 import OutboundFirst from './outbound-first.js';
 import PairCard from './pair-card.js';
 import PriceMatrix from './price-matrix.js';
+import RefreshAll from './refresh-all.js';
 import SortBar from './sort-bar.js';
 
 const tabs = [
@@ -52,6 +53,7 @@ export default {
     OutboundFirst,
     PairCard,
     PriceMatrix,
+    RefreshAll,
     SortBar,
   },
   setup() {
@@ -114,7 +116,8 @@ export default {
 
     const buttons = {};
     // The toast of a job in the hidden mode switches to that mode
-    // first; its form exists, because the mode has a run.
+    // first; its form exists, because the mode has a run. Without a city it
+    // shows the head of the results.
     async function showCity(cityKey, mode = store.mode) {
       if (mode !== store.mode) {
         switchMode(store, mode);
@@ -122,7 +125,7 @@ export default {
       }
       const panel = oneway.value ? 'oneway' : store.view.tab;
       document
-        .getElementById(`${panel}-${cityKey}`)
+        .getElementById(cityKey ? `${panel}-${cityKey}` : 'results-title')
         ?.scrollIntoView({ block: 'start' });
     }
     async function showComparison({ mode, run }) {
@@ -206,6 +209,7 @@ export default {
             </div>
           </div>
         </div>
+        <refresh-all :key="run.url" />
         <price-matrix
           v-if="run.data.matrix"
           :data="run.data"

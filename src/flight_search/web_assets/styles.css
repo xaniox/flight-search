@@ -1847,17 +1847,14 @@ label.check input:checked::before,
   white-space: nowrap;
 }
 
-.price-age svg {
+.age-icon {
+  flex: none;
   width: 0.8rem;
   height: 0.8rem;
   fill: none;
   stroke: currentcolor;
   stroke-width: 2.4;
   stroke-linecap: round;
-}
-
-.marks .price-age {
-  margin-top: 2px;
 }
 
 /* The mark that refreshes stale prices is a .price-age as a button. */
@@ -2001,6 +1998,52 @@ label.check input:checked::before,
 
   /* Inside the edge of the button. */
   margin: 3px 11px 11px;
+}
+
+/* The offer to refresh all cities, with a thicker border above the limit. */
+.refresh-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 16px;
+  padding: 9px 14px;
+  border: 1px solid var(--amber);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.refresh-all.over {
+  border-width: 2px;
+}
+
+.refresh-all .text {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 200px;
+}
+
+.refresh-all > .age-icon,
+.refresh-all .warning {
+  color: var(--amber);
+}
+
+.refresh-all > .age-icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.refresh-all .error {
+  color: var(--red);
+}
+
+.refresh-all button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-color: var(--amber);
+  color: var(--amber);
 }
 
 /* What a refresh changed, before the price. */

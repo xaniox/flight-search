@@ -14,11 +14,12 @@ function deepSearchText({ status, done, total, error, new: found }, mode) {
   return `${label}: ${cancelled}${found || 0} ${nouns[mode]}`;
 }
 
-// The deep searches and refreshes of a run as notices. The name tells the
-// notices of the two modes apart, also where the text does not.
+// The deep searches and refreshes of a run as notices, without a `cityKey` for
+// a refresh of all cities. The name tells the notices of the two modes apart,
+// also where the text does not.
 function noticesOf(mode, run) {
   const notice = (key, cityKey, job, name, text, cancel) => {
-    const city = cityName(run.data, cityKey);
+    const city = cityKey ? cityName(run.data, cityKey) : 'All cities';
     return {
       key,
       cityKey,
@@ -45,7 +46,7 @@ function noticesOf(mode, run) {
     ...Object.entries(run.refreshes).map(([key, job]) =>
       notice(
         key,
-        job.cities[0],
+        job.scope === 'all' ? null : job.cities[0],
         job,
         'Refresh',
         refreshText(job),
@@ -57,7 +58,7 @@ function noticesOf(mode, run) {
 
 // One notice per deep search and refresh of the shown run of each mode: the
 // city, progress and cancel while it runs, then what it found or changed and
-// the way to the city.
+// the way to the city, or for all cities to the head of the results.
 export default {
   name: 'CityJobToasts',
   emits: ['show-city'],

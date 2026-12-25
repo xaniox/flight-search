@@ -12,15 +12,16 @@ changed one and the placeholder of one that is gone.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
-from threading import Event
+from threading import Event, Lock
 
 from flight_search.airports import CityGroup
 from flight_search.combine import FlightOption
 from flight_search.deep_search import find_city
-from flight_search.detail import OptionKey
+from flight_search.detail import OptionKey, confirmation_may_buy
 from flight_search.fallbacks import Fallbacks, read_only
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import (
@@ -191,7 +192,8 @@ class PriceMarks:
         return PriceMarks({**prices, **self.first}, {**self.gone, **gone})
 
     def annotate(self, payload: dict) -> None:
-        """Add ``was`` to each changed price and ``gone`` to each city.
+        """Add ``was`` to each changed price, and to each city the number of
+        its ``stale`` prices and its placeholders as ``gone``.
 
         A line shown again, also by a deep search, needs no placeholder.
         """
@@ -199,8 +201,11 @@ class PriceMarks:
             price = row["keys"]["price"]
             if self.first.get(row_id, price) != price:
                 row["was"] = self.first[row_id]
-        shown = {line.id for line in _price_lines(payload)}
+        lines = _price_lines(payload)
+        shown = {line.id for line in lines}
+        stale = Counter(line.city for line in lines if line.stale)
         for city in payload["cities"]:
+            city["stale"] = stale[city["key"]]
             city["gone"] = [
                 {**line.placeholder, "was": self.first[line.row]}
                 for line in self.gone.values()
@@ -226,7 +231,8 @@ class Fetched:
 class PriceChanges:
     """How many stale prices a refresh fetched anew and how they changed.
 
-    A price counts once every query behind its stale flights was answered.
+    A price counts once every query behind its stale flights was answered, or
+    once the answered ones changed it.
     """
 
     prices: int = 0
@@ -239,9 +245,11 @@ class PriceChanges:
 class RefreshJob:
     plan: Plan
     scope: str
-    """``city``, or ``card`` for one price of it."""
+    """``all``, ``city``, or ``card`` for one price of it."""
     cities: tuple[CityGroup, ...]
     """The cities with a stale price; the merge touches no other."""
+    skipped: tuple[str, ...]
+    """The keys of those left out, as another job holds them."""
     lines: tuple[PriceLine, ...]
     """The stale prices as shown before the job."""
     queries: Queries
@@ -256,13 +264,16 @@ class RefreshJob:
         fallbacks: Fallbacks | None,
         cancel: Event,
         progress: Callable[[int], None],
+        turn: Callable[[LegQuery], Lock],
     ) -> Fetched:
         """Send the queries one after the other; the answers go to ``cache``.
 
         Never raises for a failed fetch, as what came before it is kept
         (ADR 0009). It ends a round trip; one-way each day stands alone, so
         the job goes on until a search would stop asking (``FailureTally``).
-        ``progress`` receives the number of Google requests sent.
+        ``progress`` receives the number of Google requests sent. ``turn`` gives
+        the lock of a query, which jobs of one run share: a batch another job is
+        fetching is waited for and then read from the cache (ADR 0005).
         """
         fetched = Fetched()
         tally = FailureTally()
@@ -270,29 +281,30 @@ class RefreshJob:
             buyers = fallbacks if may_buy else read_only(fallbacks)
             failure = None
             try:
-                if isinstance(self.plan, OnewayPlan):
-                    outcome = fetch_oneway(
-                        self.plan,
-                        query.day,
-                        query.trip_destinations,
-                        cache=cache,
-                        budget=budget,
-                        fallbacks=buyers,
-                        cancel=cancel,
-                    )
-                    if outcome.skipped:
-                        fetched.cancelled = True
-                        break
-                    tally.add(outcome)
-                    failure = outcome.failure
-                else:
-                    fetch_leg_options(
-                        query,
-                        store=cache,
-                        budget=budget,
-                        fallbacks=buyers,
-                        cancel=cancel,
-                    )
+                with turn(query):
+                    if isinstance(self.plan, OnewayPlan):
+                        outcome = fetch_oneway(
+                            self.plan,
+                            query.day,
+                            query.trip_destinations,
+                            cache=cache,
+                            budget=budget,
+                            fallbacks=buyers,
+                            cancel=cancel,
+                        )
+                        if outcome.skipped:
+                            fetched.cancelled = True
+                            break
+                        tally.add(outcome)
+                        failure = outcome.failure
+                    else:
+                        fetch_leg_options(
+                            query,
+                            store=cache,
+                            budget=budget,
+                            fallbacks=buyers,
+                            cancel=cancel,
+                        )
             except SearchCancelled:
                 fetched.cancelled = True
                 break
@@ -376,16 +388,26 @@ class RefreshJob:
                 for code in query.trip_destinations
             }
 
+        # A batch goes out for all its cities, also on a day on which one of
+        # them has no stale price.
+        codes = {city.key: city.codes for city in self.cities}
+        asked = {
+            (day, code)
+            for key, day, _ in _stale_keys(self.lines)
+            for code in codes[key]
+        }
         # Of two queries for one airport and day both must be answered, else the
         # flights only the other one shows would be lost.
-        renewed = airports(answered=True) - airports(answered=False)
+        renewed = asked & airports(answered=True) - airports(answered=False)
         for city in self.cities:
             fresh = city_from_cache(self.plan, city, cache, fallbacks)
             current = replace_city_flights(current, city, fresh, renewed)
-            for query, failure in fetched.outcomes.items():
-                current = record_fetch(
-                    current, city, query.day, query.trip_destinations, failure
-                )
+        for query, failure in fetched.outcomes.items():
+            # An answer ends a failure only where its flights are taken: with one
+            # of two queries failed the old ones stay, and so does the failure.
+            told = renewed if failure is None else asked
+            own = [c for c in query.trip_destinations if (query.day, c) in told]
+            current = record_fetch(current, query.day, own, failure)
         return replace(current, requests=current.requests + fetched.requests)
 
     def _queries_of(self, key: OptionKey) -> list[LegQuery]:
@@ -406,8 +428,12 @@ class RefreshJob:
             for key in _stale_keys(self.lines)
             if all(query in found for query in self._queries_of(key))
         }
-        lines = [line for line in self.lines if refreshed.issuperset(line.stale)]
         prices = {line.id: line.price for line in _price_lines(now)}
+        lines = [
+            line
+            for line in self.lines
+            if refreshed.issuperset(line.stale) or prices.get(line.id) != line.price
+        ]
         kept = [line for line in lines if line.id in prices]
         return PriceChanges(
             prices=len(lines),
@@ -433,10 +459,12 @@ def plan_refresh(
     *,
     city_key: str | None = None,
     card_id: str | None = None,
+    busy: Collection[str] = (),
     cache: FlightStore,
 ) -> RefreshJob:
-    """Plan the refresh of the stale prices of a city, or for the scope
-    ``card`` of the price line ``card_id``; sends no request.
+    """Plan the refresh of the stale prices of a city, for the scope ``card`` of
+    the price line ``card_id``, or for ``all`` of every city but the ``busy``
+    ones; sends no request.
 
     ``shown`` is the payload the browser shows of ``result``: its stale marks
     decide what is fetched, also in a page left open.
@@ -445,32 +473,42 @@ def plan_refresh(
     unknown scope, ``deep_search.UnknownCity`` for an unknown city and
     ``UnknownCard`` for an id the result does not show.
     """
-    destinations = (
-        plan.destinations if isinstance(plan, OnewayPlan) else plan.request.destinations
-    )
+    if scope == "city":
+        destinations = (
+            plan.destinations
+            if isinstance(plan, OnewayPlan)
+            else plan.request.destinations
+        )
+        cities = (find_city(destinations, city_key or ""),)
+    elif scope in ("card", "all"):
+        listed = result.cities if isinstance(result, OnewayResult) else result.shortlist
+        cities = tuple(dict.fromkeys(entry.city for entry in listed))
+    else:
+        raise RefreshError(f"Unknown refresh: {scope}.")
+    by_key = {city.key: city for city in cities}
     asked_for = _price_lines(shown)
     if scope == "card":
         asked_for = [line for line in asked_for if line.id == card_id]
         if not asked_for:
             raise UnknownCard("This price is no longer in the results.")
-        city_key = asked_for[0].city
-    elif scope != "city":
-        raise RefreshError(f"Unknown refresh: {scope}.")
-    city = find_city(destinations, city_key or "")
-    lines = tuple(line for line in asked_for if line.stale and line.city == city.key)
+    found = [line for line in asked_for if line.stale and line.city in by_key]
+    held = busy if scope == "all" else ()
+    lines = tuple(line for line in found if line.city not in held)
+    refreshed = {line.city for line in lines}
     queries: dict[LegQuery, bool] = {}
-    for _, day, direction in _stale_keys(lines):
+    for key, day, direction in _stale_keys(lines):
         if isinstance(result, OnewayResult):
             assert isinstance(plan, OnewayPlan)
-            asked = _oneway_queries(result, plan, city, day)
+            asked = _oneway_queries(result, plan, by_key[key], day)
         else:
-            asked = _roundtrip_queries(result, city, day, direction)
+            asked = _roundtrip_queries(result, by_key[key], day, direction)
         for query, may_buy in asked:
             queries[query] = may_buy or queries.get(query, False)
     return RefreshJob(
         plan=plan,
         scope=scope,
-        cities=(city,) if lines else (),
+        cities=tuple(city for city in cities if city.key in refreshed),
+        skipped=tuple(dict.fromkeys(line.city for line in found if line.city in held)),
         lines=lines,
         queries=queries,
         requests=sum(bool(plan_leg(query, cache).rest) for query in queries),
@@ -507,12 +545,11 @@ def _roundtrip_queries(
     others together, as the confirmation does; that one may buy only for a
     city with one airport (ADR 0018)."""
     request = result.request
-    window = request.depart_window if direction == "out" else request.return_window
     named = [code for code in city.codes if code in request.explicit]
     others = tuple(code for code in city.codes if code not in request.explicit)
     asked: list[tuple[tuple[str, ...], bool]] = [((code,), True) for code in named]
     if others:
-        asked.append((others, len(city.codes) == 1))
+        asked.append((others, confirmation_may_buy(city.codes)))
     return [
         (
             LegQuery(
@@ -520,7 +557,7 @@ def _roundtrip_queries(
                 codes,
                 day,
                 direction,
-                window.restrictions(),
+                request.window(direction).restrictions(),
                 request.settings,
             ),
             may_buy,

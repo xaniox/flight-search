@@ -695,20 +695,18 @@ def replace_city_flights(
 
 def record_fetch(
     result: OnewayResult,
-    city: CityGroup,
     day: date,
     codes: Collection[str],
     failure: OnewayFailure | None,
 ) -> OnewayResult:
-    """Let the latest fetch of ``codes`` say whether the city's day failed.
+    """Let the latest fetch say whether the day failed for the airports ``codes``.
 
-    Only for the airports of ``city``: another city of the same batch keeps
-    its flights, so it keeps its failures as well.
+    These are only those of the fetch whose flights it renews: another city of
+    the same batch keeps its flights, so it keeps its failures as well.
     """
-    own = tuple(code for code in codes if code in city.codes)
-    failures = _other_failures(result.failures, {(day, code) for code in own})
-    if failure is not None and own:
-        failures.append(replace(failure, codes=own))
+    failures = _other_failures(result.failures, {(day, code) for code in codes})
+    if failure is not None and codes:
+        failures.append(replace(failure, codes=tuple(codes)))
     return replace(result, failures=tuple(failures))
 
 
