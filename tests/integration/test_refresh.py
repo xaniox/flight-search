@@ -178,6 +178,7 @@ def test_a_refresh_sends_the_named_requests_and_shows_what_changed_in_the_city(
     client = client_of(tmp_path)
     path, before = stale_search(client, tmp_path, transport, mode)
     assert before["refreshable"] is True
+    assert before["stale_after_seconds"] == 86_400
     assert gone(before) == []
     transport.answer = costs(mode, LIS=[90, 115, None, 100], PMI=[70] * 4)
     asked = [

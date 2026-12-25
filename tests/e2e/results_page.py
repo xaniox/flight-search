@@ -53,10 +53,12 @@ MONTHS = [
 # Searching.
 
 
-def search(page: Page, url: str, *, retry: bool = True) -> None:
+def search(page: Page, url: str, *, retry: bool = True, oneway: bool = False) -> None:
     """Open the app, start its search and wait for the results; ``retry`` as
     in ``open_app``."""
     open_app(page, url, retry=retry)
+    if oneway:
+        page.get_by_role("button", name="One-way", exact=True).click()
     submit_button(page).click()
     expect(page.locator("#results")).to_be_visible(timeout=15_000)
 

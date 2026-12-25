@@ -162,6 +162,7 @@ export default {
           :currency="currency"
           :stale="chosen.stale"
           :fetched-at="chosen.fetched_at"
+          :was="chosen.was"
         />
         <button class="outline compare-btn" type="button" @click.stop="compare">
           Compare markets

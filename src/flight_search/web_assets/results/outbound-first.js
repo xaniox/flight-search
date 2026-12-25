@@ -155,6 +155,7 @@ export default {
               ticket="outbound"
               :stale="row.stale"
               :fetched-at="row.fetched_at"
+              :was="row.was"
               :pressed="row.id === store.view.selectedOutbound"
               @select="select(row, $event)"
             />
