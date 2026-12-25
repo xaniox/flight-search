@@ -129,6 +129,11 @@ export function dateRange(first, last) {
 export const flightNumbers = (option) =>
   option.legs.map((leg) => `${leg.airline}${leg.flight_number}`).join(', ');
 
+const listFormat = new Intl.ListFormat(locale);
+
+// `Rome`, `Rome and Lisbon`, `Rome, Barcelona and Lisbon`.
+export const listText = (items) => listFormat.format(items);
+
 export function countLabel(size, single, plural) {
   return `${size} ${size === 1 ? single : plural}`;
 }

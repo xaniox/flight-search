@@ -1,5 +1,5 @@
-"""The refresh of stale prices, from the mark of a city or a card to the new
-prices.
+"""The refresh of stale prices, from the mark of a city or a card or the notice
+above the results to the new prices.
 
 What a refresh asks and changes is in ``tests/integration/test_refresh.py``;
 its texts and the life of its job in the browser are in
@@ -20,6 +20,7 @@ from refresh_page import (
     DISCOUNT,
     age_marks,
     changed_flights,
+    refresh_all_button,
     refresh_hint,
     refresh_notice,
     refresh_question,
@@ -35,6 +36,7 @@ from results_page import (
     SEARCH_RESULTS,
     TWO_PER_CITY,
     city_group,
+    city_groups,
     combinations_list,
     deep_button,
     flight_cards,
@@ -256,3 +258,59 @@ def test_the_first_tap_on_an_age_mark_names_the_cost_and_the_second_refreshes(
     expect(lisbon).to_contain_text(
         re.compile(rf"was\s*€\d+\s*↓\s*€{DISCOUNT}\s*{prefix}€\d+")
     )
+
+
+@pytest.mark.parametrize("app_url", [{"per_city": 1, "max_requests": 1}], indirect=True)
+def test_all_cities_are_refreshed_from_the_notice_that_warns_of_the_cost(
+    page: Page, app_url: str, app_options, flight_gates, monkeypatch
+):
+    """The button names the cost, so a click starts without a question."""
+    stale_search(page, app_url, app_options["cache_dir"])
+    marks = stale_mark(city_groups(page, COMPLETE_PAIRS))
+    # Barcelona, Lisbon, Palma and Rome.
+    expect(marks).to_have_count(4)
+    count = sum(int(re.findall(r"\d+", mark.inner_text())[0]) for mark in marks.all())
+    asked: list[date] = []
+    use_provider(monkeypatch, changed_flights((), flight_gates, asked))
+
+    notice = page.get_by_text(
+        re.compile(
+            rf"^\s*{count} prices in \w+, \w+, \w+ and 1 more are older than 24 hours\."
+        )
+    )
+    expect(notice).to_be_visible()
+    start = refresh_all_button(page)
+    expect(start).to_have_accessible_name(re.compile(r"^Refresh anyway · ≈ \d+$"))
+    [requests] = map(int, re.findall(r"\d+", start.inner_text()))
+    warning = page.get_by_text(
+        f"≈ {requests} requests, more than max requests (1). Google may throttle you."
+    )
+    expect(warning).to_be_visible()
+    assert asked == []
+
+    fetch = flight_gates.block_next("LIS")
+    start.click()
+    assert fetch.entered.wait(5), "the refresh did not reach its flight fetch"
+    progress = refresh_notice(page, "All cities")
+    expect(progress).to_contain_text(
+        re.compile(rf"All cities · Refresh · request \d+ of {requests}(?!\d)")
+    )
+    expect(progress.get_by_role("button", name="Cancel")).to_be_visible()
+    expect(start).to_be_disabled()
+    for mark in marks.all():
+        expect(mark).to_be_disabled()
+    fetch.release.set()
+
+    expect(progress).to_contain_text(
+        f"All cities · Refresh: {count} prices in 4 cities · {count} cheaper",
+        timeout=15_000,
+    )
+    assert len(asked) == requests
+    for offer in (notice, warning, start, marks):
+        expect(offer).to_have_count(0)
+
+    head = page.get_by_role("heading", name="Search results")
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    expect(head).not_to_be_in_viewport()
+    progress.get_by_role("button", name="show").click()
+    expect(head).to_be_in_viewport()

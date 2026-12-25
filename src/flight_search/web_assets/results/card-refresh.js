@@ -8,7 +8,7 @@ import {
 import {
   cityHeld,
   currentRun,
-  refreshEstimate,
+  refreshCost,
   startRefresh,
   useStore,
 } from '../store.js';
@@ -49,17 +49,12 @@ export default {
       const fits = room - card.getBoundingClientRect().left >= HINT_WIDTH;
       return touch || !fits ? card : null;
     }
-    async function show(touch, error = null) {
+    function show(touch, error = null) {
       row.value = rowFor(touch);
-      hint.value = { touch, requests: null, error };
-      if (error) return;
-      const shown = hint.value;
-      try {
-        const { requests } = await refreshEstimate(store, 'card', props.target);
-        shown.requests = requests;
-      } catch (failure) {
-        shown.error = failure.message;
-      }
+      hint.value = error
+        ? { requests: null, error }
+        : refreshCost(store, 'card', props.target);
+      hint.value.touch = touch;
     }
     const hide = () => {
       hint.value = null;
