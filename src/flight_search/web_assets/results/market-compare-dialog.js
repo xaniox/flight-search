@@ -201,7 +201,6 @@ export default {
             :checked="Boolean(dialog.thorough)"
             @change="setThorough($event.target.checked)"
           />
-          <span class="check-box"></span>
           Thorough: check every vendor page a second time
         </label>
       </div>
