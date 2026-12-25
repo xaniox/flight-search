@@ -207,7 +207,8 @@ each eligible market's booking page in an offscreen **headful** Chrome and
 reads the OTA/vendor prices ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)).
 
 - **Needs** Chrome or `uv run playwright install chromium`, a desktop display,
-  and no headless browser.
+  and no headless browser. A small strip of its windows may stay visible in a
+  corner of the screen.
 - **Adults** chooses the number of adults priced; it starts at the search's
   count.
 - **Cost.** **Thorough** loads every booking page twice and takes about twice
