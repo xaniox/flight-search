@@ -139,7 +139,7 @@ The job searches the own market (`SearchSettings.country`) alone first, then the
 others, each with one-way searches at the departure hour through
 `fli_api.detail_results`, never from the cache, and matches the same physical
 flights. For these it reads the vendor prices from Google's booking pages in an
-offscreen Chrome (`booking_browser.py`; [ADR
+offscreen Chrome (`booking_browser.py`; pace, reloads and stop rules: [ADR
 0015](adr/0015-browser-ota-vendor-prices.md)). Markets rank by their cheapest
 vendor total, or by the shopping price where no vendor has one. With the cache
 on, the result, also of a cancelled or failed run, goes in one transaction to

@@ -1,17 +1,35 @@
 """How the vendor prices of a booking page are read: which offer counts, when a
-page is loaded again, and what every load leaves for the history.
+page is loaded again, at which pace the pages open, and what every load leaves
+for the history.
 
 A unit test, because the tests may start no Chrome (it would load Google), and
-because the reload rule and the choice of the vendor have many cases (ADR 0015).
+because the reload rule, the pace and the choice of the vendor have many cases
+(ADR 0015).
 """
 
 from __future__ import annotations
 
+from itertools import pairwise
 from threading import Event
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from fake_markets import FakeBrowser, FakeFactory, make_item, offer
+from fake_markets import (
+    BOOKING_RESULTS,
+    GOOGLE,
+    FakeBrowser,
+    FakeFactory,
+    FakePage,
+    FakeResponse,
+    VirtualClock,
+    blank_page,
+    failing_page,
+    make_item,
+    offer,
+    one_offer_per_answer,
+    unanswered_page,
+    vendor_page,
+)
 
 from flight_search import booking_browser
 from flight_search.booking_browser import (
@@ -119,6 +137,7 @@ def test_a_thin_page_is_loaded_once_more_and_the_cheapest_offer_of_all_loads_win
         SearchSettings(currency="EUR"),
         loader=loader,
         browser_factory=FakeFactory(browser),
+        pause=VirtualClock().pause,
         **options,
     ).price_many([make_item()], cancel=Event(), progress=lambda item, booking: None)
 
@@ -166,6 +185,7 @@ def test_each_market_is_reported_with_its_own_price(monkeypatch):
         SearchSettings(),
         loader=loader,
         browser_factory=FakeFactory(FakeBrowser()),
+        pause=VirtualClock().pause,
     ).price_many(
         [make_item(code) for code in prices],
         cancel=Event(),
@@ -201,6 +221,7 @@ def test_cancel_stops_queued_pages(monkeypatch):
         concurrency=1,
         loader=loader,
         browser_factory=FakeFactory(FakeBrowser()),
+        pause=VirtualClock().pause,
     ).price_many(
         [make_item("DE"), make_item("GB")],
         cancel=cancel,
@@ -222,57 +243,23 @@ def test_broken_browser_factory_raises_install_hint():
     assert "playwright install chromium" in str(error.value)
 
 
-class FakeResponse:
-    def __init__(self, url, body):
-        self.url = url
-        self.body = body
-
-    async def text(self):
-        return self.body
-
-
-class FakePage:
-    """A page whose ``goto`` answers with ``responses`` or fails with ``error``."""
-
-    def __init__(self, responses=(), error=None):
-        self.responses = responses
-        self.error = error
-        self.handlers = []
-        self.opened = []
-
-    def on(self, event, handler):
-        assert event == "response"
-        self.handlers.append(handler)
-
-    async def goto(self, url, *, wait_until, timeout):
-        self.opened.append(url)
-        if self.error is not None:
-            raise self.error
-        for response in self.responses:
-            for handler in self.handlers:
-                handler(response)
-
-
-GOOGLE = "https://www.google.com"
-
-
 @pytest.mark.parametrize(
-    ("fake_page", "vendors", "status", "error"),
+    ("answer", "vendors", "status", "error"),
     [
         (
-            FakePage(
-                [
-                    FakeResponse(f"{GOOGLE}/GetBookingResults?x=1", "Opodo"),
+            {
+                "responses": [
+                    FakeResponse(f"{BOOKING_RESULTS}?x=1", "Opodo"),
                     FakeResponse(f"{GOOGLE}/GetOtherResults", "Foreign"),
-                    FakeResponse(f"{GOOGLE}/GetBookingResults?x=2", "Kiwi"),
+                    FakeResponse(f"{BOOKING_RESULTS}?x=2", "Kiwi"),
                 ]
-            ),
+            },
             ["Opodo", "Kiwi"],
             "full",
             None,
         ),
         (
-            FakePage(error=RuntimeError("bot check")),
+            {"error": RuntimeError("bot check")},
             [],
             "failed",
             "no booking response",
@@ -281,20 +268,19 @@ GOOGLE = "https://www.google.com"
     ids=["two-responses", "blocked-page"],
 )
 def test_the_booking_page_of_the_market_is_opened_and_all_its_responses_are_read(
-    monkeypatch, fake_page, vendors, status, error
+    monkeypatch, answer, vendors, status, error
 ):
     """The page load itself, without a loader of the test's own (ADR 0015)."""
-    monkeypatch.setattr(
-        booking_browser,
-        "parse_booking_options",
-        lambda bodies: [offer(body) for body in bodies or ()],
-    )
+    monkeypatch.setattr(booking_browser, "parse_booking_options", one_offer_per_answer)
+    clock = VirtualClock()
+    fake_page = FakePage(clock, **answer)
 
     [booking] = BookingBrowser(
         SearchSettings(currency="EUR", language="en-GB"),
         reloads=0,
         settle=0,
-        browser_factory=FakeFactory(FakeBrowser(fake_page)),
+        browser_factory=FakeFactory(FakeBrowser(lambda: fake_page)),
+        pause=clock.pause,
     ).price_many([make_item("GB")], cancel=Event(), progress=lambda item, booking: None)
 
     assert (booking.status, booking.error) == (status, error)
@@ -304,3 +290,160 @@ def test_the_booking_page_of_the_market_is_opened_and_all_its_responses_are_read
     asked = parse_qs(urlsplit(url).query)
     assert "tfs" in asked
     assert (asked["gl"], asked["curr"], asked["hl"]) == (["GB"], ["EUR"], ["en-GB"])
+
+
+# --- The pace of the pages ----------------------------------------------------
+
+# The random pause between two page starts, in seconds.
+SHORTEST, LONGEST = 0.5, 5.0
+# A loaded page without a request for the vendors counts as blank after this.
+BLANK_AFTER = 3.0
+# A page that gets no answer is given up after this.
+TIMEOUT = 20.0
+# How late a page may notice its load or its answer, and the noise of adding up.
+POLLING, NOISE = 0.2, 1e-6
+
+
+def price_pages(monkeypatch, clock, pages, codes, **options):
+    """Prices one flight in each market of ``codes``; ``pages`` are the loads in
+    the order they open. Gives the browser and what was reported, in order."""
+    monkeypatch.setattr(booking_browser, "parse_booking_options", one_offer_per_answer)
+    remaining = iter(pages)
+    browser = FakeBrowser(lambda: next(remaining))
+    reported = []
+    BookingBrowser(
+        SearchSettings(currency="EUR"),
+        settle=0,
+        browser_factory=FakeFactory(browser),
+        pause=clock.pause,
+        **options,
+    ).price_many(
+        [make_item(code) for code in codes],
+        cancel=Event(),
+        progress=lambda item, booking: reported.append((item.market.code, booking)),
+    )
+    return browser, reported
+
+
+def markets(number: int) -> list[str]:
+    return [f"M{index}" for index in range(number)]
+
+
+def test_pages_open_one_after_the_other_at_random_intervals(monkeypatch):
+    """Also with free workers no two pages open together, or Google answers with
+    blank pages."""
+    clock = VirtualClock()
+    pages = [vendor_page(clock, response_after=1.0) for _ in range(100)]
+
+    price_pages(monkeypatch, clock, pages, markets(100), concurrency=8)
+
+    starts = sorted(page.opened_at for page in pages)
+    gaps = [later - earlier for earlier, later in pairwise(starts)]
+    assert min(gaps) >= SHORTEST - NOISE
+    assert max(gaps) <= LONGEST + NOISE
+    # A hundred draws reach both ends of the range.
+    assert min(gaps) < 1.0
+    assert max(gaps) > 4.5
+
+
+@pytest.mark.parametrize(
+    ("first", "options", "order", "outcomes"),
+    [
+        (blank_page, {}, ["DE", "GB", "FR", "DE"], ["no_response", "parsed"]),
+        (
+            lambda clock: vendor_page(clock, "Opodo"),
+            {},
+            ["DE", "GB", "FR", "DE"],
+            ["parsed", "parsed"],
+        ),
+        (
+            vendor_page,
+            {"thorough": True},
+            ["DE", "GB", "FR", "DE", "GB", "FR"],
+            ["parsed", "parsed"],
+        ),
+    ],
+    ids=["blank", "thin", "thorough"],
+)
+def test_a_second_load_waits_until_every_flight_had_its_first(
+    monkeypatch, first, options, order, outcomes
+):
+    """Reloading at once would ask Google again while it still holds back."""
+    clock = VirtualClock()
+    pages = [first(clock), *(vendor_page(clock) for _ in order[1:])]
+
+    _, reported = price_pages(
+        monkeypatch, clock, pages, ["DE", "GB", "FR"], concurrency=1, **options
+    )
+
+    assert [page.market for page in pages] == order
+    # Each flight is reported once, with all its loads.
+    assert sorted(code for code, _ in reported) == ["DE", "FR", "GB"]
+    booking = dict(reported)["DE"]
+    assert booking.status == "full"
+    assert [page.outcome for page in booking.pages] == outcomes
+
+
+@pytest.mark.parametrize(
+    ("silent_page", "given_up_after"),
+    [(blank_page, BLANK_AFTER), (failing_page, 0.0), (unanswered_page, TIMEOUT)],
+)
+def test_pages_without_an_answer_slow_the_starts_down_until_a_page_is_good(
+    monkeypatch, silent_page, given_up_after
+):
+    """10 s after the first such page, doubled for each further one up to 80 s."""
+    clock = VirtualClock()
+    brakes = [10, 20, 40, 80, 80, 80, 80, None, 10, None]
+    pages = [vendor_page(clock) if b is None else silent_page(clock) for b in brakes]
+
+    browser, _ = price_pages(
+        monkeypatch,
+        clock,
+        pages,
+        markets(len(pages)),
+        concurrency=1,
+        reloads=0,
+        timeout=TIMEOUT,
+    )
+
+    gaps = [later.opened_at - page.opened_at for page, later in pairwise(pages)]
+    for number, gap in enumerate(gaps):
+        brake = brakes[number]
+        waited = 0.0 if brake is None else given_up_after + brake
+        assert waited - NOISE <= gap <= waited + LONGEST + POLLING, (number, gaps)
+    assert all(context.closed for context in browser.contexts)
+
+
+def test_blank_pages_that_were_open_together_slow_down_only_once(monkeypatch):
+    """They say the same about Google; only a page started after the pause tells
+    whether it was too short."""
+    clock = VirtualClock()
+    loaded = 3 * LONGEST
+    pages = [blank_page(clock, load_at=loaded) for _ in range(3)]
+    pages.append(vendor_page(clock))
+
+    price_pages(
+        monkeypatch, clock, pages, markets(4), concurrency=3, reloads=0, timeout=60
+    )
+
+    resumed = loaded + BLANK_AFTER + 10
+    assert resumed - NOISE <= pages[-1].opened_at <= resumed + LONGEST + POLLING
+
+
+def test_a_slow_page_that_asks_for_its_vendors_is_not_blank(monkeypatch):
+    """The 3 s run from the load, not from the start, and end with the request,
+    not with its answer."""
+    clock = VirtualClock()
+    slow = vendor_page(clock, load_at=10.0, request_after=2.0, response_after=4.0)
+    following = vendor_page(clock)
+
+    _, reported = price_pages(
+        monkeypatch, clock, [slow, following], ["DE", "GB"], concurrency=1, reloads=0
+    )
+
+    assert [(code, booking.status) for code, booking in reported] == [
+        ("DE", "full"),
+        ("GB", "full"),
+    ]
+    answered = 10.0 + 2.0 + 4.0
+    assert following.opened_at <= answered + LONGEST + POLLING

@@ -20,6 +20,7 @@ from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 from flight_search import fli_api, market_compare, oneway, roundtrip, search_setup
 from flight_search import store as flight_store
 from flight_search.airports import AirportDataError, load_airports
+from flight_search.booking_browser import MEAN_PAUSE_SECONDS
 from flight_search.combine import StaleCheck, never_stale
 from flight_search.config import Region, SearchSettings
 from flight_search.deep_search import (
@@ -521,8 +522,8 @@ def _error_text(exc: BaseException) -> str:
 
 
 def _estimated_seconds(vendor_requests: int) -> int:
-    """The expected browser time at the reference machine's ~0.7 pages/s."""
-    return max(1, round(vendor_requests / 0.7) + 60)
+    """A minute for the shopping requests, then the pauses between the pages."""
+    return 60 + round(vendor_requests * MEAN_PAUSE_SECONDS)
 
 
 def _plan_concurrency(plan: RoundtripPlan | OnewayPlan) -> int:

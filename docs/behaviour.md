@@ -210,14 +210,13 @@ reads the OTA/vendor prices ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)).
   and no headless browser.
 - **Adults** chooses the number of adults priced; it starts at the search's
   count.
-- **Cost.** A pair takes roughly 9–10 minutes, a one-way about half;
-  **Thorough** loads every booking page twice and roughly doubles that. The
-  dialog estimates the shopping requests, the booking pages and the time,
-  and warns above `--max-requests`, but starts anyway when asked. The
-  comparison never reads the cache. It sends many requests from your IP;
-  Google may block that address for a while, which also affects normal
-  Google use. When failures pile up the comparison stops and opens no
-  further booking pages.
+- **Cost.** **Thorough** loads every booking page twice and takes about twice
+  as long. The dialog estimates the shopping requests, the booking pages and
+  the time, and warns above `--max-requests`, but starts anyway when asked.
+  The comparison never reads the cache. It sends many requests from your IP;
+  Google may block that address for a while, which also affects normal Google
+  use. When failures pile up the comparison stops and opens no further booking
+  pages.
 - One comparison runs at a time; cancel or failure keeps the finished rows.
   A row whose vendor lookup failed shows the Google shopping price and is
   marked as such. With the cache on, a comparison is added to the history.

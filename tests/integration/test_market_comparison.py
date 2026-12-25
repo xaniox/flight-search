@@ -30,14 +30,24 @@ from fake_markets import (
     MARKET_DE,
     MARKET_US,
     FakeBookingBrowser,
+    FakeBrowser,
+    FakeFactory,
+    VirtualClock,
+    blank_page,
+    one_offer_per_answer,
     opened_browsers,
     searched_client,
+    vendor_page,
 )
 from recorded_searches import Recorder
 from web_client import finished_search, start_comparison, wait_for_comparison
 
-from flight_search import market_compare, web
-from flight_search.booking_browser import BookingBrowserUnavailable, BrowserBooking
+from flight_search import booking_browser, market_compare, web
+from flight_search.booking_browser import (
+    BookingBrowser,
+    BookingBrowserUnavailable,
+    BrowserBooking,
+)
 from flight_search.config import SearchSettings
 from flight_search.markets import Market, load_markets
 from flight_search.windows import HourBounds
@@ -159,10 +169,12 @@ def test_a_comparison_asks_each_market_once_per_flight_as_estimated(
         assert estimate["vendor_requests"] == (8 if flag else 4)
         assert estimate["vendor_requests_max"] == 8
         assert estimate["over_limit"] is True  # this client's max_requests is 1
-    assert (
+    # The pauses between the page starts, 2.75 s on average.
+    more_seconds = (
         thorough.get_json()["estimated_seconds"]
-        > normal.get_json()["estimated_seconds"]
+        - normal.get_json()["estimated_seconds"]
     )
+    assert more_seconds == pytest.approx(2.75 * 4, abs=1)
     assert asked == []
 
     # Each flight in each market, narrowed to its departure hour.
@@ -718,27 +730,12 @@ def test_a_throttled_search_stops_and_keeps_the_prices_it_has(
 TOLERATED_PAGES = int(2 * len(MANY_MARKETS) * market_compare.VENDOR_FAILURE_RATIO)
 
 
-@pytest.mark.parametrize(
-    ("failing", "pages", "complete"),
-    [
-        # Both pages of the first market, then failures in a row.
-        (MANY_CODES[1:], 2 + market_compare.MIN_CONSECUTIVE_FAILURES, ["AA"]),
-        # Every other market, until one page more fails than tolerated.
-        (
-            MANY_CODES[::2],
-            2 * TOLERATED_PAGES + 1,
-            MANY_CODES[1:TOLERATED_PAGES:2],
-        ),
-    ],
-    ids=["in-a-row", "scattered"],
-)
-def test_too_many_failing_vendor_pages_end_the_vendor_phase(
-    failing, pages, complete, monkeypatch
-):
+def test_too_many_failing_vendor_pages_end_the_vendor_phase(monkeypatch):
+    """Every other market fails, until one page more than tolerated."""
     client, path, result = searched_client(monkeypatch, markets=MANY_MARKETS)
 
     def book(item, booking):
-        if item.market.code in failing:
+        if item.market.code in MANY_CODES[::2]:
             return BrowserBooking("failed", error="unusual traffic")
         return booking
 
@@ -747,11 +744,47 @@ def test_too_many_failing_vendor_pages_end_the_vendor_phase(
     comparison = wait_for_comparison(client, path, "done")
 
     [browser] = browsers
-    assert len(browser.items) == pages
+    assert len(browser.items) == 2 * TOLERATED_PAGES + 1
     assert comparison["vendor_error"]
     assert len(comparison["markets"]) == len(MANY_MARKETS)
     confirmed = [row["code"] for row in comparison["markets"] if row["confirmed_total"]]
-    assert confirmed == complete
+    assert confirmed == MANY_CODES[1:TOLERATED_PAGES:2]
+
+
+def test_eight_pages_in_a_row_without_an_answer_end_the_vendor_phase(monkeypatch):
+    """Google then holds back every page, or the network is gone; the markets
+    already priced stay."""
+    client, path, result = searched_client(
+        monkeypatch, markets=MANY_MARKETS, query={"concurrency": 1}
+    )
+    clock = VirtualClock()
+    pages = []
+
+    def new_page():
+        # Both pages of the first market are good.
+        page = vendor_page(clock) if len(pages) < 2 else blank_page(clock)
+        pages.append(page)
+        return page
+
+    def browser(settings, **options):
+        return BookingBrowser(
+            settings,
+            settle=0,
+            browser_factory=FakeFactory(FakeBrowser(new_page)),
+            pause=clock.pause,
+            **options,
+        )
+
+    monkeypatch.setattr(booking_browser, "parse_booking_options", one_offer_per_answer)
+    monkeypatch.setattr(market_compare, "BookingBrowser", browser)
+    start_comparison(client, path, result["pairs"][0])
+    comparison = wait_for_comparison(client, path, "done")
+
+    assert len(pages) == 2 + 8
+    assert comparison["vendor_error"]
+    assert len(comparison["markets"]) == len(MANY_MARKETS)
+    confirmed = [row["code"] for row in comparison["markets"] if row["confirmed_total"]]
+    assert confirmed == MANY_CODES[:1]
 
 
 @pytest.mark.parametrize(
