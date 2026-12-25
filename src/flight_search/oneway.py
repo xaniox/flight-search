@@ -8,7 +8,7 @@ grouped by destination city.
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Collection, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -511,18 +511,11 @@ def run_oneway(
     if any(outcome.skipped for outcome in outcomes):
         raise OnewayCancelled("the one-way search was cancelled.")
 
-    flights = [flight for outcome in outcomes for flight in outcome.flights]
-    cities = []
-    for group in build_city_groups(plan.destinations):
-        codes = set(group.codes)
-        matching = sorted(
-            (f for f in flights if f.option.destination in codes), key=_flight_rank
-        )
-        if matching:
-            cities.append(OnewayCity(group, tuple(matching)))
-    cities.sort(key=lambda city: _flight_rank(city.best))
     result = OnewayResult(
-        cities=tuple(cities),
+        cities=_assemble_cities(
+            build_city_groups(plan.destinations),
+            [flight for outcome in outcomes for flight in outcome.flights],
+        ),
         failures=tuple(o.failure for o in outcomes if o.failure is not None),
         requests=sum(o.requested for o in outcomes),
         alone=frozenset(
@@ -534,6 +527,22 @@ def run_oneway(
     if cancel is not None and cancel.is_set():
         return result
     return load_cached(plan, result, cache, fallbacks)
+
+
+def _assemble_cities(
+    groups: Iterable[CityGroup], flights: Collection[OnewayFlight]
+) -> tuple[OnewayCity, ...]:
+    """The cities of ``groups`` that have a flight, with their flights, in the
+    core rank order of their best flight."""
+    cities = []
+    for group in groups:
+        codes = set(group.codes)
+        matching = sorted(
+            (f for f in flights if f.option.destination in codes), key=_flight_rank
+        )
+        if matching:
+            cities.append(OnewayCity(group, tuple(matching)))
+    return tuple(sorted(cities, key=lambda city: _flight_rank(city.best)))
 
 
 def load_cached(
