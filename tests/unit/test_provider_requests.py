@@ -66,7 +66,7 @@ def test_every_leg_records_its_own_operator_or_its_seller(seller, reported, oper
     )
     second = provider_leg("ATH", "LCA", NOON, seller, **reported)
 
-    (option,) = fli_api.options_from_results([provider_result(first, second)])
+    (option,) = fli_api.options_from_results([provider_result(first, second)], "EUR")
 
     assert option.legs[0].operating_airline == "OA"
     leg = option.legs[1]
@@ -82,7 +82,7 @@ def test_only_a_priced_flight_becomes_an_option_and_keeps_its_self_transfer():
     unpriced = provider_row("SXB", "BCN", MORNING, price=None)
 
     options = fli_api.options_from_results(
-        [unpriced, flight, own_risk, (flight, flight)]
+        [unpriced, flight, own_risk, (flight, flight)], "EUR"
     )
 
     assert [
@@ -115,6 +115,21 @@ def test_a_failure_of_fli_leaves_as_provider_error(monkeypatch, failure, status_
             ask()
         assert caught.value.status_code == status_code
         assert caught.value.kind == type(failure).__name__
+
+
+def test_a_flight_without_a_currency_is_priced_in_the_requested_one(monkeypatch):
+    """Google converts to the currency asked for; a price under another name
+    would be shown and compared wrongly."""
+    row = provider_row("FRA", "BCN", MORNING)
+    row.currency = None
+    client = SimpleNamespace(search=Mock(return_value=[row]))
+    monkeypatch.setattr(fli_api, "SearchFlights", lambda: client)
+
+    (option,) = fli_api.detail_results(
+        ["FRA"], ["BCN"], next_friday(), None, SearchSettings(currency="CHF")
+    )
+
+    assert option.currency == "CHF"
 
 
 def test_a_booking_answer_gives_its_priced_vendor_offers():

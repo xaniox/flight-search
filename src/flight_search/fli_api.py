@@ -276,7 +276,7 @@ def _operating_code(leg: Any) -> str:
     return _clean_code(operator.name) if operator is not None else ""
 
 
-def _option_from_result(result: Any) -> FlightOption | None:
+def _option_from_result(result: Any, currency: str) -> FlightOption | None:
     if result is None or isinstance(result, tuple):
         return None
     if getattr(result, "price", None) is None:
@@ -306,7 +306,7 @@ def _option_from_result(result: Any) -> FlightOption | None:
         )
     return FlightOption(
         price=float(result.price),
-        currency=result.currency or "EUR",
+        currency=result.currency or currency,
         departure=leg_infos[0].departure,
         arrival=leg_infos[-1].arrival,
         stops=int(result.stops),
@@ -316,11 +316,12 @@ def _option_from_result(result: Any) -> FlightOption | None:
     )
 
 
-def options_from_results(results: Iterable[Any]) -> list[FlightOption]:
-    """The priced one-way rows of ``results`` as ``FlightOption`` values."""
+def options_from_results(results: Iterable[Any], currency: str) -> list[FlightOption]:
+    """The priced one-way rows of ``results`` as ``FlightOption`` values; a row
+    that names no currency is in ``currency``, the one asked for."""
     options: list[FlightOption] = []
     for result in results:
-        option = _option_from_result(result)
+        option = _option_from_result(result, currency)
         if option is not None:
             options.append(option)
     return options
@@ -340,7 +341,7 @@ def detail_results(
         )
     except SearchClientError as exc:
         raise _provider_error(exc) from exc
-    return options_from_results(rows)
+    return options_from_results(rows, settings.currency)
 
 
 def fetch_leg(
