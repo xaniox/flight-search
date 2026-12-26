@@ -156,17 +156,13 @@ def test_a_thin_page_is_loaded_once_more_and_the_cheapest_offer_of_all_loads_win
             zip(outcomes, loads, strict=True), start=1
         )
     ]
-    assert booking.chosen == chosen
     if chosen is None:
-        assert booking.price is None
+        assert (booking.price, booking.offer) == (None, None)
     else:
         page_no, position = chosen
         picked = booking.pages[page_no - 1].offers[position]
-        assert (booking.vendor, booking.price, booking.currency) == (
-            picked.vendor,
-            picked.price,
-            "EUR",
-        )
+        assert booking.offer is picked
+        assert booking.price == picked.price
 
 
 def test_each_market_is_reported_with_its_own_price(monkeypatch):

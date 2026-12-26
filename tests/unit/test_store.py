@@ -17,32 +17,17 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import MISSING, fields, replace
 from datetime import datetime, timedelta
-from uuid import UUID
 
 import pytest
 from cache_db import HOUR, NOW, cache_file, count, execute, query
 from fake_flights import flight_leg, flight_option
-from market_records import (
-    ATTEMPT,
-    DAY,
-    FINISHED,
-    OTHER_OUT,
-    OUT,
-    OUT_USD,
-    PAGE_READ,
-    RET,
-    RETURN_DAY,
-    SHOPPED,
-    STARTED,
-    UNREACHABLE,
-    comparison,
-    oneway_comparison,
-    with_leg,
-)
+from fake_markets import DAY, RETURN_DAY, booked, offer
 
 from flight_search import store
-from flight_search.combine import OPTION_ADAPTER, FlightOption, LegInfo
+from flight_search.combine import FlightOption, LegInfo
 from flight_search.config import SearchSettings
+from flight_search.market_compare import ComparisonTarget, MarketLeg, MarketResult
+from flight_search.market_history import comparison_rows
 from flight_search.store import FareQuery, LegQuery, open_store
 from flight_search.windows import HourBounds
 
@@ -331,175 +316,90 @@ def test_the_views_name_what_was_asked_when_and_what_it_brought(
 
 # --- The history of the market comparisons ------------------------------------
 
-OTHER_ATTEMPT = UUID("5d2c9a10-3e4f-4b6a-8c7d-0e1f2a3b4c5d")
-ASKED, READ = SHOPPED.timestamp(), PAGE_READ.timestamp()
 
-
-def market_flight(payload: str | None) -> FlightOption | None:
-    return None if payload is None else OPTION_ADAPTER.validate_json(payload)
-
-
-HEAD = (
-    "attempt_id, kind, status, thorough, started_at, finished_at, planned_markets,"
-    " json_extract(settings, '$.country'), json_extract(settings, '$.currency'),"
-    " option_format, origin, destination, out_day, ret_day,"
-    " error, shopping_error, vendor_error"
-)
-RESULT = (
-    "market, name, status, shopping_total, confirmed_total, ranking_total,"
-    " confirmation_status, vendor_eligible"
-)
-LEG = (
-    "market, direction, departure_hour, shopping_fetch_state, shopping_finished_at,"
-    " shopping_status, shopping_error, vendor_status, vendor_error"
-)
-PAGE = "market, direction, page_no, finished_at, outcome, error"
-OFFER = (
-    "market, direction, page_no, position, vendor, price, currency,"
-    " airline_direct, fare_name, chosen"
-)
-PAIR_ROWS = {
-    "market_comparison": [
-        (str(ATTEMPT), "pair", "done", 1)
-        + (STARTED.timestamp(), FINISHED.timestamp(), 5, "DE", "EUR")
-        + (store.OPTION_FORMAT, "FRA", "LIS", DAY.isoformat(), RETURN_DAY.isoformat())
-        + (None, "aborted", None)
-    ],
-    "market_result": [
-        ("DE", "Germany", "priced", 200.0, 190.0, 190.0, "partial", 1),
-        ("FR", "France", "failed", None, None, None, "none", 0),
-        ("US", "United States", "currency_mismatch", None, None, None, "none", 0),
-    ],
-    "market_leg": [
-        ("DE", "out", 18, "received", ASKED, "priced", None, "full", None),
-        ("DE", "ret", 10, "received", ASKED, "priced", None, "partial", None),
-        ("FR", "out", 18, "request_failed", ASKED, "failed", UNREACHABLE.error)
-        + (None, None),
-        ("FR", "ret", 10, "not_requested", None, "failed", "cancelled", None, None),
-        ("US", "out", 18, "received", ASKED, "currency_mismatch", None, None, None),
-        ("US", "ret", 10, "received", ASKED, "not_seen", None, None, None),
-    ],
-    "market_vendor_page": [
-        ("DE", "out", 1, READ, "parsed", None),
-        ("DE", "out", 2, READ, "parsed", None),
-        ("DE", "ret", 1, READ, "parsed", None),
-        ("DE", "ret", 2, READ, "failed", "RuntimeError: second context failed"),
-    ],
-    "market_vendor_offer": [
-        ("DE", "out", 1, 0, "TAP", 95.0, "EUR", 1, "Basic", 0),
-        ("DE", "out", 1, 1, "Opodo", 99.0, "EUR", 0, None, 0),
-        ("DE", "out", 2, 0, "Kiwi", 90.0, "EUR", 0, None, 1),
-        ("DE", "ret", 1, 0, "Opodo", 80.0, "USD", 0, None, 0),
-    ],
-}
-PAIR_OPTIONS = [
-    ("DE", "out", 0, "FRA", 85.0, "EUR", 0, OTHER_OUT),
-    ("DE", "out", 1, "FRA", 100.0, "EUR", 1, OUT),
-    ("DE", "ret", 0, "LIS", 100.0, "EUR", 1, RET),
-    ("US", "out", 0, "FRA", 110.0, "USD", 1, OUT_USD),
-]
-ONEWAY_ROWS = {
-    "market_comparison": [
-        (str(ATTEMPT), "oneway", "error", 0)
-        + (STARTED.timestamp(), FINISHED.timestamp(), 2, "DE", "EUR")
-        + (store.OPTION_FORMAT, "FRA", "LIS", DAY.isoformat(), None)
-        + ("broken", None, "blocked")
-    ],
-    "market_result": [("DE", "Germany", "priced", 100.0, None, 100.0, "none", 1)],
-    "market_leg": [
-        ("DE", "out", 18, "received", ASKED, "priced", None)
-        + ("failed", "no booking response")
-    ],
-    "market_vendor_page": [("DE", "out", 1, READ, "no_response", None)],
-    "market_vendor_offer": [],
-}
-ONEWAY_OPTIONS = [("DE", "out", 0, "FRA", 100.0, "EUR", 1, OUT)]
-
-
-@pytest.mark.parametrize(
-    ("record", "rows", "options", "targets"),
-    [
-        (comparison(), PAIR_ROWS, PAIR_OPTIONS, [OUT, RET]),
-        (oneway_comparison(), ONEWAY_ROWS, ONEWAY_OPTIONS, [OUT, None]),
-    ],
-    ids=["pair", "oneway"],
-)
-def test_a_comparison_is_kept_with_every_answer_page_and_offer(
-    flight_store, tmp_path, record, rows, options, targets
-):
-    """What the job observed is in the database, unshortened (ADR 0017)."""
-    flight_store.put_market_comparison(record)
-
-    columns = {
-        "market_comparison": HEAD,
-        "market_result": RESULT,
-        "market_leg": LEG,
-        "market_vendor_page": PAGE,
-        "market_vendor_offer": OFFER,
-    }
-    assert {
-        table: query(tmp_path, f"SELECT {names} FROM {table} ORDER BY 1, 2, 3, 4")
-        for table, names in columns.items()
-    } == rows
-    stored = query(
-        tmp_path,
-        "SELECT market, direction, position, origin, price, currency, selected,"
-        " payload FROM market_shopping_option ORDER BY 1, 2, 3",
+def market_comparison() -> tuple[dict, dict[str, list[dict]]]:
+    """A comparison of one market."""
+    out = flight("FRA", "LIS", 100.0)
+    back = flight("LIS", "FRA", 100.0)
+    target = ComparisonTarget(
+        kind="pair",
+        id="row",
+        label="FRA → LIS",
+        currency="CHF",
+        outbound=out,
+        return_option=back,
+        outbound_date=DAY,
+        return_date=RETURN_DAY,
+        outbound_id="out",
+        return_id="ret",
     )
-    assert [(*row[:7], market_flight(row[7])) for row in stored] == options
-    [kept] = query(tmp_path, "SELECT target_out, target_ret FROM market_comparison")
-    assert [market_flight(payload) for payload in kept] == targets
+    other = replace(out, price=85.0)
+    germany = MarketResult(
+        "DE",
+        "Germany",
+        MarketLeg("priced", out, None, (other, out), 1, NOW),
+        MarketLeg("priced", back, None, (back,), 0, NOW),
+        confirmed_outbound=booked(offer("Opodo", 99.0), offer("Kiwi", 90.0)),
+        confirmed_return=booked(error="no context"),
+    )
+    return comparison_rows(
+        target,
+        [germany],
+        SETTINGS,
+        status="done",
+        thorough=False,
+        started_at=NOW,
+        finished_at=NOW,
+        planned_markets=1,
+        errors={"error": None, "shopping_error": None, "vendor_error": None},
+    )
 
 
-TABLES = (
-    "market_comparison",
-    "market_result",
-    "market_leg",
-    "market_shopping_option",
-    "market_vendor_page",
-    "market_vendor_offer",
-)
-FAILED_PAGE_WITH_OFFERS = replace(
-    comparison().markets[0].legs[1].pages[0], page_no=2, outcome="failed"
-)
+def test_a_comparison_keeps_for_queries_what_the_dialog_does_not_show(
+    flight_store, tmp_path
+):
+    """The options not taken, the states of the requests, the totals and the chosen
+    offers: only queries of the user's own read them (ADR 0017)."""
+    flight_store.put_market_comparison(*market_comparison())
+
+    assert query(
+        tmp_path,
+        "SELECT direction, position, price, selected FROM market_shopping_option"
+        " ORDER BY 1, 2",
+    ) == [("out", 0, 85.0, 0), ("out", 1, 100.0, 1), ("ret", 0, 100.0, 1)]
+    assert query(
+        tmp_path,
+        "SELECT direction, shopping_fetch_state, vendor_status, vendor_error"
+        " FROM market_leg ORDER BY 1",
+    ) == [
+        ("out", "received", "full", None),
+        ("ret", "received", "failed", "no context"),
+    ]
+    assert query(
+        tmp_path,
+        "SELECT shopping_total, confirmed_total, ranking_total, confirmation_status"
+        " FROM market_result",
+    ) == [(200.0, 190.0, 190.0, "partial")]
+    assert query(
+        tmp_path,
+        "SELECT direction, position, vendor FROM market_vendor_offer"
+        " WHERE chosen = 1 ORDER BY 1",
+    ) == [("out", 1, "Kiwi")]
 
 
-@pytest.mark.parametrize(
-    ("leg", "changes"),
-    [
-        (1, {"direction": "out"}),
-        (0, {"selected_position": 2}),
-        (1, {"selected_position": None}),
-        (1, {"pages": (FAILED_PAGE_WITH_OFFERS,)}),
-        (0, {"chosen": None}),
-        (1, {"chosen": (1, 0)}),
-        # The database refuses the last insert.
-        (0, None),
-    ],
-    ids=[
-        "two-outbounds",
-        "selected-is-missing",
-        "priced-without-selected",
-        "offer-on-a-failed-page",
-        "full-without-chosen",
-        "chosen-without-full",
-        "failing-insert",
-    ],
-)
-def test_a_comparison_is_kept_whole_or_not_at_all(flight_store, tmp_path, leg, changes):
-    flight_store.put_market_comparison(comparison(attempt_id=OTHER_ATTEMPT))
-    before = {table: count(tmp_path, table) for table in TABLES}
-    record = comparison()
-    if changes is None:
-        execute(
-            tmp_path,
-            "CREATE TRIGGER fail_offers BEFORE INSERT ON market_vendor_offer"
-            " BEGIN SELECT RAISE(ABORT, 'disk full at the last insert'); END",
-        )
-    else:
-        record = with_leg(record, 0, leg, **changes)
+def test_a_comparison_is_kept_whole_or_not_at_all(flight_store, tmp_path):
+    comparison, rows = market_comparison()
+    flight_store.put_market_comparison(comparison, rows)
+    tables = ("market_comparison", *rows)
+    before = {table: count(tmp_path, table) for table in tables}
+    assert all(before.values())
+    execute(
+        tmp_path,
+        "CREATE TRIGGER fail_offers BEFORE INSERT ON market_vendor_offer"
+        " BEGIN SELECT RAISE(ABORT, 'disk full at the last insert'); END",
+    )
 
-    with pytest.raises(store.StoreError if changes is None else ValueError):
-        flight_store.put_market_comparison(record)
+    with pytest.raises(store.StoreError):
+        flight_store.put_market_comparison(*market_comparison())
 
-    assert {table: count(tmp_path, table) for table in TABLES} == before
+    assert {table: count(tmp_path, table) for table in tables} == before

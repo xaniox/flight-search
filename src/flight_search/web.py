@@ -17,7 +17,14 @@ from uuid import uuid4
 from flask import Flask, jsonify, redirect, request
 from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 
-from flight_search import fli_api, market_compare, oneway, roundtrip, search_setup
+from flight_search import (
+    fli_api,
+    market_compare,
+    market_history,
+    oneway,
+    roundtrip,
+    search_setup,
+)
 from flight_search import store as flight_store
 from flight_search.airports import AirportDataError, load_airports
 from flight_search.booking_browser import MEAN_PAUSE_SECONDS
@@ -1249,7 +1256,6 @@ def create_app(
             passes=plan.passes,
             currency=settings.currency,
         )
-        attempt_id = uuid4()
         started_at = datetime.now(UTC)
 
         def save_history(
@@ -1263,11 +1269,10 @@ def create_app(
                 return True
             try:
                 history.put_market_comparison(
-                    market_compare.history_record(
+                    *market_history.comparison_rows(
                         target,
                         results,
                         settings,
-                        attempt_id=attempt_id,
                         status=status,
                         thorough=thorough,
                         started_at=started_at,

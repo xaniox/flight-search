@@ -22,11 +22,13 @@ from fake_markets import (
     FakeFactory,
     VirtualClock,
     blank_page,
+    booked,
     chosen_oneway,
     comparison_url,
     dearer,
     google,
     heads,
+    offer,
     one_offer_per_answer,
     opened_browsers,
     pair_card,
@@ -40,7 +42,6 @@ from flight_search import booking_browser, market_compare, web
 from flight_search.booking_browser import (
     BookingBrowser,
     BookingBrowserUnavailable,
-    BrowserBooking,
 )
 from flight_search.config import SearchSettings
 from flight_search.markets import Market, load_markets
@@ -67,7 +68,7 @@ def test_the_cheapest_vendor_total_wins_and_ranks_the_markets(monkeypatch, tmp_p
 
     def book(item, booking):
         price, url = vendors[item.market.code]
-        return replace(booking, price=price, booking_url=url)
+        return booked(replace(offer(price=price), booking_url=url))
 
     def answer(market, options):
         # Every flight is listed twice, the dearer one first.
@@ -211,8 +212,8 @@ def test_only_a_market_that_sells_every_flight_in_the_currency_is_ranked(monkeyp
     def book(item, booking):
         sold = {"US": item.option.origin == home, "GB": item.option.origin != home}
         if sold.get(item.market.code):
-            return replace(booking, price=1.0)
-        return BrowserBooking("partial")
+            return booked(offer(price=1.0))
+        return booked()
 
     use_provider(monkeypatch, google(answer))
     browsers = opened_browsers(monkeypatch, book)
@@ -620,7 +621,7 @@ def test_too_many_failing_vendor_pages_end_the_vendor_phase(monkeypatch):
 
     def book(item, booking):
         if item.market.code in MANY_CODES[::2]:
-            return BrowserBooking("failed", error="unusual traffic")
+            return booked(error="unusual traffic")
         return booking
 
     browsers = opened_browsers(monkeypatch, book)

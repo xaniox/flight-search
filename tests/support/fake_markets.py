@@ -18,7 +18,6 @@ from urllib.parse import parse_qs, urlsplit
 
 from cache_db import query
 from fake_flights import fake_detail_results, flight_leg, flight_option, use_provider
-from market_records import DAY
 from web_client import finished_search, web_client
 
 from flight_search import market_compare
@@ -31,6 +30,8 @@ from flight_search.combine import FlightOption
 from flight_search.fli_api import VendorOffer
 from flight_search.markets import Market
 
+DAY = date(2027, 3, 25)
+RETURN_DAY = date(2027, 3, 27)
 MARKET_DE = Market("DE", "Germany")
 MARKET_US = Market("US", "United States")
 
@@ -64,6 +65,19 @@ def option(
 # --- The booking browser of the server ---------------------------------------
 
 
+def booked(*offers: VendorOffer, error: str | None = None) -> BrowserBooking:
+    """What one load of a booking page showed: its ``offers``, perhaps none, or the
+    ``error`` that broke it."""
+    page = BookingPageObservation(
+        page_no=1,
+        finished_at=datetime.now(UTC),
+        outcome="parsed" if error is None else "failed",
+        offers=offers,
+        error=error,
+    )
+    return BrowserBooking((page,), "EUR")
+
+
 class FakeBookingBrowser:
     def __init__(self, settings, **options):
         self.settings = settings
@@ -71,23 +85,7 @@ class FakeBookingBrowser:
         self.items: list[BookingItem] = []
 
     def booking(self):
-        """A full confirmation: one parsed page whose only offer was chosen."""
-        page = BookingPageObservation(
-            page_no=1,
-            finished_at=datetime.now(UTC),
-            outcome="parsed",
-            offers=(VendorOffer("Test OTA", 80.0, "EUR", False),),
-            error=None,
-        )
-        return BrowserBooking(
-            "full",
-            price=80.0,
-            currency="EUR",
-            vendor="Test OTA",
-            airline_direct=False,
-            pages=(page,),
-            chosen=(1, 0),
-        )
+        return booked(offer("Test OTA", 80.0))
 
     def price_many(self, items, *, cancel, progress):
         bookings = []

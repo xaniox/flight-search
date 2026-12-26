@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 import pytest
 from fake_flights import fake_detail_results, use_provider
+from fake_markets import booked, offer
 from page_helpers import open_app, submit_button
 from playwright.sync_api import Locator, Page, expect
 from results_page import search
 
 from flight_search import market_compare
-from flight_search.booking_browser import BrowserBooking
 from flight_search.markets import Market
 
 # Germany comes last, so its failures end the vendor phase after the others.
@@ -43,14 +44,10 @@ class FakeBookingBrowser:
         for item in items:
             price = VENDOR_PRICES.get(item.market.code)
             if price is None:
-                booking = BrowserBooking("failed", error="no vendor list")
+                booking = booked(error="no vendor list")
             else:
-                booking = BrowserBooking(
-                    "full",
-                    price=price,
-                    currency="EUR",
-                    vendor=self.vendor,
-                    booking_url=VENDOR_URL,
+                booking = booked(
+                    replace(offer(self.vendor, price), booking_url=VENDOR_URL)
                 )
             bookings.append(booking)
             progress(item, booking)
