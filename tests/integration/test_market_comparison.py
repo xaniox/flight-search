@@ -1,30 +1,18 @@
-"""The market comparison, from its start in the server to the shown and kept result.
+"""A run of the market comparison: its order, its stops and its failures.
 
 One exact itinerary is priced in every market, first at Google, then at the
 vendors on the booking pages (docs/behaviour.md, Market comparison; ADR 0015).
-Every test runs a search and compares a card of it through the Flask client.
-Google is a fake behind ``fake_flights.use_provider``, the booking pages come
-from ``fake_markets``; the history (ADR 0017) is read with SQL of its own.
 """
 
 from __future__ import annotations
 
-import logging
 from dataclasses import replace
 from datetime import date, datetime
 from threading import Event
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from cache_db import cache_file, count, query
-from cache_failures import (
-    GARBAGE,
-    WRITE_FAILURE,
-    failing_close,
-    failing_write,
-    held_close,
-    set_aside,
-)
+from cache_db import query
 from fake_flights import fake_detail_results, use_provider
 from fake_markets import (
     MARKET_DE,
@@ -34,8 +22,14 @@ from fake_markets import (
     FakeFactory,
     VirtualClock,
     blank_page,
+    chosen_oneway,
+    comparison_url,
+    dearer,
+    google,
+    heads,
     one_offer_per_answer,
     opened_browsers,
+    pair_card,
     searched_client,
     vendor_page,
 )
@@ -53,28 +47,6 @@ from flight_search.markets import Market, load_markets
 from flight_search.windows import HourBounds
 
 
-def comparison_url(path: str) -> str:
-    return f"{path}/market-comparison"
-
-
-def pair_card(result) -> dict[str, str]:
-    """What the browser sends to compare the first round trip of ``result``."""
-    return {"kind": "pair", "row": result["pairs"][0]["id"]}
-
-
-def google(answer):
-    """A provider that lets ``answer(market, options)`` change its options."""
-
-    def search(*args, **kwargs):
-        return answer(args[4].country, fake_detail_results(*args, **kwargs))
-
-    return search
-
-
-def dearer(options, by):
-    return [replace(option, price=option.price + by) for option in options]
-
-
 def ranking(comparison) -> list[tuple[str, float | None]]:
     """Each market in the order of the table with its savings."""
     return [
@@ -82,13 +54,7 @@ def ranking(comparison) -> list[tuple[str, float | None]]:
     ]
 
 
-def heads(directory) -> list[str]:
-    """The end states of the comparisons the history holds."""
-    rows = query(directory, "SELECT status FROM market_comparison ORDER BY id")
-    return [status for (status,) in rows]
-
-
-# --- The result -------------------------------------------------------------------
+# --- The result --------------------------------------------------------------
 
 
 def test_the_cheapest_vendor_total_wins_and_ranks_the_markets(monkeypatch, tmp_path):
@@ -305,7 +271,7 @@ def test_without_vendor_prices_the_google_prices_rank_the_markets(
     assert "history_save_failed" not in comparison
 
 
-# --- The own market first ---------------------------------------------------------------
+# --- The own market first ----------------------------------------------------
 
 
 @pytest.mark.parametrize("missing", ["outbound", "return"])
@@ -397,7 +363,7 @@ def test_a_failed_request_in_the_own_market_does_not_stop_the_comparison(monkeyp
     }
 
 
-# --- The chosen card ----------------------------------------------------------------
+# --- The chosen card ---------------------------------------------------------
 
 
 def chosen_pair(result):
@@ -424,15 +390,6 @@ def chosen_combination(result):
             (inbound["date"], choices["options"][inbound["id"]]),
         ],
         inbound["keys"]["price"],
-    )
-
-
-def chosen_oneway(result):
-    row = result["cities"][-1]["rows"][-1]
-    return (
-        {"row": row["id"]},
-        [(row["date"], result["options"][row["id"]])],
-        row["keys"]["price"],
     )
 
 
@@ -553,7 +510,7 @@ def test_a_comparison_that_cannot_be_priced_does_not_start(
     assert "comparison" not in client.get(path).get_json()
 
 
-# --- One at a time, cancel and the end ------------------------------------------------
+# --- One at a time, cancel and the end ---------------------------------------
 
 
 def test_a_second_comparison_waits_for_the_first_one_of_any_search(monkeypatch):
@@ -606,87 +563,14 @@ def test_a_cancel_stops_the_vendor_pages(monkeypatch):
     assert client.post(f"{comparison_url(path)}/cancel").status_code == 409
 
 
-def all_markets_answer(client, path, pair, monkeypatch):
-    start_comparison(client, path, pair)
+# --- Failures ----------------------------------------------------------------
 
-
-def all_markets_fail(client, path, pair, monkeypatch):
-    def unreachable(*args, **kwargs):
-        raise RuntimeError("market unavailable")
-
-    use_provider(monkeypatch, unreachable)
-    start_comparison(client, path, pair)
-
-
-def cancelled_with_a_partial_market(client, path, pair, monkeypatch):
-    # One worker: Germany finishes, the outbound of the US blocks; after the
-    # cancel its return is never requested.
-    blocked, release = Event(), Event()
-
-    def transport(*args, **kwargs):
-        if args[4].country == "US":
-            blocked.set()
-            assert release.wait(5)
-        return fake_detail_results(*args, **kwargs)
-
-    use_provider(monkeypatch, transport)
-    start_comparison(client, path, pair)
-    try:
-        assert blocked.wait(5)
-        assert client.post(f"{comparison_url(path)}/cancel").status_code == 202
-    finally:
-        release.set()
-
-
-@pytest.mark.parametrize(
-    ("run", "status", "rows", "winner", "pages", "not_requested"),
-    [
-        (all_markets_answer, "done", {"DE": "priced", "US": "priced"}, "DE", 4, []),
-        (
-            cancelled_with_a_partial_market,
-            "cancelled",
-            {"DE": "priced", "US": "failed"},
-            "DE",
-            0,
-            [("US", "ret")],
-        ),
-        (all_markets_fail, "error", {"DE": "failed", "US": "failed"}, None, 0, []),
-    ],
-    ids=["done", "cancelled-partial", "error"],
-)
-def test_the_history_holds_the_end_the_browser_shows(
-    run, status, rows, winner, pages, not_requested, monkeypatch, tmp_path
-):
-    """A cancel keeps the finished rows; without any price the comparison ends
-    with an error text. The store closes before the browser shows the end
-    (ADR 0009)."""
-    client, path, result = searched_client(monkeypatch, cache_dir=tmp_path)
-
-    with held_close(monkeypatch) as closing:
-        run(client, path, result["pairs"][0], monkeypatch)
-        assert closing.wait(5)
-        assert client.get(path).get_json()["comparison"]["status"] == "running"
-
-    comparison = wait_for_comparison(client, path, status)
-    assert {row["code"]: row["status"] for row in comparison["markets"]} == rows
-    assert comparison["winner"] == winner
-    assert bool(comparison["error"]) is (status == "error")
-    assert heads(tmp_path) == [status]
-    assert count(tmp_path, "market_result") == len(rows)
-    assert count(tmp_path, "market_vendor_page") == pages
-    unsent = query(
-        tmp_path,
-        "SELECT market, direction FROM market_leg"
-        " WHERE shopping_fetch_state = 'not_requested' ORDER BY market, direction",
-    )
-    assert unsent == not_requested
-
-
-# --- Failures ---------------------------------------------------------------------------
 
 MANY_MARKETS = tuple(
     Market(f"{first}{second}", "X") for first in "ABCE" for second in "ABCDEFGHIJ"
 )
+
+
 MANY_CODES = [market.code for market in MANY_MARKETS]
 
 
@@ -785,90 +669,3 @@ def test_eight_pages_in_a_row_without_an_answer_end_the_vendor_phase(monkeypatch
     assert len(comparison["markets"]) == len(MANY_MARKETS)
     confirmed = [row["code"] for row in comparison["markets"] if row["confirmed_total"]]
     assert confirmed == MANY_CODES[:1]
-
-
-@pytest.mark.parametrize(
-    ("broken", "saved"),
-    [
-        ("before-the-first-market", []),
-        ("after-one-page", ["error"]),
-        ("result", ["error"]),
-    ],
-)
-def test_a_broken_comparison_ends_as_an_error_and_keeps_what_it_finished(
-    broken, saved, monkeypatch, tmp_path
-):
-    """The browser would wait for ever for an end that does not come. A confirmed
-    outbound of an unfinished market reaches the history."""
-    client, path, result = searched_client(monkeypatch, cache_dir=tmp_path)
-    real_run = market_compare.MarketComparisonJob.run
-
-    class OneFlightOnly(FakeBookingBrowser):
-        def price_many(self, items, *, cancel, progress):
-            progress(items[0], self.booking())
-
-    def run(self, **kwargs):
-        if broken == "after-one-page":
-            real_run(self, **kwargs)
-        raise RuntimeError("comparison broke")
-
-    def payload(*args, **kwargs):
-        raise RuntimeError("comparison broke")
-
-    monkeypatch.setattr(market_compare, "BookingBrowser", OneFlightOnly)
-    if broken == "result":
-        monkeypatch.setattr(market_compare, "comparison_payload", payload)
-    else:
-        monkeypatch.setattr(market_compare.MarketComparisonJob, "run", run)
-    start_comparison(client, path, result["pairs"][0])
-    comparison = wait_for_comparison(client, path, "error")
-
-    assert comparison["error"] == "comparison broke"
-    assert comparison["history_save_failed"] is False
-    assert heads(tmp_path) == saved
-    vendors = query(
-        tmp_path,
-        "SELECT market, direction, vendor_status FROM market_leg"
-        " WHERE vendor_status IS NOT NULL",
-    )
-    assert vendors == ([("DE", "out", "full")] if saved else [])
-
-
-def test_an_unusable_cache_refuses_the_start_without_a_request(monkeypatch, tmp_path):
-    """The estimate still works, and once the cache is readable a start does too."""
-    recorder = Recorder()
-    client, path, result = searched_client(
-        monkeypatch, provider=recorder, cache_dir=tmp_path
-    )
-    set_aside(tmp_path, "healthy")
-    cache_file(tmp_path).write_bytes(GARBAGE)
-    before = len(recorder.calls)
-    card = pair_card(result)
-
-    response = client.post(comparison_url(path), json=card)
-
-    assert response.status_code == 500
-    assert str(cache_file(tmp_path)) in response.get_json()["error"]
-    assert len(recorder.calls) == before
-    estimate = client.get(comparison_url(path), query_string=card)
-    assert estimate.status_code == 200
-    set_aside(tmp_path, "garbage")
-    start_comparison(client, path, result["pairs"][0])
-    wait_for_comparison(client, path, "done")
-
-
-def test_a_failing_cache_at_the_end_keeps_the_result_and_flags_it(
-    monkeypatch, tmp_path, caplog
-):
-    client, path, result = searched_client(monkeypatch, cache_dir=tmp_path)
-    failing_write(monkeypatch, "put_market_comparison")
-    failing_close(monkeypatch)
-
-    with caplog.at_level(logging.ERROR):
-        start_comparison(client, path, result["pairs"][0])
-        comparison = wait_for_comparison(client, path, "done")
-
-    assert len(comparison["markets"]) == 2
-    assert comparison["history_save_failed"] is True
-    assert WRITE_FAILURE in caplog.text
-    assert heads(tmp_path) == []

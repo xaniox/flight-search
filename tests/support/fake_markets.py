@@ -16,6 +16,7 @@ from math import nan
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from cache_db import query
 from fake_flights import fake_detail_results, flight_leg, flight_option, use_provider
 from market_records import DAY
 from web_client import finished_search, web_client
@@ -142,6 +143,46 @@ def searched_client(
     client = web_client(**options)
     path, result = finished_search(client, mode=mode)
     return client, path, result
+
+
+# --- A comparison ------------------------------------------------------------
+
+
+def comparison_url(path: str) -> str:
+    return f"{path}/market-comparison"
+
+
+def pair_card(result) -> dict[str, str]:
+    """What the browser sends to compare the first round trip of ``result``."""
+    return {"kind": "pair", "row": result["pairs"][0]["id"]}
+
+
+def google(answer):
+    """A provider that lets ``answer(market, options)`` change its options."""
+
+    def search(*args, **kwargs):
+        return answer(args[4].country, fake_detail_results(*args, **kwargs))
+
+    return search
+
+
+def dearer(options, by):
+    return [replace(option, price=option.price + by) for option in options]
+
+
+def heads(directory) -> list[str]:
+    """The end states of the comparisons the history holds."""
+    rows = query(directory, "SELECT status FROM market_comparison ORDER BY id")
+    return [status for (status,) in rows]
+
+
+def chosen_oneway(result):
+    row = result["cities"][-1]["rows"][-1]
+    return (
+        {"row": row["id"]},
+        [(row["date"], result["options"][row["id"]])],
+        row["keys"]["price"],
+    )
 
 
 # --- Chrome below the booking browser ----------------------------------------
