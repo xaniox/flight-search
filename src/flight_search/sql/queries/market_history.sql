@@ -41,3 +41,36 @@ INSERT INTO market_vendor_offer (comparison_id, market, direction, page_no, posi
 VALUES (:comparison_id, :market, :direction, :page_no, :position, :vendor,
         :price, :currency, :airline_direct, :fare_name,
         :original_amount, :original_currency, :chosen);
+
+-- name: market_comparisons(origin, destination, out_day, ret_day, adults, cabin, country, currency, min_format)
+-- The comparisons of one route, its days and its travellers that checked all
+-- markets, the newest first.
+SELECT id, thorough, finished_at, target_out, target_ret, error, vendor_error
+FROM market_comparison
+WHERE origin = :origin AND destination = :destination
+  AND out_day = :out_day AND ret_day IS :ret_day
+  AND settings ->> 'adults' = :adults AND settings ->> 'cabin' = :cabin
+  AND settings ->> 'country' IS :country AND settings ->> 'currency' = :currency
+  AND status = 'done' AND shopping_error IS NULL
+  AND option_format >= :min_format
+ORDER BY finished_at DESC, id DESC;
+
+-- name: market_legs_of(comparison_id)
+-- Each with the compared flight alone; the other options of an answer are many
+-- and not shown.
+SELECT l.market, r.name, l.direction, l.shopping_status, l.shopping_error, o.payload
+FROM market_leg l
+JOIN market_result r USING (comparison_id, market)
+LEFT JOIN market_shopping_option o
+  ON o.comparison_id = l.comparison_id AND o.market = l.market
+  AND o.direction = l.direction AND o.selected = 1
+WHERE l.comparison_id = :comparison_id
+ORDER BY l.market, l.direction;
+
+-- name: market_vendor_offers_of(comparison_id)
+-- One row per offer, and one with position NULL for a page without any.
+SELECT *
+FROM market_vendor_page
+LEFT JOIN market_vendor_offer USING (comparison_id, market, direction, page_no)
+WHERE comparison_id = :comparison_id
+ORDER BY market, direction, page_no, position;

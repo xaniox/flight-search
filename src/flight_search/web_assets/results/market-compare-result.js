@@ -3,7 +3,8 @@ import { countryName } from '../format.js';
 import { resultView, ticketRows } from '../market-compare.js';
 
 // The tickets of one market, each with its vendors and its Google link. A
-// vendor opens by the form Google's booking page posts.
+// vendor opens by the form Google's booking page posts; a stored comparison has
+// none and only names the vendors.
 const MarketTickets = {
   name: 'MarketTickets',
   props: { market: Object, currency: String, untitled: Boolean },
@@ -11,6 +12,10 @@ const MarketTickets = {
     return {
       name: () => countryName(props.market.code),
       rows: computed(() => ticketRows(props.market, props.currency)),
+      onlyNames: ({ vendors }) =>
+        vendors.some((vendor) => vendor.click)
+          ? null
+          : vendors.map((vendor) => vendor.label).join(', '),
     };
   },
   template: /* HTML */ `
@@ -24,6 +29,9 @@ const MarketTickets = {
           class="ticket-note"
           :class="row.price ? 'warning' : 'muted'"
           >{{ row.note }}</span
+        >
+        <span v-else-if="onlyNames(row)" class="ticket-names"
+          >{{ onlyNames(row) }}</span
         >
         <div v-else class="ticket-vendors">
           <template v-for="vendor in row.vendors" :key="vendor.name">
