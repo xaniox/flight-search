@@ -2416,140 +2416,487 @@ label.check input:checked::before,
   background: var(--hover);
 }
 
+/* The dialog of a market comparison: head, body and foot from edge to edge.
+   The result needs room for the vendors, the other views do not. */
 .market-dialog {
-  max-width: min(96vw, 880px);
-  max-height: 88vh;
-  overflow: auto;
+  width: min(100% - 16px, 720px);
+  max-width: none;
+  padding: 0;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
-.market-dialog h3 {
-  margin-bottom: 2px;
+.market-dialog.wide {
+  width: min(100% - 16px, 960px);
 }
 
-.market-note {
-  font-size: 0.78rem;
+.market-head,
+.market-body,
+.market-foot {
+  padding: 16px clamp(14px, 2.5vw, 22px);
 }
 
-.market-thorough {
+.market-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 15px;
+}
+
+.market-head {
+  container-type: inline-size;
+  border-bottom: 1px solid var(--line);
+}
+
+.market-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.market-foot > p {
+  flex: 1 1 270px;
+}
+
+/* The way back stands apart from the way on. */
+.market-foot > :is(.outline, .link):not(:last-child) {
+  margin-right: auto;
+}
+
+.market-foot > .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.market-dialog p {
   margin: 0;
-  font-size: 0.85rem;
+}
+
+.market-head h2:focus {
+  outline: none;
+}
+
+.market-fold {
+  padding: 5px 0;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.market-fold:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.market-flights {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+/* On a phone the line breaks between its parts, not before its last word. */
+.market-subtitle {
+  text-wrap: balance;
+}
+
+.market-hint {
+  display: block;
+  font-size: 0.86rem;
+}
+
+.market-dialog .good {
+  color: var(--green);
+}
+
+.market-dialog .warning {
+  color: var(--amber);
+}
+
+.market-dialog .error {
+  color: var(--red);
+}
+
+.market-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.market-close {
+  flex: none;
+}
+
+.market-panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
 
 .market-options {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
-  margin: 4px 0 8px;
+  gap: 10px 24px;
+}
+
+.market-option {
+  color: var(--text);
+  font-size: inherit;
 }
 
 .market-adults {
   display: flex;
   align-items: center;
-  font-size: 0.85rem;
+  gap: 12px;
 }
 
-.market-adults-select {
-  padding: 2px 4px;
-  margin-left: 6px;
+.market-select {
+  width: 5em;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--selected-border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
 }
 
-.market-itinerary {
+.warning-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--amber);
+  border-radius: 10px;
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+
+.warning-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+}
+
+.market-more {
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.market-more > p,
+.market-more > section {
   margin: 6px 0 10px;
-  font-size: 0.8rem;
 }
 
-.market-itinerary h4 {
-  margin: 8px 0 2px;
+.market-tier {
+  color: var(--text);
+  white-space: nowrap;
 }
 
-.market-itinerary .segments {
+.market-dialog h4 {
   margin: 0;
-  padding-left: 18px;
+  font-size: 0.97rem;
 }
 
-.market-open {
-  margin-left: 6px;
-  white-space: nowrap;
+.market-steps {
+  margin: 0;
+  list-style: none;
 }
 
-.vendor a {
-  display: block;
+.market-steps > li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
 }
 
-.market-estimate,
-.market-progress,
-.winner-summary {
-  font-weight: 650;
+.market-steps > li + li {
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
 }
 
-/* stylelint-disable no-descending-specificity -- separate result tables */
-.market-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 10px 0 12px;
-  font-size: 0.8rem;
-}
-
-.market-table th,
-.market-table td {
-  padding: 5px 7px;
-  text-align: left;
-  vertical-align: top;
-  border-bottom: 1px solid var(--line);
-  white-space: nowrap;
-}
-
-.market-table th {
+.market-steps > .waiting {
   color: var(--muted);
-  font-weight: 600;
 }
 
-.market-table tr.winner {
-  background: var(--hover);
+.waiting .step-title {
+  font-weight: inherit;
 }
 
-.market-table tr.current td:first-child {
-  box-shadow: inset 3px 0 0 var(--blue);
-}
-
-/* stylelint-enable no-descending-specificity */
-
-.badge {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 0.68rem;
+.step-number {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: var(--selected);
+  color: var(--blue);
+  font-size: 0.83rem;
   font-weight: 700;
 }
 
-.winner-badge {
-  background: var(--green);
-  color: var(--primary-text);
+.done > .step-number {
+  border-color: currentcolor;
+  background: none;
+  color: var(--green);
 }
 
-.current-badge {
-  border: 1px solid var(--line);
+.step-progress {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 12px;
+}
+
+.market-found {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.market-found > .market-row {
+  align-items: center;
+}
+
+/* One total: left the price and what it saves, right the markets with it. */
+.market-group {
+  display: grid;
+  grid-template-columns: minmax(0, 23%) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.market-group + .market-group,
+.market-more + .market-group {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.market-group + .market-more,
+.market-group + .market-group {
+  margin-top: 5px;
+}
+
+.market-more > .market-group {
+  margin: 10px 0;
+}
+
+.market-fare {
+  display: grid;
+  gap: 5px;
+}
+
+.market-fare h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  font-size: 1rem;
+}
+
+.market-total {
+  font-size: 1.45rem;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.cheapest .market-total {
+  color: var(--green);
+  font-size: 1.75rem;
+}
+
+.unchecked .market-total {
+  color: var(--amber);
+}
+
+.current > .market-fare h3 {
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+
+.current .market-total {
+  font-size: 1.18rem;
+}
+
+.market-saving {
+  font-weight: 650;
+}
+
+.market-sets {
+  display: grid;
+  gap: 14px;
+  padding-left: 20px;
+  border-left: 1px dashed var(--line);
+}
+
+.market-sets > div + div,
+.market-tickets + .market-tickets {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.market-tickets + .market-tickets {
+  margin-top: 14px;
+}
+
+.market-tickets + details {
+  margin-top: 6px;
+}
+
+.market-tickets > h4 {
+  margin-bottom: 7px;
+}
+
+/* A flight or the round trip: label, price, vendors, Google. */
+.market-ticket {
+  display: grid;
+  grid-template-areas: 'label price vendors google';
+  grid-template-columns: 5.25rem 3.6rem minmax(0, 1fr) auto;
+  gap: 2px 11px;
+  align-items: start;
+  line-height: 31px;
+}
+
+.market-ticket + .market-ticket {
+  margin-top: 6px;
+}
+
+.ticket-label {
+  grid-area: label;
   color: var(--muted);
 }
 
-.fallback-badge {
-  background: var(--amber);
-  color: var(--primary-text);
+.ticket-price {
+  grid-area: price;
+  text-align: right;
+  white-space: nowrap;
 }
 
-.dialog-link {
-  display: block;
-  margin-bottom: 10px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--blue);
-  text-decoration: underline;
+.ticket-vendors,
+.ticket-names,
+.ticket-note {
+  grid-area: vendors;
 }
 
-.market-controls {
+.ticket-note.muted {
+  grid-column-start: price;
+}
+
+.ticket-vendors {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
+}
+
+/* The box of a form in the search has none here. */
+.ticket-vendors form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.vendor-button {
+  min-height: 31px;
+  padding: 4px 9px;
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.vendor-button:not(.primary) {
+  color: var(--blue);
+}
+
+.ticket-google {
+  grid-area: google;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ticket-google:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (width <= 740px) {
+  .market-group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .market-fare {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+  }
+
+  .market-fare > .muted {
+    flex-basis: 100%;
+  }
+
+  .market-sets {
+    padding: 10px 0 0;
+    border-top: 1px dashed var(--line);
+    border-left: 0;
+  }
+}
+
+@media (width <= 580px) {
+  .market-head,
+  .market-body,
+  .market-foot {
+    padding-block: 13px;
+  }
+
+  .market-options {
+    display: grid;
+  }
+
+  .market-adults {
+    justify-content: space-between;
+  }
+
+  .market-action {
+    width: 100%;
+  }
+
+  .market-ticket {
+    grid-template-areas:
+      'label price google'
+      'vendors vendors vendors';
+    grid-template-columns: 5.25rem 3.6rem minmax(0, 1fr);
+  }
+
+  .ticket-note.muted {
+    grid-column-start: vendors;
+  }
+
+  .ticket-names,
+  .ticket-note {
+    line-height: 1.5;
+  }
+
+  .vendor-button {
+    min-height: 37px;
+  }
+
+  .ticket-google {
+    justify-self: end;
+  }
 }

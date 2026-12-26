@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+import random
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
@@ -27,34 +28,58 @@ from flight_search.markets import Market
 logger = logging.getLogger(__name__)
 
 BOOKING_RESPONSE_MARKER = "GetBookingResults"
-#: Headful Chrome must be offscreen, and the automation flag is not optional:
-#: without it Google only returns the airline-direct rows.
+#: The automation flag is not optional: without it Google only returns the
+#: airline-direct rows.
 LAUNCH_ARGS = (
     "--disable-blink-features=AutomationControlled",
     "--no-first-run",
     "--no-default-browser-check",
-    "--window-position=-10000,-10000",
-    "--window-size=800,600",
 )
+#: Where each page gets its window, in the background. Launch flags cannot do this:
+#: Chrome ignores --window-position for the windows of a new context. Measured on
+#: macOS 27: the window ends up in the lower left corner with a strip of about
+#: 40 x 116 pixels visible, and never takes the focus.
+WINDOW_BOUNDS = {"left": -10000, "top": 10000, "width": 800, "height": 600}
+#: A placed window that has not appeared by then is replaced by a normal one.
+WINDOW_SECONDS = 5.0
 #: The comparison runs from Germany; a stable locale/timezone keeps Google from
 #: seeing an inconsistent browser fingerprint. It does not affect the prices.
 BROWSER_TIMEZONE = "Europe/Berlin"
 INSTALL_HINT = "uv run playwright install chromium"
 
+#: The range of the random pause before each page start. Pages that open together
+#: or at a fixed beat make Google answer with its blank start page.
+PAUSE_SECONDS = (0.5, 5.0)
+MEAN_PAUSE_SECONDS = sum(PAUSE_SECONDS) / 2
+#: A page that loaded and asked for no vendors this long after is blank; the
+#: request, unlike the text of the page, depends on no language or layout.
+BLANK_SECONDS = 3.0
+#: How long all starts wait after a page without an answer (blank, failed or timed
+#: out), doubled while the next ones get none either.
+FIRST_BRAKE_SECONDS = 10.0
+LONGEST_BRAKE_SECONDS = 80.0
+#: After this many in a row Google holds back every page or the network is gone.
+MAX_UNANSWERED_PAGES = 8
+#: How often a loading page is checked for its answer.
+POLL_SECONDS = 0.1
+#: A cancel takes effect within this time, also during a long brake.
+CANCEL_CHECK_SECONDS = 1.0
+
 
 @dataclass(frozen=True, slots=True)
 class BookingItem:
-    """One market leg whose booking page should be opened."""
+    """One booking page to open in one market: for a flight, or for the
+    round-trip ticket of an outbound and a return flight."""
 
     market: Market
-    option: FlightOption
+    options: tuple[FlightOption] | tuple[FlightOption, FlightOption]
 
 
 @dataclass(frozen=True, slots=True)
 class BookingPageObservation:
     """One evaluated load of a booking page, kept for the market history.
 
-    ``page_no`` counts the loads of one leg from 1; ``offers`` are all parsed
+    ``page_no`` counts the loads of one item from 1; ``offers`` are all parsed
     vendor rows of this load in page order. ``outcome`` is ``parsed`` (also
     without an offer), ``no_response`` or ``failed`` with ``error``.
     """
@@ -68,19 +93,15 @@ class BookingPageObservation:
 
 @dataclass(frozen=True, slots=True)
 class BrowserBooking:
-    """The cheapest bookable vendor found for one leg.
+    """The cheapest bookable vendor found for one item.
 
     ``pages`` holds every load, ``chosen`` the (page_no, position) of the
-    offer behind the price; the first of equally cheap offers wins.
+    offer behind the price, the first of ``best_offers``.
     """
 
     status: str  # "full" | "partial" | "failed"
     price: float | None = None
     currency: str | None = None
-    vendor: str | None = None
-    airline_direct: bool | None = None
-    fare_name: str | None = None
-    booking_url: str | None = None
     error: str | None = None
     pages: tuple[BookingPageObservation, ...] = ()
     chosen: tuple[int, int] | None = None
@@ -96,6 +117,11 @@ class BookingBrowserUnavailable(RuntimeError):
     """Chrome/Playwright cannot start."""
 
 
+class PagesUnanswered(RuntimeError):
+    """Page after page got no answer, so the remaining ones stay closed."""
+
+
+Pause = Callable[[float], Awaitable[None]]
 Loader = Callable[
     [Any, BookingItem, float],
     Awaitable[str | bytes | Sequence[str | bytes] | None],
@@ -118,39 +144,39 @@ def _unavailable_message(exc: BaseException | None = None) -> str:
     )
 
 
-def choose_vendor(
-    options: Sequence[fli_api.VendorOffer], currency: str
-) -> BrowserBooking:
-    """The cheapest priced option quoted in ``currency``.
+def vendor_label(offer: fli_api.VendorOffer) -> str:
+    """The name the user sees, also for an offer without a vendor name."""
+    return offer.vendor or ("Airline direct" if offer.airline_direct else "Vendor")
 
-    Options in another currency or without a price cannot be compared, so they
-    are skipped. A page with no usable option still loaded, hence ``partial``.
+
+def best_offers(
+    pages: Iterable[BookingPageObservation], currency: str | None
+) -> list[tuple[tuple[int, int], fli_api.VendorOffer]]:
+    """The offers at the lowest price in ``currency`` over all loads, one per
+    vendor, each with its (page_no, position).
+
+    An offer in another currency cannot be compared and is skipped. A vendor
+    that charges ``currency`` itself, so without an original amount, comes before
+    one that converts; then the name decides.
     """
-    index = _cheapest(options, currency)
-    if index is None:
-        return BrowserBooking("partial")
-    best = options[index]
-    return BrowserBooking(
-        "full",
-        price=best.price,
-        currency=best.currency,
-        vendor=best.vendor,
-        airline_direct=best.airline_direct,
-        fare_name=best.fare_name,
-        booking_url=best.booking_url,
-    )
-
-
-def _cheapest(options: Sequence[fli_api.VendorOffer], currency: str) -> int | None:
-    """The index of the first cheapest priced option in ``currency``."""
     usable = [
-        index
-        for index, option in enumerate(options)
-        if option.price is not None and option.currency == currency
+        ((page.page_no, position), offer)
+        for page in pages
+        for position, offer in enumerate(page.offers)
+        if offer.currency == currency
     ]
-    if not usable:
-        return None
-    return min(usable, key=lambda index: options[index].price)
+    lowest = min((offer.price for _, offer in usable), default=None)
+    ordered = sorted(
+        (entry for entry in usable if entry[1].price == lowest),
+        key=lambda entry: (
+            entry[1].original is not None,
+            vendor_label(entry[1]).casefold(),
+        ),
+    )
+    by_vendor: dict[str, tuple[tuple[int, int], fli_api.VendorOffer]] = {}
+    for entry in ordered:
+        by_vendor.setdefault(vendor_label(entry[1]), entry)
+    return list(by_vendor.values())
 
 
 def _observation(
@@ -169,16 +195,21 @@ def _observation(
 
 
 def booking_url(item: BookingItem, settings: SearchSettings) -> str:
-    """The market-specific booking URL for one itinerary leg."""
-    return links.leg_url(item.option, replace(settings, country=item.market.code))
+    """The market-specific booking URL for one flight or one round-trip ticket."""
+    in_market = replace(settings, country=item.market.code)
+    if len(item.options) == 2:
+        outbound, inbound = item.options
+        return links.itinerary_url(outbound, inbound, in_market)
+    return links.leg_url(item.options[0], in_market)
 
 
-def _is_booking_response(response: Any) -> bool:
-    return BOOKING_RESPONSE_MARKER in getattr(response, "url", "")
+def _is_booking_call(message: Any) -> bool:
+    """Whether a request or response of the page is the one for the vendors."""
+    return BOOKING_RESPONSE_MARKER in getattr(message, "url", "")
 
 
 class _PlaywrightBrowser:
-    """Launch headful Chrome offscreen, falling back to Playwright Chromium."""
+    """Launch headful Chrome, falling back to Playwright Chromium."""
 
     def __init__(self) -> None:
         self._playwright: Any | None = None
@@ -221,6 +252,176 @@ class _PlaywrightBrowser:
             self._playwright = None
 
 
+class _Windows:
+    """Opens each page in a context and an offscreen window of its own."""
+
+    def __init__(self, browser: Any, locale: str) -> None:
+        self._browser = browser
+        self._locale = locale
+        self._creating = asyncio.Lock()
+
+    @asynccontextmanager
+    async def open_page(self):
+        context, context_id = await self._new_context()
+        try:
+            socs = fli_api.socs_cookie()
+            if socs:
+                await context.add_cookies(
+                    [
+                        {
+                            "name": "SOCS",
+                            "value": socs,
+                            "domain": ".google.com",
+                            "path": "/",
+                        }
+                    ]
+                )
+            try:
+                page = await self._placed_page(context, context_id)
+            except Exception as exc:  # noqa: BLE001 - the prices matter more than the place
+                logger.debug("Window not placed, opening a normal one: %s", exc)
+                page = await context.new_page()
+            yield page
+        finally:
+            with suppress(Exception):
+                await context.close()
+
+    async def _new_context(self) -> tuple[Any, str | None]:
+        """A new context and its DevTools id, None where that is not certain.
+
+        Playwright does not tell the id, so it is the one that appears meanwhile;
+        contexts are therefore created one at a time.
+        """
+        async with self._creating:
+            before = await self._context_ids()
+            context = await self._browser.new_context(
+                locale=self._locale,
+                timezone_id=BROWSER_TIMEZONE,
+                extra_http_headers={"Accept-Language": self._locale},
+                # A viewport would resize the window back into view.
+                no_viewport=True,
+            )
+            added = await self._context_ids() - before
+        return context, added.pop() if len(added) == 1 else None
+
+    async def _context_ids(self) -> set[str]:
+        """The ids of the open contexts, empty where Chrome does not tell them."""
+        try:
+            answer = await self._devtools("Target.getBrowserContexts")
+            return set(answer["browserContextIds"])
+        except Exception as exc:  # noqa: BLE001 - only the place of a window needs them
+            logger.debug("Contexts not listed: %s", exc)
+            return set()
+
+    async def _placed_page(self, context: Any, context_id: str | None) -> Any:
+        if context_id is None:
+            raise RuntimeError("the DevTools id of the context is unknown")
+        async with context.expect_page(timeout=WINDOW_SECONDS * 1000) as opened:
+            await self._devtools(
+                "Target.createTarget",
+                {
+                    "url": "about:blank",
+                    "browserContextId": context_id,
+                    "newWindow": True,
+                    "background": True,
+                    **WINDOW_BOUNDS,
+                },
+            )
+        return await opened.value
+
+    async def _devtools(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        session = await self._browser.new_browser_cdp_session()
+        try:
+            return await session.send(method, params)
+        finally:
+            with suppress(Exception):
+                await session.detach()
+
+
+class _Pacer:
+    """Gives out the page starts one at a time, slower while they get no answer."""
+
+    def __init__(self, pause: Pause, cancel: Cancellation) -> None:
+        self._pause = pause
+        self._cancel = cancel
+        self._turn = asyncio.Lock()
+        self._brake = 0.0  # what the next start still has to wait
+        self._next_brake = FIRST_BRAKE_SECONDS
+        self._brakes = 0
+        self._unanswered = 0
+        self.gave_up = False
+
+    @property
+    def stopped(self) -> bool:
+        """Whether no further page may start."""
+        return self.gave_up or self._cancel.is_set()
+
+    async def wait_turn(self) -> int:
+        """Wait for the next start; gives its brake count for ``unanswered``."""
+        async with self._turn:
+            while not self.stopped:
+                brake, self._brake = self._brake, 0.0
+                await self._rest(brake)
+                await self._rest(random.uniform(*PAUSE_SECONDS))
+                if not self._brake:  # no page went unanswered meanwhile
+                    break
+            return self._brakes
+
+    def unanswered(self, brakes_at_start: int) -> None:
+        """Brake, unless the page started before the last brake: only a later
+        page tells whether that one was too short."""
+        self._unanswered += 1
+        if self._unanswered >= MAX_UNANSWERED_PAGES:
+            self.gave_up = True
+        if brakes_at_start == self._brakes:
+            self._brakes += 1
+            self._brake = self._next_brake
+            self._next_brake = min(2 * self._next_brake, LONGEST_BRAKE_SECONDS)
+
+    def answered(self) -> None:
+        self._unanswered = 0
+        self._next_brake = FIRST_BRAKE_SECONDS
+
+    async def _rest(self, seconds: float) -> None:
+        while seconds > 0 and not self.stopped:
+            step = min(seconds, CANCEL_CHECK_SECONDS)
+            await self._pause(step)
+            seconds -= step
+
+
+@dataclass(slots=True)
+class _ItemLoads:
+    """One item with the loads of its booking page so far."""
+
+    item: BookingItem
+    pages: list[BookingPageObservation] = field(default_factory=list)
+    reported: BrowserBooking | None = None
+
+    @property
+    def offers(self) -> list[fli_api.VendorOffer]:
+        return [offer for page in self.pages for offer in page.offers]
+
+    def booking(self, currency: str) -> BrowserBooking:
+        """The vendor choice over all loads, with the offer's place."""
+        pages = tuple(self.pages)
+        if not any(page.outcome == "parsed" for page in pages):
+            errors = [page.error for page in pages if page.error]
+            error = errors[-1] if errors else "no booking response"
+            return BrowserBooking("failed", error=error, pages=pages)
+        best = best_offers(pages, currency)
+        if not best:
+            # The page loaded, but nothing on it can be compared.
+            return BrowserBooking("partial", pages=pages)
+        chosen, offer = best[0]
+        return BrowserBooking(
+            "full",
+            price=offer.price,
+            currency=offer.currency,
+            pages=pages,
+            chosen=chosen,
+        )
+
+
 class BookingBrowser:
     """Open every booking page in one offscreen browser and pick a vendor."""
 
@@ -236,6 +437,7 @@ class BookingBrowser:
         thorough: bool = False,
         loader: Loader | None = None,
         browser_factory: BrowserFactory | None = None,
+        pause: Pause = asyncio.sleep,
     ) -> None:
         if concurrency < 1:
             raise ValueError("the booking browser needs at least one worker.")
@@ -260,10 +462,7 @@ class BookingBrowser:
         self.browser_factory = (
             browser_factory if browser_factory is not None else _PlaywrightBrowser
         )
-
-    @property
-    def _locale(self) -> str:
-        return self.settings.language or "en-US"
+        self.pause = pause
 
     def price_many(
         self,
@@ -272,7 +471,11 @@ class BookingBrowser:
         cancel: Cancellation,
         progress: Callable[[BookingItem, BrowserBooking], None],
     ) -> list[BrowserBooking]:
-        """Fetch vendor prices for all items, reporting each completed leg."""
+        """Fetch vendor prices for all items, reporting each completed one.
+
+        A run that ends early, by ``cancel`` or with ``PagesUnanswered``, still
+        reports every item that had a page, with the offers found so far.
+        """
         return asyncio.run(self._price_many(items, cancel=cancel, progress=progress))
 
     async def _price_many(
@@ -282,13 +485,13 @@ class BookingBrowser:
         cancel: Cancellation,
         progress: Callable[[BookingItem, BrowserBooking], None],
     ) -> list[BrowserBooking]:
-        pending = list(items)
-        results: list[BrowserBooking | None] = [None] * len(pending)
-        if not pending or cancel.is_set():
+        loads = [_ItemLoads(item) for item in items]
+        if not loads or cancel.is_set():
             return []
         async with self._open_browser() as browser:
-            await self._run(browser, pending, results, cancel, progress)
-        return [result for result in results if result is not None]
+            windows = _Windows(browser, self.settings.language or "en-US")
+            await self._run(windows, loads, _Pacer(self.pause, cancel), progress)
+        return [entry.reported for entry in loads if entry.reported is not None]
 
     @asynccontextmanager
     async def _open_browser(self):
@@ -308,135 +511,74 @@ class BookingBrowser:
 
     async def _run(
         self,
-        browser: Any,
-        items: list[BookingItem],
-        results: list[BrowserBooking | None],
-        cancel: Cancellation,
+        windows: _Windows,
+        loads: list[_ItemLoads],
+        pacer: _Pacer,
         progress: Callable[[BookingItem, BrowserBooking], None],
     ) -> None:
         semaphore = asyncio.Semaphore(self.concurrency)
 
-        async def fetch(index: int, item: BookingItem) -> None:
-            if cancel.is_set():
-                return
+        def report(entry: _ItemLoads) -> None:
+            entry.reported = entry.booking(self.settings.currency)
+            progress(entry.item, entry.reported)
+
+        async def load(entry: _ItemLoads) -> None:
             async with semaphore:
-                if cancel.is_set():
+                brakes = await pacer.wait_turn()
+                if pacer.stopped:
                     return
-                try:
-                    booking = await self._price_one(browser, item, cancel)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:  # noqa: BLE001 - one bad page, one leg
-                    booking = BrowserBooking(
-                        "failed", error=f"{type(exc).__name__}: {exc}"
-                    )
-                results[index] = booking
-                progress(item, booking)
+                page = await self._load(windows, entry.item, len(entry.pages) + 1)
+                if page.outcome == "parsed":
+                    pacer.answered()
+                else:
+                    pacer.unanswered(brakes)
+                entry.pages.append(page)
+                if not self._needs_load(entry):
+                    report(entry)
 
-        tasks = [
-            asyncio.create_task(fetch(index, item)) for index, item in enumerate(items)
-        ]
-        try:
-            await asyncio.gather(*tasks)
-        except asyncio.CancelledError:
-            for task in tasks:
-                task.cancel()
-            raise
-
-    async def _price_one(
-        self, browser: Any, item: BookingItem, cancel: Cancellation
-    ) -> BrowserBooking:
-        options: list[fli_api.VendorOffer] = []
-        # Where each merged option came from: (page_no, position on its page).
-        located: list[tuple[int, int]] = []
-        pages: list[BookingPageObservation] = []
-        saw_body = False
-        last_error: str | None = None
-        booking = BrowserBooking("failed", error="no booking response")
-        for attempt in range(1 + self.reloads):
-            if cancel.is_set():
-                break
-            page_no = attempt + 1
-            try:
-                context = await browser.new_context(
-                    locale=self._locale,
-                    timezone_id=BROWSER_TIMEZONE,
-                    extra_http_headers={"Accept-Language": self._locale},
-                )
-            except Exception as exc:  # noqa: BLE001 - a later load keeps earlier rows
-                logger.debug("Could not open booking context: %s", exc)
-                last_error = f"{type(exc).__name__}: {exc}"
-                pages.append(_observation(page_no, "failed", (), last_error))
-                continue
-            try:
-                socs = fli_api.socs_cookie()
-                if socs:
-                    await context.add_cookies(
-                        [
-                            {
-                                "name": "SOCS",
-                                "value": socs,
-                                "domain": ".google.com",
-                                "path": "/",
-                            }
-                        ]
-                    )
-                page = await context.new_page()
-                body = await self.loader(page, item, self.timeout)
-                saw_body = saw_body or bool(body)
-                offers = tuple(parse_booking_options(body))
-                outcome = "parsed" if body else "no_response"
-                pages.append(_observation(page_no, outcome, offers, None))
-                located.extend((page_no, position) for position in range(len(offers)))
-                options.extend(offers)
-                booking = self._choose(options, located)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001 - a later load keeps earlier rows
-                logger.debug("Booking load %d failed: %s", attempt + 1, exc)
-                last_error = f"{type(exc).__name__}: {exc}"
-                pages.append(_observation(page_no, "failed", (), last_error))
-            finally:
-                with suppress(Exception):
-                    await context.close()
-            if not self._needs_reload(booking, options):
-                break
-        if not saw_body:
-            return BrowserBooking(
-                "failed",
-                error=last_error or "no booking response",
-                pages=tuple(pages),
+        # A page is loaded again only after every item had its turn: at once,
+        # Google would still hold it back.
+        due = loads
+        while due and not pacer.stopped:
+            await asyncio.gather(*(load(entry) for entry in due))
+            due = [entry for entry in loads if self._needs_load(entry)]
+        for entry in loads:
+            if entry.pages and entry.reported is None:
+                report(entry)
+        if pacer.gave_up:
+            raise PagesUnanswered(
+                f"{MAX_UNANSWERED_PAGES} booking pages in a row got no vendor list"
             )
-        return replace(booking, pages=tuple(pages))
 
-    def _choose(
-        self,
-        options: Sequence[fli_api.VendorOffer],
-        located: Sequence[tuple[int, int]],
-    ) -> BrowserBooking:
-        """The vendor choice over all loads so far, with the offer's place."""
-        booking = choose_vendor(options, self.settings.currency)
-        index = _cheapest(options, self.settings.currency)
-        if index is None:
-            return booking
-        return replace(booking, chosen=located[index])
+    async def _load(
+        self, windows: _Windows, item: BookingItem, page_no: int
+    ) -> BookingPageObservation:
+        """Load the booking page once in a window of its own."""
+        try:
+            async with windows.open_page() as page:
+                body = await self.loader(page, item, self.timeout)
+            offers = tuple(parse_booking_options(body))
+        except Exception as exc:  # noqa: BLE001 - one bad page, one load
+            logger.debug("Booking load %d failed: %s", page_no, exc)
+            return _observation(page_no, "failed", (), f"{type(exc).__name__}: {exc}")
+        return _observation(page_no, "parsed" if body else "no_response", offers, None)
 
-    def _needs_reload(
-        self, booking: BrowserBooking, options: Sequence[fli_api.VendorOffer]
-    ) -> bool:
-        """Whether this load looked incomplete enough to deserve one more try."""
-        if self.thorough:
+    def _needs_load(self, entry: _ItemLoads) -> bool:
+        """Whether the item had no load yet or looks incomplete enough for another."""
+        if not entry.pages:
             return True
-        if booking.status != "full":
+        if len(entry.pages) > self.reloads:
+            return False
+        if self.thorough:
             return True
         ota_count = sum(
             1
-            for option in options
-            if option.price is not None
-            and option.currency == self.settings.currency
-            and not option.airline_direct
+            for option in entry.offers
+            if option.currency == self.settings.currency and not option.airline_direct
         )
-        return ota_count < self.min_ota
+        return ota_count < self.min_ota or (
+            entry.booking(self.settings.currency).status != "full"
+        )
 
     async def _load_page(
         self, page: Any, item: BookingItem, timeout: float
@@ -445,26 +587,40 @@ class BookingBrowser:
 
         Google may answer in one body or refine it with later responses. The
         first response is followed by a short settle window; every body is
-        returned so the caller can merge the vendor rows.
+        returned so the caller can merge the vendor rows. A page that loaded but
+        asks for no vendors is given up before the timeout.
         """
         url = booking_url(item, self.settings)
+        loaded = asyncio.Event()
+        asked = asyncio.Event()
         responses: list[Any] = []
 
+        def note_request(request: Any) -> None:
+            if _is_booking_call(request):
+                asked.set()
+
         def collect(response: Any) -> None:
-            if _is_booking_response(response):
+            if _is_booking_call(response):
                 responses.append(response)
 
+        page.on("load", lambda _: loaded.set())
+        page.on("request", note_request)
         page.on("response", collect)
         try:
             await page.goto(url, wait_until="commit", timeout=timeout * 1000)
-            loop = asyncio.get_running_loop()
-            deadline = loop.time() + timeout
-            while not responses and loop.time() < deadline:
-                await asyncio.sleep(0.1)
+            silent_polls = 0
+            for _ in range(round(timeout / POLL_SECONDS)):
+                if responses:
+                    break
+                if loaded.is_set() and not asked.is_set():
+                    if silent_polls >= round(BLANK_SECONDS / POLL_SECONDS):
+                        break
+                    silent_polls += 1
+                await self.pause(POLL_SECONDS)
             if not responses:
-                logger.debug("No booking response for %s within %.0fs", url, timeout)
+                logger.debug("No booking response for %s", url)
                 return None
-            await asyncio.sleep(self.settle)
+            await self.pause(self.settle)
             bodies: list[str] = []
             for response in responses:
                 try:

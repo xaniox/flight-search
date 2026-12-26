@@ -24,11 +24,15 @@ single page load can miss vendors that a reload reveals.
   purpose (ADR 0005). The estimate names the cost, and a comparison starts
   above `max_requests`, because the user asked for it. With the cache on, a
   comparison with a finished market is appended to the history (ADR 0017).
-- **A sparse vendor page is reloaded once** and the rows of all loads merged;
-  a Thorough mode loads every page twice.
-- **Rank by the cheapest vendor total**, falling back to the marked shopping
-  price where the vendor lookup failed; a vendor-phase failure keeps the
-  completed rows.
+- **The own market goes first;** a flight missing there stops the comparison.
+- **Booking pages open one by one at random intervals**, slower after pages
+  without an answer. These and sparse ones load once more after all first loads;
+  the rows of all loads are merged; a Thorough mode loads every page twice.
+- **Rank by the cheapest vendor total**, falling back to the shopping
+  price, marked as no vendor price, where no vendor sells the flight.
+- **One ticket for both flights is priced last**, only for the own market and
+  the ten cheapest below it, as each costs one more page. A market ranks by
+  the better of this and separate tickets.
 - **Stop spending requests when Google throttles.** The shopping phase uses
   the discovery thresholds (ADR 0003), the vendor phase its own; completed
   rows stay, and a shopping abort skips the vendor phase.
@@ -40,8 +44,7 @@ User view: [Market comparison](../behaviour.md#market-comparison).
 ## Considered options
 
 - **Keep `get_booking_options()`.** Unavailable behind the header gate.
-- **Browser-only comparison.** Skips the exact matching that handles
-  codeshares and availability.
+- **Browser-only comparison.** Skips the exact matching of codeshares.
 - **A reduced market set.** Can miss the cheapest OTA.
 - **A third-party flight API.** A new paid dependency and provider.
 - **Selenium or Puppeteer.** Playwright is already the browser-test
@@ -55,5 +58,3 @@ User view: [Market comparison](../behaviour.md#market-comparison).
 - The app needs Chrome or Playwright's Chromium and a desktop display.
 - The parser uses private `fli` modules; a `fli` update re-checks them live
   (ADR 0018).
-- Reloads and Thorough raise the chance of seeing the cheapest vendor but
-  cannot guarantee it.

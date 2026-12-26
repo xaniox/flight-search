@@ -17,9 +17,17 @@ from uuid import uuid4
 from flask import Flask, jsonify, redirect, request
 from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 
-from flight_search import fli_api, market_compare, oneway, roundtrip, search_setup
+from flight_search import (
+    fli_api,
+    market_compare,
+    market_history,
+    oneway,
+    roundtrip,
+    search_setup,
+)
 from flight_search import store as flight_store
 from flight_search.airports import AirportDataError, load_airports
+from flight_search.booking_browser import MEAN_PAUSE_SECONDS
 from flight_search.combine import StaleCheck, never_stale
 from flight_search.config import Region, SearchSettings
 from flight_search.deep_search import (
@@ -294,6 +302,7 @@ class _SearchRun:
                 "phase": "searching",
                 "search": {"done": 0, "total": total},
                 "vendors": {"done": 0, "total": 0},
+                "roundtrips": {"done": 0, "total": 0},
                 "vendor_requests": vendor_requests,
                 "estimated_seconds": estimated_seconds,
                 "passes": passes,
@@ -308,15 +317,12 @@ class _SearchRun:
             return cancel
 
     def comparison_phase(self, phase: str, done: int, total: int) -> None:
-        """Record the progress of the shopping or vendor phase."""
+        """Record the progress of one phase of the comparison."""
         with self._lock:
             if self.comparison is None or self.comparison["status"] != "running":
                 return
             self.comparison["phase"] = phase
-            if phase == "searching":
-                self.comparison["search"] = {"done": done, "total": total}
-            elif phase == "vendors":
-                self.comparison["vendors"] = {"done": done, "total": total}
+            self.comparison[_PHASE_PROGRESS[phase]] = {"done": done, "total": total}
 
     def comparison_update(self, market: dict) -> None:
         """Replace the row of the same market, or append a new market."""
@@ -520,9 +526,17 @@ def _error_text(exc: BaseException) -> str:
     return str(exc) or type(exc).__name__
 
 
+#: The field of the comparison state that holds the progress of each phase.
+_PHASE_PROGRESS = {
+    "searching": "search",
+    "vendors": "vendors",
+    "roundtrip": "roundtrips",
+}
+
+
 def _estimated_seconds(vendor_requests: int) -> int:
-    """The expected browser time at the reference machine's ~0.7 pages/s."""
-    return max(1, round(vendor_requests / 0.7) + 60)
+    """A minute for the shopping requests, then the pauses between the pages."""
+    return 60 + round(vendor_requests * MEAN_PAUSE_SECONDS)
 
 
 def _plan_concurrency(plan: RoundtripPlan | OnewayPlan) -> int:
@@ -1180,6 +1194,24 @@ def create_app(
             return None, (jsonify(error=str(exc)), 404)
         return target, None
 
+    def stored_comparison(
+        target: market_compare.ComparisonTarget, settings: SearchSettings
+    ) -> dict | None:
+        """The last comparison in the history that answers this one; an unusable
+        cache has none, as only the start needs it (ADR 0017)."""
+        try:
+            history, _ = open_resources()
+        except StoreError as exc:
+            logger.warning("No stored market comparison: %s", exc)
+            return None
+        try:
+            return market_history.stored_comparison(history, target, settings)
+        except StoreError as exc:
+            logger.warning("No stored market comparison: %s", exc)
+            return None
+        finally:
+            _close_store(history)
+
     @app.get("/api/searches/<search_id>/market-comparison")
     def market_comparison_estimate(search_id: str):
         run, failure = finished_run(search_id)
@@ -1196,6 +1228,7 @@ def create_app(
         return jsonify(
             target=target.summary(),
             currency=settings.currency,
+            current=settings.country,
             markets=len(markets),
             requests=plan.requests,
             over_limit=plan.requests > run.max_requests,
@@ -1204,6 +1237,7 @@ def create_app(
             estimated_seconds=_estimated_seconds(vendor_requests),
             passes=plan.passes,
             thorough=thorough,
+            stored=stored_comparison(target, settings),
         )
 
     @app.post("/api/searches/<search_id>/market-comparison")
@@ -1225,6 +1259,7 @@ def create_app(
         settings = target.settings(_plan_settings(run.plan))
         markets = market_compare.load_markets()
         thorough = _flag(fields.get("thorough"))
+        all_markets = _flag(fields.get("all_markets"))
         plan = market_compare.plan_market_comparison(target, markets, thorough=thorough)
         vendor_requests = plan.vendor_requests
         estimated_seconds = _estimated_seconds(vendor_requests)
@@ -1269,7 +1304,7 @@ def create_app(
                 return True
             try:
                 history.put_market_comparison(
-                    market_compare.history_record(
+                    market_history.history_record(
                         target,
                         results,
                         settings,
@@ -1299,6 +1334,7 @@ def create_app(
                 error = None
                 vendor_error = None
                 shopping_error = None
+                stopped = False
                 results: list[market_compare.MarketResult] = []
                 job: market_compare.MarketComparisonJob | None = None
                 try:
@@ -1309,6 +1345,7 @@ def create_app(
                         workers=concurrency,
                         browser_concurrency=concurrency,
                         thorough=thorough,
+                        all_markets=all_markets,
                     )
                     results = job.run(
                         cancel=cancel,
@@ -1317,6 +1354,8 @@ def create_app(
                     )
                     if run.settle_comparison():
                         status = "cancelled"
+                    elif job.stopped_at_own_market:
+                        stopped = True
                     elif results and all(
                         result.status == "failed" for result in results
                     ):
@@ -1337,21 +1376,17 @@ def create_app(
                 finished_at = datetime.now(UTC)
 
                 try:
-                    live = run.snapshot().get("comparison") or {}
                     payload: dict[str, Any] = market_compare.comparison_payload(
                         target,
                         results,
                         settings,
                         status=status,
-                        winner=market_compare.winner_code(results),
-                        error=error,
-                        search=live.get("search"),
-                        vendors=live.get("vendors"),
-                        vendor_requests=vendor_requests,
-                        estimated_seconds=estimated_seconds,
+                        finished_at=finished_at,
                         passes=plan.passes,
+                        error=error,
                         vendor_error=vendor_error,
                         shopping_error=shopping_error,
+                        stopped=stopped,
                     )
                 except Exception as exc:
                     logger.exception("Market comparison finalisation failed")
@@ -1364,7 +1399,7 @@ def create_app(
                         "error": error,
                         "winner": None,
                         "current": settings.country,
-                        "checked_at": datetime.now(UTC).isoformat(),
+                        "checked_at": finished_at.isoformat(),
                     }
 
                 if history.active:
@@ -1374,7 +1409,11 @@ def create_app(
                         finished_at,
                         {
                             "error": error,
-                            "shopping_error": shopping_error,
+                            "shopping_error": (
+                                market_compare.OWN_MARKET_STOP
+                                if stopped
+                                else shopping_error
+                            ),
                             "vendor_error": vendor_error,
                         },
                     )

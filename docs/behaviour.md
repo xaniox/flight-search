@@ -115,7 +115,7 @@ These rules apply to `roundtrip` and `oneway`; the browser's are under
   `--stale-after` fetches such prices again instead.
 - The cache is a history: nothing is ever deleted. For queries of your own,
   the views `option_view` and `fetch_view` are explained in
-  `src/flight_search/sql/migrations/0001_schema.sql`. A cache that cannot be
+  `src/flight_search/sql/migrations/`. A cache that cannot be
   used stops the run with the file and the cause; flight-search never
   renames, replaces or deletes the file.
 
@@ -204,25 +204,31 @@ a new search in the same mode. A refresh needs the cache.
 **Compare markets** prices one exact itinerary in every Google Flights market.
 It first finds the exact flights in each market's shopping results, then opens
 each eligible market's booking page in an offscreen **headful** Chrome and
-reads the OTA/vendor prices ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)).
+reads the OTA/vendor prices of each flight as a separate ticket ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)).
 
+- **Stored comparison.** With the cache on, **Compare markets** first shows
+  the last stored comparison of the same flights for as many adults, when it
+  checked all markets. It names the vendors without their links; **Compare
+  again** leads to a new one.
 - **Needs** Chrome or `uv run playwright install chromium`, a desktop display,
-  and no headless browser.
+  and no headless browser. A small strip of its windows may stay visible in a
+  corner of the screen.
 - **Adults** chooses the number of adults priced; it starts at the search's
   count.
-- **Cost.** A pair takes roughly 9–10 minutes, a one-way about half;
-  **Thorough** loads every booking page twice and roughly doubles that. The
-  dialog estimates the shopping requests, the booking pages and the time,
-  and warns above `--max-requests`, but starts anyway when asked. The
-  comparison never reads the cache. It sends many requests from your IP;
-  Google may block that address for a while, which also affects normal
-  Google use. When failures pile up the comparison stops and opens no
+- **One ticket or two.** For a pair, your market and up to ten markets that
+  separate tickets make cheaper also get the price of one round-trip ticket. A
+  market ranks by the better of the two; at the same total, markets with a
+  vendor that charges your currency come first.
+- **Cost.** **Thorough** loads every booking page twice and takes about twice
+  as long. The dialog estimates the shopping requests, the booking pages and
+  the time, and warns above `--max-requests`, but starts anyway when asked.
+  The comparison never takes a price from the cache. It sends many requests
+  from your IP; Google may block that address for a while, which also affects
+  normal Google use. When failures pile up the comparison stops and opens no
   further booking pages.
 - One comparison runs at a time; cancel or failure keeps the finished rows.
-  A row whose vendor lookup failed shows the Google shopping price and is
-  marked as such. With the cache on, a comparison is added to the history.
-- The cheapest market can need a local billing address or payment method,
-  and card FX fees, local taxes or payment limits can make it impractical.
+  A flight marked **No vendor price** counts with the price of the market's
+  search. With the cache on, a comparison is added to the history.
 
 ### Deep search
 

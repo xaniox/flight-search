@@ -690,9 +690,13 @@ function isStaleComparison(run, comparison) {
 
 function takeState(store, run, mode, { result, warnings, comparison }, sent) {
   if (comparison && !isStaleComparison(run, comparison)) {
-    if (run.comparison?.status === 'running' && comparison.status !== 'running')
-      store.endedJobs += 1;
+    const ended =
+      run.comparison?.status === 'running' && comparison.status !== 'running';
     run.comparison = comparison;
+    if (ended) {
+      store.endedJobs += 1;
+      refreshStoredComparison(store, run);
+    }
   }
   const before = runningCityJobs(run);
   const changed = applyAnswer(store, run.url, result);
@@ -753,6 +757,7 @@ async function watchActions(store, run) {
       Object.assign(run.comparison, {
         status: 'error',
         error: error.message,
+        checked_at: new Date().toISOString(),
       });
       store.endedJobs += 1;
     }
@@ -997,6 +1002,16 @@ export function sameComparisonTarget(target, dialog) {
   return sameTarget(target, dialog) && target.adults === dialog.adults;
 }
 
+// What runs instead of the comparison of the dialog, by its label, or null: one
+// comparison runs at a time, so a start has to wait for it.
+export function comparisonInTheWay(run, dialog) {
+  const comparison = run?.comparison;
+  return comparison?.status === 'running' &&
+    !sameComparisonTarget(comparison.target, dialog)
+    ? (comparison.target?.label ?? 'another selection')
+    : null;
+}
+
 // Refreshes the estimate of the open dialog for its current adults and
 // thorough. The answer only lands when the dialog still holds the values the
 // request was sent with, so a slow answer for an earlier count or toggle does
@@ -1027,6 +1042,16 @@ async function refreshMarketEstimate(store, dialog) {
   }
 }
 
+// An ended comparison may be the stored one now, which comes with the estimate.
+function refreshStoredComparison(store, run) {
+  const dialog = store.marketDialog;
+  if (
+    dialog?.url === run.url &&
+    sameComparisonTarget(run.comparison.target, dialog)
+  )
+    refreshMarketEstimate(store, dialog);
+}
+
 export async function setMarketCompareAdults(store, value) {
   const dialog = store.marketDialog;
   const adults = Number(value);
@@ -1039,7 +1064,7 @@ export async function setMarketCompareAdults(store, value) {
   // The old estimate belongs to the old count; drop it so no total or
   // start button stands for the wrong party size while the new one loads.
   dialog.estimate = null;
-  if (!dialog.blocked) await refreshMarketEstimate(store, dialog);
+  await refreshMarketEstimate(store, dialog);
 }
 
 export async function openMarketCompare(store, fields) {
@@ -1079,14 +1104,6 @@ export async function openMarketCompare(store, fields) {
   if (comparison && sameTarget(comparison.target, dialog)) {
     dialog.target = comparison.target;
   }
-  if (
-    comparison?.status === 'running' &&
-    !sameComparisonTarget(comparison.target, dialog)
-  ) {
-    dialog.blocked = true;
-    dialog.error = `A market comparison is already running for ${comparison.target?.label ?? 'another selection'}.`;
-    return;
-  }
   await refreshMarketEstimate(store, dialog);
 }
 
@@ -1098,11 +1115,11 @@ export async function setMarketCompareThorough(store, value) {
   const dialog = store.marketDialog;
   if (!dialog) return;
   dialog.thorough = Boolean(value);
-  if (dialog.blocked) return;
   await refreshMarketEstimate(store, dialog);
 }
 
-export async function startMarketCompare(store) {
+// `allMarkets` goes on although the own market does not list a flight.
+export async function startMarketCompare(store, { allMarkets = false } = {}) {
   const dialog = store.marketDialog;
   if (!dialog || dialog.starting) return;
   const run = store.runs[dialog.mode];
@@ -1115,7 +1132,10 @@ export async function startMarketCompare(store) {
   delete dialog.error;
   let answer;
   try {
-    answer = await startMarketCompareRequest(run.url, targetFields(dialog));
+    answer = await startMarketCompareRequest(run.url, {
+      ...targetFields(dialog),
+      ...(allMarkets && { all_markets: true }),
+    });
   } catch (error) {
     dialog.error = error.message;
     return;
@@ -1133,6 +1153,7 @@ export async function startMarketCompare(store) {
     phase: answer.phase ?? 'searching',
     search: { done: 0, total: answer.total },
     vendors: { done: 0, total: 0 },
+    roundtrips: { done: 0, total: 0 },
     vendor_requests: answer.vendor_requests ?? 0,
     estimated_seconds: answer.estimated_seconds ?? 0,
     passes: answer.passes ?? 1,

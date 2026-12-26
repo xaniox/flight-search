@@ -20,14 +20,14 @@ from fake_flights import flight_leg, flight_option
 from flight_search.booking_browser import BookingPageObservation
 from flight_search.combine import FlightOption
 from flight_search.config import SearchSettings
-from flight_search.fli_api import VendorOffer
+from flight_search.fli_api import Money, VendorOffer
 from flight_search.market_compare import (
     ComparisonTarget,
     ConfirmedLeg,
     MarketLeg,
     MarketResult,
-    history_record,
 )
+from flight_search.market_history import history_record
 from flight_search.store import MarketComparisonRecord
 
 DAY = date(2027, 3, 25)
@@ -113,8 +113,6 @@ GERMANY = MarketResult(
         "full",
         price=90.0,
         currency="EUR",
-        vendor="Kiwi",
-        airline_direct=False,
         pages=(
             page(
                 1,
@@ -156,6 +154,38 @@ def comparison(**changes) -> MarketComparisonRecord:
         errors={"error": None, "shopping_error": "aborted", "vendor_error": None},
     )
     return replace(record, **changes)
+
+
+def round_trip_comparison() -> MarketComparisonRecord:
+    """``comparison()`` whose own market also sells both flights as one ticket: the
+    cheaper offer is on the second load, and the third got no answer."""
+    ticket = ConfirmedLeg(
+        "full",
+        price=170.0,
+        currency="EUR",
+        pages=(
+            page(1, VendorOffer("TAP", 185.0, "EUR", True, "Basic")),
+            page(
+                2,
+                VendorOffer("Opodo", 175.0, "EUR", False),
+                VendorOffer("Kiwi", 170.0, "EUR", False, original=Money(146.0, "GBP")),
+            ),
+            page(3, outcome="failed", error="RuntimeError: third context failed"),
+        ),
+        chosen=(2, 1),
+    )
+    return history_record(
+        TARGET,
+        [replace(GERMANY, confirmed_roundtrip=ticket), UNITED_STATES],
+        SETTINGS,
+        attempt_id=ATTEMPT,
+        status="done",
+        thorough=True,
+        started_at=STARTED,
+        finished_at=FINISHED,
+        planned_markets=2,
+        errors={},
+    )
 
 
 def oneway_comparison() -> MarketComparisonRecord:
