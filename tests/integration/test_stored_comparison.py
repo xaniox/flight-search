@@ -67,7 +67,7 @@ def cancelled_with_a_partial_market(client, path, pair, monkeypatch):
 @pytest.mark.parametrize(
     ("run", "status", "rows", "winner", "pages", "not_requested"),
     [
-        (all_markets_answer, "done", {"DE": "priced", "US": "priced"}, "DE", 4, []),
+        (all_markets_answer, "done", {"DE": "priced", "US": "priced"}, "DE", 5, []),
         (
             cancelled_with_a_partial_market,
             "cancelled",
