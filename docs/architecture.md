@@ -118,8 +118,7 @@ An explicitly started, process-wide job on a finished result (ADR 0015).
 `market_compare.resolve_target` turns the browser's IDs into the exact
 `FlightOption`s; a pair uses `web_results.confirmed_pairs`, a combination uses
 the run's `OutboundProjection`. `ComparisonTarget.adults` is the count the
-comparison prices, `search_adults` the count of the finished search, and
-`ComparisonTarget.settings` derives the comparison's search settings once.
+comparison prices; `ComparisonTarget.settings` derives its search settings once.
 
 - **Estimate** `GET …/market-comparison`: resolves the ID fields and the
   optional whole-number `adults` (absent means the search's count), returns the
@@ -141,7 +140,7 @@ others, each with one-way searches at the departure hour through
 `fli_api.detail_results`, never from the cache, and matches the same physical
 flights. For these it reads the vendor prices from Google's booking pages in an
 offscreen Chrome (`booking_browser.py`), and last those of one round-trip ticket
-for the own and the cheapest markets; pace, reloads and stop rules: [ADR
+for the own and the cheapest markets; why it goes gently: [ADR
 0015](adr/0015-browser-ota-vendor-prices.md). Markets rank by
 `MarketResult.best_total`, the lower of the round-trip ticket and separate
 tickets. With the cache on, the result, also of a cancelled or failed run, goes
