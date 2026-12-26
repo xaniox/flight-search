@@ -72,7 +72,7 @@ def comparison_rows(
                 "status": result.status,
                 "shopping_total": result.total,
                 "confirmed_total": result.confirmed_total,
-                "ranking_total": result.ranking_total,
+                "ranking_total": result.best_total,
                 "confirmation_status": result.confirmation_status,
                 "vendor_eligible": int(result.vendor_eligible),
             }
@@ -82,6 +82,7 @@ def comparison_rows(
         if back is not None and result.return_leg is not None:
             ret = {**market, "direction": "ret"}
             _add_leg(rows, ret, back, result.return_leg, result.confirmed_return)
+        _add_pages(rows, {**market, "direction": "both"}, result.confirmed_roundtrip)
     return comparison, rows
 
 

@@ -26,6 +26,7 @@ from fake_markets import DAY, RETURN_DAY, booked, offer
 from flight_search import store
 from flight_search.combine import FlightOption, LegInfo
 from flight_search.config import SearchSettings
+from flight_search.fli_api import Money
 from flight_search.market_compare import ComparisonTarget, MarketLeg, MarketResult
 from flight_search.market_history import comparison_rows
 from flight_search.store import FareQuery, LegQuery, open_store
@@ -422,7 +423,7 @@ def test_the_views_name_what_was_asked_when_and_what_it_brought(
 
 
 def market_comparison() -> tuple[dict, dict[str, list[dict]]]:
-    """A comparison of one market."""
+    """A comparison of one market that also sells both flights as one ticket."""
     out = flight("FRA", "LIS", 100.0)
     back = flight("LIS", "FRA", 100.0)
     target = ComparisonTarget(
@@ -445,6 +446,7 @@ def market_comparison() -> tuple[dict, dict[str, list[dict]]]:
         MarketLeg("priced", back, None, (back,), 0, NOW),
         confirmed_outbound=booked(offer("Opodo", 99.0), offer("Kiwi", 90.0)),
         confirmed_return=booked(error="no context"),
+        confirmed_roundtrip=booked(offer("TAP", 170.0, original=Money(146.0, "GBP"))),
     )
     return comparison_rows(
         target,
@@ -483,12 +485,12 @@ def test_a_comparison_keeps_for_queries_what_the_dialog_does_not_show(
         tmp_path,
         "SELECT shopping_total, confirmed_total, ranking_total, confirmation_status"
         " FROM market_result",
-    ) == [(200.0, 190.0, 190.0, "partial")]
+    ) == [(200.0, 190.0, 170.0, "partial")]
     assert query(
         tmp_path,
         "SELECT direction, position, vendor FROM market_vendor_offer"
         " WHERE chosen = 1 ORDER BY 1",
-    ) == [("out", 1, "Kiwi")]
+    ) == [("both", 0, "TAP"), ("out", 1, "Kiwi")]
 
 
 def test_a_comparison_is_kept_whole_or_not_at_all(flight_store, tmp_path):

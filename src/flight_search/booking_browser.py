@@ -68,17 +68,18 @@ CANCEL_CHECK_SECONDS = 1.0
 
 @dataclass(frozen=True, slots=True)
 class BookingItem:
-    """One market leg whose booking page should be opened."""
+    """One booking page to open in one market: for a flight, or for the
+    round-trip ticket of an outbound and a return flight."""
 
     market: Market
-    option: FlightOption
+    options: tuple[FlightOption] | tuple[FlightOption, FlightOption]
 
 
 @dataclass(frozen=True, slots=True)
 class BookingPageObservation:
     """One evaluated load of a booking page, kept for the market history.
 
-    ``page_no`` counts the loads of one leg from 1; ``offers`` are all parsed
+    ``page_no`` counts the loads of one item from 1; ``offers`` are all parsed
     vendor rows of this load in page order. ``outcome`` is ``parsed`` (also
     without an offer), ``no_response`` or ``failed`` with ``error``.
     """
@@ -212,8 +213,12 @@ def _observation(
 
 
 def booking_url(item: BookingItem, settings: SearchSettings) -> str:
-    """The market-specific booking URL for one itinerary leg."""
-    return links.leg_url(item.option, replace(settings, country=item.market.code))
+    """The market-specific booking URL for one flight or one round-trip ticket."""
+    in_market = replace(settings, country=item.market.code)
+    if len(item.options) == 2:
+        outbound, inbound = item.options
+        return links.itinerary_url(outbound, inbound, in_market)
+    return links.leg_url(item.options[0], in_market)
 
 
 def _is_booking_call(message: Any) -> bool:
@@ -403,8 +408,8 @@ class _Pacer:
 
 
 @dataclass(slots=True)
-class _LegLoads:
-    """One flight with the loads of its booking page so far."""
+class _ItemLoads:
+    """One item with the loads of its booking page so far."""
 
     item: BookingItem
     booking: BrowserBooking
@@ -460,10 +465,10 @@ class BookingBrowser:
         cancel: Cancellation,
         progress: Callable[[BookingItem, BrowserBooking], None],
     ) -> list[BrowserBooking]:
-        """Fetch vendor prices for all items, reporting each completed leg.
+        """Fetch vendor prices for all items, reporting each completed one.
 
         A run that ends early, by ``cancel`` or with ``PagesUnanswered``, still
-        reports every leg that had a page, with the offers found so far.
+        reports every item that had a page, with the offers found so far.
         """
         return asyncio.run(self._price_many(items, cancel=cancel, progress=progress))
 
@@ -475,13 +480,13 @@ class BookingBrowser:
         progress: Callable[[BookingItem, BrowserBooking], None],
     ) -> list[BrowserBooking]:
         currency = self.settings.currency
-        legs = [_LegLoads(item, BrowserBooking((), currency)) for item in items]
-        if not legs or cancel.is_set():
+        loads = [_ItemLoads(item, BrowserBooking((), currency)) for item in items]
+        if not loads or cancel.is_set():
             return []
         async with self._open_browser() as browser:
             windows = _Windows(browser, self.settings.language or "en-US")
-            await self._run(windows, legs, _Pacer(self.pause, cancel), progress)
-        return [leg.booking for leg in legs if leg.reported]
+            await self._run(windows, loads, _Pacer(self.pause, cancel), progress)
+        return [entry.booking for entry in loads if entry.reported]
 
     @asynccontextmanager
     async def _open_browser(self):
@@ -502,40 +507,40 @@ class BookingBrowser:
     async def _run(
         self,
         windows: _Windows,
-        legs: list[_LegLoads],
+        loads: list[_ItemLoads],
         pacer: _Pacer,
         progress: Callable[[BookingItem, BrowserBooking], None],
     ) -> None:
         semaphore = asyncio.Semaphore(self.concurrency)
 
-        def report(leg: _LegLoads) -> None:
-            leg.reported = True
-            progress(leg.item, leg.booking)
+        def report(entry: _ItemLoads) -> None:
+            entry.reported = True
+            progress(entry.item, entry.booking)
 
-        async def load(leg: _LegLoads) -> None:
+        async def load(entry: _ItemLoads) -> None:
             async with semaphore:
                 brakes = await pacer.wait_turn()
                 if pacer.stopped:
                     return
-                loaded = leg.booking.pages
-                page = await self._load(windows, leg.item, len(loaded) + 1)
+                loaded = entry.booking.pages
+                page = await self._load(windows, entry.item, len(loaded) + 1)
                 if page.outcome == "parsed":
                     pacer.answered()
                 else:
                     pacer.unanswered(brakes)
-                leg.booking = replace(leg.booking, pages=(*loaded, page))
-                if not self._needs_load(leg.booking):
-                    report(leg)
+                entry.booking = replace(entry.booking, pages=(*loaded, page))
+                if not self._needs_load(entry.booking):
+                    report(entry)
 
-        # A page is loaded again only after every leg had its turn: at once,
+        # A page is loaded again only after every item had its turn: at once,
         # Google would still hold it back.
-        due = legs
+        due = loads
         while due and not pacer.stopped:
-            await asyncio.gather(*(load(leg) for leg in due))
-            due = [leg for leg in legs if self._needs_load(leg.booking)]
-        for leg in legs:
-            if leg.booking.pages and not leg.reported:
-                report(leg)
+            await asyncio.gather(*(load(entry) for entry in due))
+            due = [entry for entry in loads if self._needs_load(entry.booking)]
+        for entry in loads:
+            if entry.booking.pages and not entry.reported:
+                report(entry)
         if pacer.gave_up:
             raise PagesUnanswered(
                 f"{MAX_UNANSWERED_PAGES} booking pages in a row got no vendor list"
@@ -555,7 +560,7 @@ class BookingBrowser:
         return _observation(page_no, "parsed" if body else "no_response", offers, None)
 
     def _needs_load(self, booking: BrowserBooking) -> bool:
-        """Whether the leg had no load yet or looks incomplete enough for another."""
+        """Whether the item had no load yet or looks incomplete enough for another."""
         if not booking.pages:
             return True
         if len(booking.pages) > self.reloads:
