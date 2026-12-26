@@ -90,6 +90,11 @@ class BookingPageObservation:
     error: str | None
 
 
+def vendor_label(offer: fli_api.VendorOffer) -> str:
+    """The name the user sees, also for an offer without a vendor name."""
+    return offer.vendor or ("Airline direct" if offer.airline_direct else "Vendor")
+
+
 @dataclass(frozen=True, slots=True)
 class BrowserBooking:
     """What the loads of one booking page say about its price in ``currency``.
@@ -101,10 +106,13 @@ class BrowserBooking:
     currency: str
 
     @property
-    def offer(self) -> fli_api.VendorOffer | None:
-        """The cheapest offer over all loads, the first of equally cheap ones.
+    def offers(self) -> list[fli_api.VendorOffer]:
+        """The offers at the lowest price over all loads, one per vendor, in the
+        order the user sees.
 
-        An offer in another currency cannot be compared and is skipped.
+        An offer in another currency cannot be compared and is skipped. A vendor
+        that charges ``currency`` itself, so without an original amount, comes
+        before one that converts; then the name decides.
         """
         usable = [
             offer
@@ -112,13 +120,23 @@ class BrowserBooking:
             for offer in page.offers
             if offer.currency == self.currency
         ]
-        return min(usable, key=lambda offer: offer.price, default=None)
+        lowest = min((offer.price for offer in usable), default=None)
+        by_vendor: dict[str, fli_api.VendorOffer] = {}
+        for offer in sorted(
+            (offer for offer in usable if offer.price == lowest),
+            key=lambda offer: (
+                offer.original is not None,
+                vendor_label(offer).casefold(),
+            ),
+        ):
+            by_vendor.setdefault(vendor_label(offer), offer)
+        return list(by_vendor.values())
 
     @property
     def price(self) -> float | None:
         """The lowest price, None when there is nothing to compare."""
-        offer = self.offer
-        return offer.price if offer else None
+        offers = self.offers
+        return offers[0].price if offers else None
 
     @property
     def status(self) -> Literal["full", "partial", "failed"] | None:

@@ -18,6 +18,7 @@ from flight_search.booking_browser import (
     BookingItem,
     BrowserBooking,
     PagesUnanswered,
+    vendor_label,
 )
 from flight_search.combine import LEG_ADAPTER, FlightOption
 from flight_search.config import SearchSettings
@@ -870,24 +871,53 @@ def _money(value: float | None) -> float | None:
     return None if value is None else round(value, 2)
 
 
-def _https_url(value: str | None) -> str | None:
-    """Only an https URL may become a link in the dialog."""
-    return value if value is not None and value.startswith("https://") else None
+def _clickable_markets(results: Iterable[MarketResult], own: str | None) -> set[str]:
+    """The markets whose vendors the finished result can open.
+
+    The own market and those with a lower total; without an own price those with
+    the lowest total. A form is about 6 KB per vendor, so the others only name
+    their vendors.
+    """
+    totals = {
+        result.code: round(result.ranking_total, 2)
+        for result in results
+        if result.ranking_total is not None
+    }
+    if own in totals:
+        cheaper = {code for code, total in totals.items() if total < totals[own]}
+        return cheaper | {own}
+    lowest = min(totals.values(), default=None)
+    return {code for code, total in totals.items() if total == lowest}
 
 
-def _confirmed_payload(booking: BrowserBooking) -> dict | None:
+def _offer_payload(offer: fli_api.VendorOffer, *, clickable: bool) -> dict:
+    original = offer.original
+    click = offer.click if clickable else None
+    return {
+        "vendor": vendor_label(offer),
+        "original": (
+            {"amount": _money(original.amount), "currency": original.currency}
+            if original is not None
+            else None
+        ),
+        "click": (
+            {"url": click.url, "fields": [list(field) for field in click.fields]}
+            if click is not None
+            else None
+        ),
+    }
+
+
+def _confirmed_payload(booking: BrowserBooking, *, clickable: bool) -> dict | None:
     """The browser fields of one leg's vendor confirmation, if it was checked."""
     if booking.status is None:
         return None
-    offer = booking.offer
+    offers = booking.offers
     return {
         "status": booking.status,
         "price": _money(booking.price),
-        "currency": offer.currency if offer else None,
-        "vendor": offer.vendor if offer else None,
-        "airline_direct": offer.airline_direct if offer else None,
-        "fare_name": offer.fare_name if offer else None,
-        "booking_url": _https_url(offer.booking_url) if offer else None,
+        "currency": booking.currency if offers else None,
+        "offers": [_offer_payload(offer, clickable=clickable) for offer in offers],
         "error": booking.error,
     }
 
@@ -897,6 +927,8 @@ def _leg_payload(
     confirmed: BrowserBooking,
     settings: SearchSettings,
     fallback: FlightOption,
+    *,
+    clickable: bool,
 ) -> dict:
     """One direction of a market row, with its link in that market's locale."""
     option = leg.option
@@ -906,18 +938,29 @@ def _leg_payload(
         "price": _money(option.price) if option is not None else None,
         "currency": option.currency if option is not None else None,
         "booking_url": links.leg_url(link_option, settings),
-        "confirmed": _confirmed_payload(confirmed),
+        "confirmed": _confirmed_payload(confirmed, clickable=clickable),
         "error": leg.error,
     }
 
 
 def market_payload(
-    result: MarketResult, target: ComparisonTarget, settings: SearchSettings
+    result: MarketResult,
+    target: ComparisonTarget,
+    settings: SearchSettings,
+    *,
+    clickable: bool = False,
 ) -> dict:
-    """Serialize one market's comparison result for the browser dialog."""
+    """Serialize one market's comparison result for the browser dialog.
+
+    Only a ``clickable`` market carries the forms that open its vendors.
+    """
     market_settings = replace(target.settings(settings), country=result.code)
     outbound = _leg_payload(
-        result.outbound, result.confirmed_outbound, market_settings, target.outbound
+        result.outbound,
+        result.confirmed_outbound,
+        market_settings,
+        target.outbound,
+        clickable=clickable,
     )
     return_leg = None
     if result.return_leg is not None and target.return_option is not None:
@@ -926,6 +969,7 @@ def market_payload(
             result.confirmed_return,
             market_settings,
             target.return_option,
+            clickable=clickable,
         )
 
     outbound_option = (
@@ -999,7 +1043,11 @@ def comparison_payload(
     """The final comparison object: sorted markets and savings vs. the current market."""
     settings = target.settings(settings)
     results = list(results)
-    markets = [market_payload(result, target, settings) for result in results]
+    clickable = _clickable_markets(results, settings.country)
+    markets = [
+        market_payload(result, target, settings, clickable=result.code in clickable)
+        for result in results
+    ]
     markets.sort(key=_market_order)
 
     if search is None:

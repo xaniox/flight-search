@@ -61,14 +61,10 @@ def ranking(comparison) -> list[tuple[str, float | None]]:
 def test_the_cheapest_vendor_total_wins_and_ranks_the_markets(monkeypatch, tmp_path):
     """The vendor price decides, not Google's. Germany, the market of the search,
     is the cheaper one at Google and the dearer one at the vendor."""
-    vendors = {
-        "DE": (80.0, "https://example.test/vendor"),
-        "US": (70.0, "http://example.test/insecure"),
-    }
+    vendors = {"DE": 80.0, "US": 70.0}
 
     def book(item, booking):
-        price, url = vendors[item.market.code]
-        return booked(replace(offer(price=price), booking_url=url))
+        return booked(offer(price=vendors[item.market.code]))
 
     def answer(market, options):
         # Every flight is listed twice, the dearer one first.
@@ -88,9 +84,7 @@ def test_the_cheapest_vendor_total_wins_and_ranks_the_markets(monkeypatch, tmp_p
     us, de = comparison["markets"]
     assert (us["total"], de["total"]) == (pair["total"] + 20.0, pair["total"])
     assert (us["confirmed_total"], de["confirmed_total"]) == (140.0, 160.0)
-    # Only a safe address becomes a link; each market has its own at Google.
-    assert us["outbound"]["confirmed"]["booking_url"] is None
-    assert de["outbound"]["confirmed"]["booking_url"] == vendors["DE"][1]
+    # Each market has its own link to Google.
     assert [parse_qs(urlsplit(row["booking_url"]).query)["gl"] for row in (us, de)] == [
         ["US"],
         ["DE"],
