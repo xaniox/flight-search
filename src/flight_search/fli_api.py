@@ -13,8 +13,10 @@ through the conversion.
 from __future__ import annotations
 
 import logging
+import math
+import re
 import threading
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any
@@ -55,21 +57,45 @@ logging.getLogger("fli").setLevel(logging.ERROR)
 MAX_AIRPORTS_PER_REQUEST = 14
 MAX_DESTINATIONS_PER_BATCH = 10
 
+# The only address a vendor's form may be posted to.
+_VENDOR_CLICK_URL = "https://www.google.com/travel/clk"
+
 
 class BudgetExceeded(RuntimeError):
     """Raised when the configured request budget would be exceeded."""
 
 
 @dataclass(frozen=True, slots=True)
+class Money:
+    """An amount with its currency code."""
+
+    amount: float
+    currency: str
+
+
+@dataclass(frozen=True, slots=True)
+class VendorClick:
+    """The form behind a vendor's button on Google's booking page: posting
+    ``fields`` to ``url`` leads on to the vendor."""
+
+    url: str
+    fields: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class VendorOffer:
-    """One bookable vendor row for an itinerary, without provider types."""
+    """One bookable vendor row for an itinerary, without provider types.
+
+    ``original`` is what the vendor charges when that is not ``currency``.
+    """
 
     vendor: str | None
     price: float
     currency: str | None
     airline_direct: bool
     fare_name: str | None = None
-    booking_url: str | None = None
+    original: Money | None = None
+    click: VendorClick | None = None
 
 
 class RequestBudget:
@@ -364,6 +390,51 @@ def roundtrip_price(
     return best
 
 
+def _booking_rows(node: Any) -> Iterator[tuple[list[Any], Any]]:
+    """Every booking row inside ``node`` with fli's reading of it.
+
+    fli's own walk returns only its reading, which drops the original amount
+    and the form fields.
+    """
+    from fli.search._decoders import _try_parse_booking_row
+
+    if not isinstance(node, list):
+        return
+    option = _try_parse_booking_row(node)
+    if option is not None:
+        yield node, option
+        return
+    for child in node:
+        yield from _booking_rows(child)
+
+
+def _original_amount(row: list[Any]) -> Money | None:
+    """The amount at ``row[8][0]``, such as ``["GBP", 109]``."""
+    match row[8:9]:
+        case [[[str(currency), int(amount) | float(amount), *_], *_]] if (
+            re.fullmatch("[A-Z]{3}", currency) and math.isfinite(amount) and amount >= 0
+        ):
+            return Money(amount=float(amount), currency=currency)
+    return None
+
+
+def _vendor_click(row: list[Any]) -> VendorClick | None:
+    """The form at ``row[5][2]``, such as ``[url, [["u", token], ["v", "1"]]]``."""
+    match row[5]:
+        case [_, _, [str(url), [_, *_] as pairs, *_], *_] if url.startswith(
+            _VENDOR_CLICK_URL
+        ):
+            fields = []
+            for pair in pairs:
+                match pair:
+                    case [str(name), str(value)]:
+                        fields.append((name, value))
+                    case _:
+                        return None
+            return VendorClick(url=url, fields=tuple(fields))
+    return None
+
+
 def parse_booking_offers(
     body: str | bytes | Sequence[str | bytes] | None,
 ) -> list[VendorOffer]:
@@ -374,7 +445,6 @@ def parse_booking_offers(
     """
     if not body:
         return []
-    from fli.search._decoders import parse_booking_chunk
     from fli.search._wire import iter_wrb_chunks
 
     bodies = [body] if isinstance(body, (str, bytes)) else list(body)
@@ -384,7 +454,7 @@ def parse_booking_offers(
             if not item:
                 continue
             for chunk in iter_wrb_chunks(item):
-                for option in parse_booking_chunk(chunk):
+                for row, option in _booking_rows(chunk):
                     if option.price is None:
                         continue
                     offers.append(
@@ -394,7 +464,8 @@ def parse_booking_offers(
                             currency=option.currency,
                             airline_direct=bool(option.is_airline_direct),
                             fare_name=option.fare_name,
-                            booking_url=option.booking_url,
+                            original=_original_amount(row),
+                            click=_vendor_click(row),
                         )
                     )
     except SearchClientError as exc:

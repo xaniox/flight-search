@@ -10,9 +10,7 @@ asked is guarded in ``test_google_requests``.
 
 from __future__ import annotations
 
-import base64
 import importlib
-import json
 import logging
 import urllib.error
 import urllib.request
@@ -25,7 +23,15 @@ from unittest.mock import Mock
 
 import pytest
 from fake_paid import HOST, KEY, PROVIDERS, FakeHttp, answer, assert_no_secret
-from google_rows import carrier, provider_leg, provider_result, provider_row
+from google_rows import (
+    CLICK_URL,
+    booking_answer,
+    booking_row,
+    carrier,
+    provider_leg,
+    provider_result,
+    provider_row,
+)
 from search_inputs import next_friday
 
 from flight_search import fli_api
@@ -111,49 +117,79 @@ def test_a_failure_of_fli_leaves_as_provider_error(monkeypatch, failure, status_
         assert caught.value.kind == type(failure).__name__
 
 
-# What Google encodes in the price block: a message that nests the currency.
-EUR_TOKEN = base64.urlsafe_b64encode(b"\x1a\x05\x1a\x03EUR").decode()
-
-
-def _booking_row(code, name, price, *, direct=False, url=None, fare=None) -> list:
-    """One vendor row by the positions of a ``GetBookingResults`` answer."""
-    row: list[Any] = [None] * 22
-    row[0] = 1
-    row[1] = [[code, name, None, direct]]
-    row[3] = [["LH", "1126"]]
-    row[5] = [url]
-    row[7] = [[None, price] if price is not None else [], EUR_TOKEN]
-    row[21] = [None, None, None, fare]
-    return row
-
-
 def test_a_booking_answer_gives_its_priced_vendor_offers():
-    """The market comparison ranks these totals (docs/behaviour.md, Market
-    comparison); a vendor without a price hides none behind it."""
-    rows = [
-        _booking_row("UNPRICED", "Unpriced", None),
-        _booking_row(
-            "OPODO", "Opodo", 134.0, url="https://example.test/opodo", fare="Basic"
+    """The market comparison ranks these totals and sends the user to the vendor
+    with these form fields (docs/behaviour.md, Market comparison). A row without
+    a price or a vendor shifts nothing to the offers behind it."""
+    nameless = booking_row("NONE", "None", 90.0, original=("USD", 99))
+    nameless[1] = []
+    body = booking_answer(
+        booking_row(
+            *("UNPRICED", "Unpriced", None),
+            original=("GBP", 1),
+            click=[CLICK_URL, [["u", "unpriced"]]],
         ),
-        _booking_row("LH", "Lufthansa", 150.5, direct=True),
-    ]
-    chunk = json.dumps([["wrb.fr", None, json.dumps([None, [rows]])]])
+        nameless,
+        booking_row(
+            *("OPODO", "Opodo", 134.0),
+            fare="Basic",
+            original=("GBP", 112),
+            click=[CLICK_URL, [["u", "basic+/="], ["v", "1"]]],
+        ),
+        booking_row(
+            *("OPODO", "Opodo", 180.0),
+            fare="Flex",
+            original=("GBP", 150.5),
+            click=[CLICK_URL, [["u", "flex"], ["v", "1"]]],
+        ),
+        booking_row("LH", "Lufthansa", 150.5, direct=True),
+    )
 
-    offers = fli_api.parse_booking_offers([f")]}}'\n\n{len(chunk) + 2}\n{chunk}\n"])
+    offers = fli_api.parse_booking_offers([body])
 
-    assert offers == [
-        fli_api.VendorOffer(
+    def opodo(price, fare, amount, u):
+        return fli_api.VendorOffer(
             vendor="Opodo",
-            price=134.0,
+            price=price,
             currency="EUR",
             airline_direct=False,
-            fare_name="Basic",
-            booking_url="https://example.test/opodo",
-        ),
+            fare_name=fare,
+            original=fli_api.Money(amount=amount, currency="GBP"),
+            click=fli_api.VendorClick(url=CLICK_URL, fields=(("u", u), ("v", "1"))),
+        )
+
+    assert offers == [
+        opodo(134.0, "Basic", 112.0, "basic+/="),
+        opodo(180.0, "Flex", 150.5, "flex"),
+        # Without an original amount the vendor charges the shown one.
         fli_api.VendorOffer(
-            vendor="Lufthansa", price=150.5, currency="EUR", airline_direct=True
+            vendor="Lufthansa",
+            price=150.5,
+            currency="EUR",
+            airline_direct=True,
+            original=None,
+            click=None,
         ),
     ]
+
+
+@pytest.mark.parametrize(
+    ("url", "accepted"),
+    [
+        (CLICK_URL, True),
+        ("https://www.google.com.example.test/travel/clk/f", False),
+    ],
+    ids=["google", "foreign-host"],
+)
+def test_only_the_vendor_click_of_google_becomes_an_address_to_post_to(url, accepted):
+    """The browser sends a form there on a click of the user. The offer itself
+    stays, as its price is still right."""
+    row = booking_row("OPODO", "Opodo", 134.0, click=[url, [["u", "token"]]])
+
+    [offer] = fli_api.parse_booking_offers(booking_answer(row))
+
+    assert (offer.vendor, offer.price) == ("Opodo", 134.0)
+    assert (offer.click.url if offer.click else None) == (url if accepted else None)
 
 
 # --- The paid providers: the request ----------------------------------------------

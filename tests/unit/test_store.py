@@ -167,6 +167,110 @@ def test_a_migration_failing_halfway_changes_neither_version_nor_schema(
     assert query(tmp_path, "SELECT name FROM sqlite_master ORDER BY name") == schema
 
 
+def insert(directory, table: str, **values) -> None:
+    names, marks = ", ".join(values), ", ".join("?" * len(values))
+    sql = f"INSERT INTO {table} ({names}) VALUES ({marks})"
+    execute(directory, sql, tuple(values.values()))
+
+
+def test_a_market_history_of_version_1_keeps_every_page_and_offer(
+    tmp_path, monkeypatch
+):
+    """The step builds both tables anew; what it lost could not be asked again.
+    The original amounts of old offers are unknown."""
+    with monkeypatch.context() as version_1:
+        version_1.setattr(store, "MIGRATIONS", store.MIGRATIONS[:1])
+        open_store(tmp_path, ttl=HOUR).close()
+    insert(
+        tmp_path,
+        "market_comparison",
+        id=1,
+        attempt_id="old",
+        kind="pair",
+        status="done",
+        thorough=0,
+        started_at=1,
+        finished_at=2,
+        planned_markets=1,
+        settings="{}",
+        option_format=1,
+        origin="FRA",
+        destination="LIS",
+        out_day=DAY.isoformat(),
+        target_out="{}",
+    )
+    market = {"comparison_id": 1, "market": "DE"}
+    insert(
+        tmp_path,
+        "market_result",
+        **market,
+        name="Germany",
+        status="priced",
+        confirmation_status="full",
+        vendor_eligible=1,
+    )
+    pages, offers = "market_vendor_page", "market_vendor_offer"
+    for direction, chosen in (("out", (1, 1)), ("ret", (2, 0))):
+        leg = {**market, "direction": direction}
+        insert(
+            tmp_path,
+            "market_leg",
+            **leg,
+            shopping_fetch_state="received",
+            shopping_status="priced",
+        )
+        for page_no in (1, 2):
+            page = {**leg, "page_no": page_no}
+            insert(tmp_path, pages, **page, finished_at=page_no, outcome="parsed")
+            for position in (0, 1):
+                insert(
+                    tmp_path,
+                    offers,
+                    **page,
+                    position=position,
+                    vendor=f"{direction} {page_no}",
+                    price=90.0 + position,
+                    currency="EUR",
+                    airline_direct=position,
+                    fare_name="Basic",
+                    chosen=int(chosen == (page_no, position)),
+                )
+        insert(
+            tmp_path,
+            pages,
+            **leg,
+            page_no=3,
+            finished_at=3,
+            outcome="failed",
+            error="no context",
+        )
+    kept = {
+        table: [
+            column for _, column, *_ in query(tmp_path, f"PRAGMA table_info({table})")
+        ]
+        for table in (pages, offers)
+    }
+
+    def rows() -> dict[str, list[tuple]]:
+        return {
+            table: query(
+                tmp_path, f"SELECT {', '.join(columns)} FROM {table} ORDER BY 3, 4, 5"
+            )
+            for table, columns in kept.items()
+        }
+
+    before = rows()
+    assert [len(entries) for entries in before.values()] == [6, 8]
+
+    open_store(tmp_path, ttl=HOUR).close()
+
+    assert query(tmp_path, "PRAGMA user_version") == [(len(store.MIGRATIONS),)]
+    assert rows() == before
+    originals = f"SELECT DISTINCT original_amount, original_currency FROM {offers}"
+    assert query(tmp_path, originals) == [(None, None)]
+    assert query(tmp_path, "PRAGMA foreign_key_check") == []
+
+
 def test_open_waits_for_a_migration_in_progress_and_runs_no_step_twice(tmp_path):
     # Another connection migrates the empty file and holds BEGIN IMMEDIATE;
     # open_store waits and reads user_version again inside its transaction, so

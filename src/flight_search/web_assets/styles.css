@@ -2472,10 +2472,6 @@ label.check input:checked::before,
   white-space: nowrap;
 }
 
-.vendor a {
-  display: block;
-}
-
 .market-estimate,
 .market-progress,
 .winner-summary {

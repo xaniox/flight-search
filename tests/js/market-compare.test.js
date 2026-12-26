@@ -47,7 +47,10 @@ const market = {
   confirmation_status: 'full',
   delta_to_current: -20,
   outbound: {
-    confirmed: { status: 'full', vendor: 'OTA', booking_url: 'https://x' },
+    confirmed: {
+      status: 'full',
+      offers: [{ vendor: 'OTA', original: null, click: null }],
+    },
   },
 };
 
@@ -83,21 +86,44 @@ test('market totals prefer the ranking total and mark partial confirmation', () 
   assert.equal(usesShoppingFallback(market), false);
 });
 
-test('the vendor column deduplicates identical links and labels', () => {
-  assert.deepEqual(vendorLinks(market), [{ label: 'OTA', url: 'https://x' }]);
-  assert.deepEqual(
+test('the vendor column names every vendor with the amount it charges', () => {
+  const click = (token) => ({
+    url: 'https://www.google.com/travel/clk/f',
+    fields: [
+      ['u', token],
+      ['v', '1'],
+    ],
+  });
+  const pounds = (amount) => ({ amount, currency: 'GBP' });
+  const column = (outbound, back) =>
     vendorLinks({
-      outbound: { confirmed: { status: 'full', airline_direct: true } },
-      return: null,
-    }),
-    [{ label: 'Airline direct', url: undefined }],
+      outbound: { confirmed: { status: 'full', offers: outbound } },
+      return: back && { confirmed: { status: 'full', offers: back } },
+    });
+  const airline = { vendor: 'Lufthansa', original: null, click: click('a') };
+  const opodo = { vendor: 'Opodo', original: pounds(103), click: click('b') };
+
+  // A vendor without an original amount charges the price of the row.
+  assert.deepEqual(column([airline, opodo], null), [
+    { label: 'Lufthansa', click: click('a') },
+    { label: 'Opodo · £103', click: click('b') },
+  ]);
+  // Each flight has its own button; a vendor that is only named appears once.
+  assert.deepEqual(column([opodo], [{ ...opodo, click: click('c') }]), [
+    { label: 'Opodo · £103', click: click('b') },
+    { label: 'Opodo · £103', click: click('c') },
+  ]);
+  const named = { ...opodo, click: null };
+  assert.deepEqual(
+    column([named], [named, { ...named, original: pounds(98.5) }]),
+    [
+      { label: 'Opodo · £103', click: null },
+      { label: 'Opodo · £98.50', click: null },
+    ],
   );
   assert.deepEqual(
-    vendorLinks({
-      outbound: { confirmed: { status: 'full', airline_direct: false } },
-      return: null,
-    }),
-    [{ label: 'Vendor', url: undefined }],
+    vendorLinks({ outbound: { confirmed: { status: 'failed', offers: [] } } }),
+    [],
   );
 });
 

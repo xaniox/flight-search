@@ -22,6 +22,7 @@ from web_client import finished_search, web_client
 
 from flight_search import market_compare
 from flight_search.booking_browser import (
+    BookingBrowser,
     BookingItem,
     BookingPageObservation,
     BrowserBooking,
@@ -122,6 +123,28 @@ def opened_browsers(
     return opened
 
 
+def answered_booking_pages(monkeypatch, answer: Callable[[BookingItem], str]) -> None:
+    """The real booking browser over pages that Google answers with ``answer``.
+
+    ``answer(item)`` is the body of the booking answer for one flight in one
+    market (``google_rows.booking_answer``), the same for every load.
+    """
+
+    async def loader(page, item, timeout):
+        return answer(item)
+
+    def browser(settings, **options):
+        return BookingBrowser(
+            settings,
+            loader=loader,
+            browser_factory=FakeFactory(FakeBrowser()),
+            pause=VirtualClock().pause,
+            **options,
+        )
+
+    monkeypatch.setattr(market_compare, "BookingBrowser", browser)
+
+
 def searched_client(
     monkeypatch,
     *,
@@ -190,12 +213,14 @@ def make_item(code="DE") -> BookingItem:
     return BookingItem(Market(code, code), option(operating=None, price=50.0))
 
 
-def offer(vendor="Opodo", price=134.0, currency="EUR", direct=False):
+def offer(vendor="Opodo", price=134.0, currency="EUR", direct=False, **fields: Any):
+    """A vendor offer; ``fields`` are its original amount and its click."""
     return VendorOffer(
         vendor=vendor,
         price=price,
         currency=currency,
         airline_direct=direct,
+        **fields,
     )
 
 

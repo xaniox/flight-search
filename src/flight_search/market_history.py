@@ -134,7 +134,7 @@ def _add_leg(
 
 
 def _add_pages(rows: dict[str, list[dict]], key: dict, booking: BrowserBooking) -> None:
-    chosen = booking.offer
+    chosen = next(iter(booking.offers), None)
     for page in booking.pages:
         page_key = {**key, "page_no": page.page_no}
         rows["market_vendor_page"].append(
@@ -145,7 +145,8 @@ def _add_pages(rows: dict[str, list[dict]], key: dict, booking: BrowserBooking) 
                 "error": page.error,
             }
         )
-        # Vendor links are not kept: they come only from Google's answer.
+        # Without the form that opens a vendor: it is large, and how long it holds
+        # is unknown.
         rows["market_vendor_offer"] += [
             {
                 **page_key,
@@ -153,6 +154,10 @@ def _add_pages(rows: dict[str, list[dict]], key: dict, booking: BrowserBooking) 
                 "vendor": offer.vendor,
                 "price": offer.price,
                 "currency": offer.currency,
+                "original_amount": offer.original.amount if offer.original else None,
+                "original_currency": (
+                    offer.original.currency if offer.original else None
+                ),
                 "airline_direct": int(offer.airline_direct),
                 "fare_name": offer.fare_name,
                 "chosen": int(offer is chosen),
