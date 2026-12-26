@@ -1,6 +1,6 @@
 """Airport metadata, city grouping and filtering.
 
-The vendored CSV is generated from OurAirports by ``flight-search refresh-airports``
+The vendored CSV is generated from OurAirports by ``scripts/refresh_airports.py``
 and holds the scheduled-service airports worldwide that also exist in ``fli``'s
 ``Airport`` enum. Regions are applied at runtime (``destinations.in_region``).
 """
@@ -64,7 +64,7 @@ def _open_data(name: str):
         return resources.files(DATA_PACKAGE).joinpath(name).open("rb")
     except (FileNotFoundError, ModuleNotFoundError) as exc:  # pragma: no cover
         raise AirportDataError(
-            f"Missing airport data file {name!r}. Run `flight-search refresh-airports`."
+            f"Missing airport data file {name!r}. Run `scripts/refresh_airports.py`."
         ) from exc
 
 

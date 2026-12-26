@@ -7,6 +7,7 @@ import {
   shownPerCity,
 } from '../view-model.js';
 import { countLabel, dayLabel, localTime, money } from '../format.js';
+import { cardTarget } from '../refresh-marks.js';
 import CityGroup from './city-group.js';
 import FlightOption from './flight-option.js';
 import ReturnChoice from './return-choice.js';
@@ -108,6 +109,7 @@ export default {
       bookingUrl,
       context,
       announcement,
+      refresh: (row) => cardTarget(currentRun(store).data, row.cityKey, row.id),
       // On a narrow window the return flights leave from above the clicked
       // card and appear below it; the card stays in place.
       select(row, event) {
@@ -155,6 +157,8 @@ export default {
               ticket="outbound"
               :stale="row.stale"
               :fetched-at="row.fetched_at"
+              :refresh="refresh(row)"
+              :was="row.was"
               :pressed="row.id === store.view.selectedOutbound"
               @select="select(row, $event)"
             />

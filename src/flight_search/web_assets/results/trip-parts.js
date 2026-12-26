@@ -1,7 +1,7 @@
+import { computed } from '../vendor/vue.esm-browser.prod.js';
 import {
   arrivalTime,
   atCheapest,
-  cachedTime,
   dayLabel,
   daysLater,
   duration,
@@ -10,9 +10,13 @@ import {
   money,
   priceAge,
   staleLabel,
+  staleTitle,
   stayLabel,
 } from '../format.js';
+import { priceChange } from '../refresh-marks.js';
 import { connectionMarks } from '../view-model.js';
+import CardRefresh from './card-refresh.js';
+import { AgeIcon } from './refresh-mark.js';
 
 export const TripMetrics = {
   name: 'TripMetrics',
@@ -198,12 +202,12 @@ export function airportsOf(option) {
 // name; the server decides which price is stale (ADR 0010).
 export const PriceAge = {
   name: 'PriceAge',
+  components: { AgeIcon },
   props: { fetchedAt: String },
   setup(props) {
     return {
       short: () => priceAge(props.fetchedAt, new Date(), { short: true }),
-      title: () =>
-        `Price cached ${cachedTime(props.fetchedAt)} — may have changed`,
+      title: () => staleTitle(props.fetchedAt),
       label: () => staleLabel(props.fetchedAt, new Date()),
     };
   },
@@ -212,49 +216,98 @@ export const PriceAge = {
     role="img"
     :title="title()"
     :aria-label="label()"
-    ><svg viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" /></svg
-    >{{ short() }}</span
+    ><age-icon />{{ short() }}</span
   >`,
 };
 
-// A price in large type and below it `cheapest` or the surcharge over the
-// cheapest, like `+€4`. A stale price shows its age left of the price, or
-// with `age-in-marks` beside the mark below it.
-export const PriceBox = {
-  name: 'PriceBox',
-  components: { PriceAge },
+// The price before a refresh, `was €89`; only the amount is struck through.
+export const PriceWas = {
+  name: 'PriceWas',
+  props: { price: Number, currency: String },
+  setup() {
+    return { money };
+  },
+  template: /* HTML */ `<span class="price-was"
+    >was <s>{{ money(price, currency) }}</s></span
+  >`,
+};
+
+// A price in large type; one a refresh changed shows `was €89 ↓ €6` before it.
+export const PriceAmount = {
+  name: 'PriceAmount',
+  components: { PriceWas },
   props: {
-    surcharge: Number,
     total: Number,
     currency: String,
     prefix: { type: String, default: '' },
-    stale: Boolean,
-    fetchedAt: String,
-    ageInMarks: Boolean,
+    was: Number,
   },
+  setup(props) {
+    return {
+      money,
+      change: computed(() => priceChange(props.total, props.was)),
+      sum: () => `${props.prefix}${money(props.total, props.currency)}`,
+    };
+  },
+  template: /* HTML */ `<span v-if="change" class="price-change"
+      ><price-was :price="change.was" :currency="currency" />{{ ' ' }}<span
+        class="price-delta"
+        :class="change.cheaper ? 'down' : 'up'"
+        role="img"
+        :aria-label="money(change.difference, currency) + (change.cheaper ? ' cheaper' : ' dearer')"
+        >{{ change.cheaper ? '↓' : '↑' }} {{ money(change.difference, currency)
+        }}</span
+      >{{ ' ' }}</span
+    ><span class="total" data-testid="price">{{ sum() }}</span>`,
+};
+
+// `cheapest` or the surcharge over the cheapest, like `+€4`.
+export const PriceMark = {
+  name: 'PriceMark',
+  props: { surcharge: Number, currency: String },
   setup(props) {
     return {
       cheapest: () => atCheapest(props.surcharge),
       delta: () => `+${money(props.surcharge, props.currency)}`,
-      sum: () => `${props.prefix}${money(props.total, props.currency)}`,
     };
+  },
+  template: /* HTML */ `<span
+      v-if="cheapest()"
+      class="best"
+      data-testid="price-mark"
+      >cheapest</span
+    ><span v-else class="delta" data-testid="price-mark">{{ delta() }}</span>`,
+};
+
+// A price and below it its mark, if a surcharge is given. A stale price shows
+// its age left of the price, as a button where `refresh` names the target.
+export const PriceBox = {
+  name: 'PriceBox',
+  components: { CardRefresh, PriceAge, PriceAmount, PriceMark },
+  props: {
+    surcharge: { type: Number, default: null },
+    total: Number,
+    currency: String,
+    stale: Boolean,
+    fetchedAt: String,
+    // See cardTarget.
+    refresh: Object,
+    was: Number,
   },
   template: /* HTML */ `
     <span class="pricebox">
       <span class="price-line"
-        ><price-age v-if="stale && !ageInMarks" :fetched-at="fetchedAt" /><span
-          class="total"
-          data-testid="price"
-          >{{ sum() }}</span
-        ></span
-      >
-      <span class="marks"
-        ><span v-if="cheapest()" class="best" data-testid="price-mark"
-          >cheapest</span
-        ><span v-else class="delta" data-testid="price-mark">{{ delta() }}</span
-        ><price-age v-if="stale && ageInMarks" :fetched-at="fetchedAt"
+        ><template v-if="stale"
+          ><card-refresh
+            v-if="refresh"
+            :target="refresh"
+            :fetched-at="fetchedAt" /><price-age
+            v-else
+            :fetched-at="fetchedAt" /></template
+        ><price-amount :total="total" :currency="currency" :was="was"
+      /></span>
+      <span v-if="surcharge !== null" class="marks"
+        ><price-mark :surcharge="surcharge" :currency="currency"
       /></span>
     </span>
   `,

@@ -35,18 +35,23 @@ def _content_id(*parts: object) -> str:
 
 
 def _option_id(flight: FlightOption, *, outbound: bool) -> str:
-    """The id of a flight from its direction, times, flights and price.
+    """The id of a flight from its direction and its identity.
 
-    The price is part of the id on purpose: a changed price is a different
-    offer, and an open selection falls back to the best row of its city.
+    The price is not part of the id, so an open selection stays with its
+    flight when the price changes (ADR 0010).
     """
-    return _content_id(
-        "out" if outbound else "ret",
-        flight.departure,
-        flight.arrival,
-        flight.signature,
-        flight.price,
-    )
+    return _content_id("out" if outbound else "ret", *flight.identity)
+
+
+def combination_id(outbound_id: str, return_id: str) -> str:
+    """The id of a round trip from the ids of its two flights."""
+    return _content_id(outbound_id, return_id)
+
+
+def cheapest_return(entries: list[dict]) -> dict | None:
+    """The return entry whose round trip gives an outbound flight its price
+    and its age, or None without a compatible return."""
+    return min(entries, key=lambda entry: entry["keys"]["price"], default=None)
 
 
 def _compatible_instants(arrival: int | None, departure: int | None) -> bool:
@@ -79,26 +84,29 @@ def oneway_results(
     for flight in ranked:
         option = flight.option
         flight_id = _option_id(option, outbound=True)
-        if flight_id not in options:
-            ranks[flight_id] = len(options)
-            options[flight_id] = {
-                **_option_payload(option, stale),
-                "booking_url": leg_url(option, settings),
-            }
+        ranks[flight_id] = len(options)
+        options[flight_id] = {
+            **_option_payload(option, stale),
+            "booking_url": leg_url(option, settings),
+        }
 
     cities: list[dict] = []
     for city in result.cities:
-        rows = {}
+        rows = []
         for flight in city.flights:
             option = flight.option
             flight_id = _option_id(option, outbound=True)
-            rows[flight_id] = {
-                "id": flight_id,
-                "date": flight.day.isoformat(),
-                "keys": _keys(round(option.price, 2), option.duration, option.stops),
-                "rank": ranks[flight_id],
-            }
-        best = next(iter(rows.values()))
+            rows.append(
+                {
+                    "id": flight_id,
+                    "date": flight.day.isoformat(),
+                    "keys": _keys(
+                        round(option.price, 2), option.duration, option.stops
+                    ),
+                    "rank": ranks[flight_id],
+                }
+            )
+        best = rows[0]
         cities.append(
             {
                 "key": city.city.key,
@@ -106,7 +114,7 @@ def oneway_results(
                 "country": city.city.country,
                 "best": best["keys"],
                 "rank": best["rank"],
-                "rows": list(rows.values()),
+                "rows": rows,
             }
         )
     return {
@@ -143,10 +151,9 @@ def confirmed_pairs(
     return [
         ConfirmedPair(
             pair,
-            _content_id(
+            combination_id(
                 _option_id(pair.out, outbound=True),
                 _option_id(pair.ret, outbound=False),
-                pair.total,
             ),
             _keys(
                 round(pair.total, 2),
@@ -214,8 +221,6 @@ class OutboundProjection:
         ids = []
         for flight in flights:
             flight_id = _option_id(flight, outbound=outbound)
-            if flight_id in ids:
-                continue
             ids.append(flight_id)
             self._flights[flight_id] = flight
             url = None
@@ -295,9 +300,7 @@ class OutboundProjection:
                 if entries
                 else None
             )
-            cheapest = min(
-                entries, key=lambda entry: entry["keys"]["price"], default=None
-            )
+            cheapest = cheapest_return(entries)
             outbound["trip_fetched_at"] = cheapest["fetched_at"] if cheapest else None
             outbound["trip_stale"] = cheapest["stale"] if cheapest else False
             outbound["rank"] = rank

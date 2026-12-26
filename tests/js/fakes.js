@@ -61,8 +61,25 @@ export async function searched(store, found = result(1, 'Rome'), id = 'aaaa') {
   }
 }
 
-// The jobs of a finished run, its deep searches and its market comparison:
-// the browser polls the run while one of them runs.
+// The jobs of a finished run, its deep searches, its refreshes and its market
+// comparison: the browser polls the run while one of them runs.
+
+// The job a refresh gets unless a test says otherwise.
+export const JOB = 'job-1';
+
+// The server's answer to the start of a job; a refresh reads its id there.
+export const started = (job = JOB, city = 'rome') =>
+  answer({ total: 2, job, cities: [city], skipped: [] }, 202);
+
+// What a poll of the run says about the refresh of a city.
+export const refreshState = (status, city = 'rome') => ({
+  status,
+  done: 0,
+  total: 2,
+  cities: [city],
+  skipped: [],
+  scope: 'city',
+});
 
 // Serves the jobs of the run RUN with mocked timers. Each poll of the run
 // waits in `polls`; `estimates` and `cancels` list the requests of a dialog
@@ -71,7 +88,7 @@ export function serveRun(
   t,
   {
     estimate = () => answer({ choices: [], markets: 1 }),
-    start = () => answer({ total: 2 }, 202),
+    start = () => started(),
     cancel = () => answer({ status: 'cancelling' }, 202),
   } = {},
 ) {
@@ -97,12 +114,13 @@ export function serveRun(
 // The answer to a poll of the run RUN with the state of its jobs.
 export function runState({
   actions = {},
+  refreshes = {},
   comparison = null,
   data = result(1, 'Rome'),
 }) {
   return answer({
     status: 'done',
-    result: { ...data, actions },
+    result: { ...data, actions, refreshes },
     comparison,
     warnings: [],
   });

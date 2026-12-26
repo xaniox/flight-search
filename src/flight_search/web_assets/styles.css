@@ -110,7 +110,8 @@ header .shell {
 }
 
 .brand,
-.price {
+.price,
+.price-alone .total {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
@@ -522,10 +523,6 @@ input {
   color: var(--green);
   font-size: 1.18rem;
   font-weight: 750;
-}
-
-.trip-heading .price {
-  margin-left: auto;
 }
 
 .trip-segments {
@@ -1173,11 +1170,20 @@ input[aria-invalid='true'] {
 }
 
 /* A selectable flight of `Outbound first`: the check box beside day and
-   price, route and ticket. */
+   price, marks, route and ticket. The button covers the whole grid and lends
+   its rows and columns, so the mark that refreshes the price stands beside
+   the button and yet in the row of the button's own marks. The first column
+   holds the edge of the button and the check box. */
+.flight-option {
+  display: grid;
+  grid-template: repeat(4, auto) / 29px minmax(0, 1fr) auto;
+  gap: 3px 10px;
+}
+
 .option {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  gap: 3px 10px;
+  grid-template: subgrid / subgrid;
+  grid-area: 1 / 1 / -1 / -1;
   text-align: left;
   width: 100%;
   background: var(--bg);
@@ -1187,7 +1193,7 @@ input[aria-invalid='true'] {
 }
 
 .option > :not(.check-box) {
-  grid-column: 2;
+  grid-column: 2 / -1;
 }
 
 .option:hover {
@@ -1547,6 +1553,67 @@ label.check input:checked::before,
   font-size: 1.12rem;
 }
 
+/* On a row of its own below the head, in which it follows the mark for the
+   keyboard; it pushes the cards down instead of covering them. */
+.refresh-question {
+  order: 1;
+  flex-basis: calc(100% + 8px);
+
+  /* Out of the head's padding, as wide as the cards. */
+  margin-inline: -4px;
+}
+
+.refresh-question > div {
+  display: grid;
+  gap: 8px;
+  max-width: 360px;
+  margin: 6px 0 10px auto;
+  padding: 12px 14px;
+  border: 1px solid var(--amber);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px var(--backdrop);
+  font-size: 0.9rem;
+}
+
+.refresh-question strong {
+  color: var(--text);
+  font-size: inherit;
+}
+
+.refresh-question .error {
+  color: var(--red);
+}
+
+.refresh-question .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (width <= 540px) {
+  .refresh-question > div {
+    max-width: none;
+  }
+}
+
+/* The placeholder of a price a refresh removed. */
+.gone-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 12px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+}
+
+.gone-price strong {
+  color: var(--text);
+}
+
 .trip-heading strong:first-child {
   color: var(--blue);
   font-size: 1.12rem;
@@ -1724,7 +1791,7 @@ label.check input:checked::before,
   white-space: nowrap;
 }
 
-.pricebox .total {
+.price-line .total {
   font-size: 1.05rem;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
@@ -1780,7 +1847,8 @@ label.check input:checked::before,
   white-space: nowrap;
 }
 
-.price-age svg {
+.age-icon {
+  flex: none;
   width: 0.8rem;
   height: 0.8rem;
   fill: none;
@@ -1789,17 +1857,223 @@ label.check input:checked::before,
   stroke-linecap: round;
 }
 
-.marks .price-age {
-  margin-top: 2px;
+/* The mark that refreshes stale prices is a .price-age as a button. */
+.stale-mark {
+  align-self: center;
+  cursor: pointer;
 }
 
-/* On a one-way card the age goes right before the price, both at the end. */
-.trip-heading > .price-age {
+.city-head .stale-mark {
+  line-height: 1.5;
+}
+
+.stale-mark:disabled {
+  cursor: default;
+}
+
+.stale-mark:not(:disabled):hover {
+  background: color-mix(in srgb, var(--amber) 22%, var(--amber-tint));
+}
+
+.stale-mark.pointed {
+  background: color-mix(in srgb, var(--amber) 30%, var(--amber-tint));
+  box-shadow:
+    inset 0 0 0 1px var(--amber),
+    0 0 0 2px color-mix(in srgb, var(--amber) 45%, transparent);
+}
+
+.stale-mark.busy {
+  border-style: dashed;
+}
+
+.stale-mark.busy svg {
+  animation: turn 1.2s linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stale-mark.busy svg {
+    animation: none;
+  }
+}
+
+.stale-mark .caret {
+  margin-left: 2px;
+  font-size: 0.6rem;
+}
+
+.card-refresh {
+  position: relative;
+  display: inline-flex;
+}
+
+/* A finger needs more room than the mark shows. */
+@media (pointer: coarse) {
+  .card-refresh > .stale-mark::after {
+    position: absolute;
+    inset: -8px;
+    content: '';
+  }
+}
+
+/* What a click on a card's mark does: left of the mark, so it covers neither
+   the price nor `cheapest`. */
+.refresh-hint {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  right: calc(100% + 8px);
+  transform: translateY(-50%);
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: 0 6px 20px var(--backdrop);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.option .price-line {
   margin-left: auto;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
-.trip-heading > .price-age + .price {
-  margin-left: 0;
+.option > .marks {
+  justify-self: end;
+  line-height: 1.2;
+}
+
+/* The row gap keeps them off the price. */
+.option .marks > * {
+  margin-top: 0;
+}
+
+/* Leaves the last column to the mark, as close as two marks stand. */
+.option:has(+ .card-refresh) > .marks {
+  grid-column: 2;
+  margin-right: -4px;
+}
+
+.flight-option > .card-refresh {
+  grid-area: 2 / 3;
+  align-self: center;
+
+  /* The edge of the button. */
+  margin-right: 11px;
+}
+
+/* In a selectable flight `cheapest` is left of the mark, so it hangs below. */
+.flight-option .refresh-hint {
+  top: calc(100% + 6px);
+  right: 0;
+  transform: none;
+}
+
+/* A row of its own in the card. */
+.refresh-hint.row {
+  position: static;
+  flex-basis: 100%;
+  transform: none;
+  border-color: var(--amber);
+  background: var(--amber-tint);
+  box-shadow: none;
+  white-space: normal;
+}
+
+.flight-option:has(> .refresh-hint) {
+  grid-template-rows: repeat(5, auto);
+}
+
+.flight-option > .refresh-hint {
+  grid-area: 5 / 1 / auto / -1;
+
+  /* Inside the edge of the button. */
+  margin: 3px 11px 11px;
+}
+
+/* The offer to refresh all cities, with a thicker border above the limit. */
+.refresh-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 16px;
+  padding: 9px 14px;
+  border: 1px solid var(--amber);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.refresh-all.over {
+  border-width: 2px;
+}
+
+.refresh-all .text {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 200px;
+}
+
+.refresh-all > .age-icon,
+.refresh-all .warning {
+  color: var(--amber);
+}
+
+.refresh-all > .age-icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.refresh-all .error {
+  color: var(--red);
+}
+
+.refresh-all button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+/* What a refresh changed, before the price. */
+.price-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.price-change .price-was {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.price-delta {
+  padding: 0 6px;
+  border: 1px solid currentcolor;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 0.864rem;
+}
+
+.price-delta.down {
+  color: var(--green);
+}
+
+.price-delta.up {
+  color: var(--text);
 }
 
 /* One column as wide as the section, never as its content: in WebKit an auto

@@ -276,29 +276,49 @@ def test_a_return_that_leaves_before_the_outbound_lands_is_no_combination(monkey
         assert answer.status_code == 404
 
 
-def test_an_option_id_follows_the_flight_and_its_price(monkeypatch):
-    """An open selection survives a new answer as long as its offer does
-    (ADR 0010); a flight Google lists twice is one option."""
+def test_an_option_id_follows_the_flight_whatever_its_price(monkeypatch):
+    """An open selection stays with its flight when a new answer changes the
+    price (ADR 0010)."""
 
     def ids(price):
         out = flight("10", "FRA-LIS", FRI, price=price)
         back = flight("20", "LIS-FRA", SUN)
-        google_offers(monkeypatch, out, out, back, back)
+        google_offers(monkeypatch, out, back)
         _, result = searched()
-        choices = result["outbound_choices"]
-        [group] = choices["outbound_groups"]
-        [listed] = group["options"]
-        assert len(choices["returns_by_outbound"][listed]) == 1
         outbound, returns = outbound_lists(result)["Lisbon", FRI.isoformat()]["10"]
         [pair] = result["pairs"]
         return outbound["id"], returns["20"]["id"], pair["id"]
 
-    out, back, pair = ids(100)
-    assert ids(100) == (out, back, pair)
-    dearer_out, same_back, dearer_pair = ids(120)
-    assert dearer_out != out
-    assert same_back == back
-    assert dearer_pair != pair
+    assert ids(100) == ids(120)
+
+
+@pytest.mark.parametrize("mode", ["oneway", "roundtrip"])
+def test_a_flight_listed_at_two_prices_is_one_offer_at_the_cheaper(monkeypatch, mode):
+    """Google may list one flight with two fares in the same answer. The lists
+    then name one price for it, whichever fare comes first."""
+    google_offers(
+        monkeypatch,
+        flight("10", "FRA-LIS", FRI, price=120),
+        flight("10", "FRA-LIS", FRI, price=100),
+        flight("20", "LIS-FRA", SUN, price=60),
+        flight("20", "LIS-FRA", SUN, price=80),
+    )
+
+    _, result = searched(mode=mode)
+
+    if mode == "oneway":
+        [city] = result["cities"]
+        assert [row["keys"]["price"] for row in city["rows"]] == [100]
+        assert [option["price"] for option in result["options"].values()] == [100]
+        return
+    choices = result["outbound_choices"]
+    assert sorted(option["price"] for option in choices["options"].values()) == [
+        60,
+        100,
+    ]
+    [returns] = choices["returns_by_outbound"].values()
+    assert [entry["keys"]["price"] for entry in returns] == [160]
+    assert [pair["total"] for pair in result["pairs"]] == [160]
 
 
 def test_prices_that_look_equal_are_equal_to_the_browser(monkeypatch):

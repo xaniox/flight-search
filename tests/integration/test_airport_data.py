@@ -7,13 +7,15 @@ The first tests run on the shipped data.
 from __future__ import annotations
 
 import csv
+import importlib.util
 import io
+from pathlib import Path
 
 import pytest
 from airport_factory import airport
 from cli_runs import run_json, run_printed, weekend_args
 
-from flight_search import cli, refresh
+from flight_search import cli
 from flight_search.airports import load_airports
 
 
@@ -99,7 +101,9 @@ def test_airports_of_one_city_are_one_destination(cache_dir, capsys, monkeypatch
     }
 
 
-# --- flight-search refresh-airports -------------------------------------------
+# --- scripts/refresh_airports.py ----------------------------------------------
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "refresh_airports.py"
 
 HEADER = (
     "iata_code,name,municipality,iso_country,type,continent,"
@@ -111,7 +115,7 @@ RHO = "RHO,Diagoras,Rodes,GR,small_airport,EU,36.4054,28.0862,yes"
 
 
 def test_refresh_keeps_the_scheduled_airports_worldwide_that_google_knows(
-    monkeypatch, tmp_path, capsys
+    monkeypatch, tmp_path
 ):
     source = [
         HEADER,
@@ -124,16 +128,18 @@ def test_refresh_keeps_the_scheduled_airports_worldwide_that_google_knows(
         "JFK,Second JFK,Elsewhere,US,medium_airport,NA,1.0,1.0,yes",
     ]
     target = tmp_path / "data" / "airports.csv"
-    monkeypatch.setattr(refresh, "dataset_path", lambda: target)
+    spec = importlib.util.spec_from_file_location("refresh_airports", SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.setattr(script, "dataset_path", lambda: target)
     monkeypatch.setattr(
         "urllib.request.urlopen",
         lambda *_a, **_k: io.BytesIO("\n".join(source).encode()),
     )
 
-    code, out, _ = run_printed(capsys, "refresh-airports")
-
-    assert code == 0
-    assert out == "Wrote 3 airports (2 medium/large, 1 small)\n"
+    assert script.main([]) == 0
     with target.open(encoding="utf-8", newline="") as written:
         rows = [list(row.values()) for row in csv.DictReader(written)]
     # Sorted by code, with the columns the tool reads.

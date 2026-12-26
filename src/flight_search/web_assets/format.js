@@ -129,6 +129,11 @@ export function dateRange(first, last) {
 export const flightNumbers = (option) =>
   option.legs.map((leg) => `${leg.airline}${leg.flight_number}`).join(', ');
 
+const listFormat = new Intl.ListFormat(locale);
+
+// `Rome`, `Rome and Lisbon`, `Rome, Barcelona and Lisbon`.
+export const listText = (items) => listFormat.format(items);
+
 export function countLabel(size, single, plural) {
   return `${size} ${size === 1 ? single : plural}`;
 }
@@ -201,6 +206,10 @@ export function cachedTime(fetchedAt, timeZone) {
   const month = months[Number(parts.month) - 1];
   return `${Number(parts.day)} ${month} ${parts.hour}:${parts.minute}`;
 }
+
+// The title of a stale price's mark.
+export const staleTitle = (fetchedAt) =>
+  `Price cached ${cachedTime(fetchedAt)} — may have changed`;
 
 // What a screen reader hears of a stale price, with its long age and the
 // cached time: `Price from 2 days ago, cached 8 Dec 14:32, may have changed`.

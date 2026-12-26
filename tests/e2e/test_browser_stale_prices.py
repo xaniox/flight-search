@@ -22,8 +22,9 @@ from outbound_first_page import (
     outbound_ids_in_order,
     return_cards,
 )
-from page_helpers import attribute, open_app, submit_button
+from page_helpers import attribute
 from playwright.sync_api import Locator, Page, expect
+from refresh_page import CACHED_TIME
 from results_page import (
     COMPLETE_PAIRS,
     SEARCH_RESULTS,
@@ -34,28 +35,19 @@ from results_page import (
     last_result,
     open_combinations,
     run_data,
+    search,
     shown_pair,
 )
 
-# A day and a clock time, as the cached time reads in the pill's title.
-CACHED_TIME = re.compile(r"\b\d{1,2} [A-Z][a-z]{2} \d{2}:\d{2}\b")
 # What a screen reader adds to the name of a stale price's control.
-STALE_NAME = re.compile(rf"Price from 2 days ago, cached {CACHED_TIME.pattern}")
+STALE_NAME = re.compile(rf"Price from 2 days ago, cached {CACHED_TIME}")
+# The name of the age of a card, which is the button that refreshes it.
+REFRESH_NAME = re.compile(rf"^{STALE_NAME.pattern}, may have changed, refresh$")
 
 
 @pytest.fixture
 def app_options(tmp_path):
     return {"cache_enabled": True, "cache_dir": tmp_path / "cache"}
-
-
-def finished_search(page: Page, app_url: str, oneway: bool = False) -> None:
-    """Load the app, search and wait for the end of the run: the results of a
-    freshly loaded page show only then."""
-    open_app(page, app_url)
-    if oneway:
-        page.get_by_role("button", name="One-way").click()
-    submit_button(page).click()
-    expect(area(page, SEARCH_RESULTS)).to_be_visible(timeout=15_000)
 
 
 def shown_cards(cards: Locator) -> list[Locator]:
@@ -64,17 +56,35 @@ def shown_cards(cards: Locator) -> list[Locator]:
     return cards.all()
 
 
-def assert_marked(cards: list[Locator], stale: list[bool]) -> None:
-    """Each card shows the age pill exactly where ``stale`` says."""
+def with_marks(rows: Locator) -> list[Locator]:
+    """Each shown row of ``Outbound first`` with the age beside it: the row is a
+    button, which cannot hold another one."""
+    return [row.locator("..") for row in rows.all()]
+
+
+def assert_marked(
+    cards: list[Locator], stale: list[bool], *, refreshable: bool = True
+) -> None:
+    """Each card shows the age pill exactly where ``stale`` says, as a button
+    or, in a combination of a date pair, as text."""
     for card, marked in zip(cards, stale, strict=True):
         # Without the pills in the closed list of a pair's combinations.
-        pill = card.get_by_title(CACHED_TIME).filter(visible=True)
+        pill = card.get_by_title(re.compile(CACHED_TIME)).filter(visible=True)
+        if refreshable:
+            pill = pill.or_(card.get_by_role("button", name=REFRESH_NAME))
         expect(pill).to_have_count(1 if marked else 0)
         if marked:
             expect(pill).to_have_text("2d ago")
-            expect(pill).to_have_attribute(
-                "aria-label", re.compile(rf"2 days ago, cached {CACHED_TIME.pattern}")
-            )
+            # The clock before it; without its style it has no size.
+            expect(pill.locator("svg")).to_be_visible()
+            if refreshable:
+                expect(pill).to_have_role("button")
+                expect(pill).to_have_accessible_name(REFRESH_NAME)
+            else:
+                expect(pill).to_have_attribute(
+                    "aria-label",
+                    re.compile(rf"2 days ago, cached {CACHED_TIME}"),
+                )
 
 
 def trip_stale(data: dict, card: Locator) -> bool:
@@ -86,10 +96,10 @@ def trip_stale(data: dict, card: Locator) -> bool:
 def with_aged_start(page: Page, app_url: str, app_options: dict) -> dict:
     """Search twice with the first day's outbound fetches aged in between,
     and return the run data of the second search."""
-    finished_search(page, app_url)
+    search(page, app_url)
     start = last_result(page)[1]["query"]["start"]
     age(app_options["cache_dir"], direction="out", day=start)
-    finished_search(page, app_url)
+    search(page, app_url)
     return run_data(page)
 
 
@@ -109,7 +119,7 @@ def test_round_trip_cards_show_the_age_of_a_stale_price(
     ids = outbound_ids_in_order(page)
     trips = [data["options"][option_id]["trip_stale"] for option_id in ids]
     assert set(trips) == {True, False}
-    assert_marked(outbound_cards(page).all(), trips)
+    assert_marked(with_marks(outbound_cards(page)), trips)
 
     # The returns of the first stale and of the first fresh outbound.
     for marked in (True, False):
@@ -117,7 +127,7 @@ def test_round_trip_cards_show_the_age_of_a_stale_price(
         outbound_cards(page).nth(index).click()
         entries = data["returns"][ids[index]]
         expect(return_cards(page)).to_have_count(len(entries))
-        assert_marked(return_cards(page).all(), [e["stale"] for e in entries])
+        assert_marked(with_marks(return_cards(page)), [e["stale"] for e in entries])
 
 
 def test_each_combination_of_a_date_pair_shows_the_age_of_its_stale_price(
@@ -134,7 +144,7 @@ def test_each_combination_of_a_date_pair_shows_the_age_of_its_stale_price(
             # A click shows the combination in the card and its link.
             button.click()
             stale.append(trip_stale(data, card))
-            assert_marked([button], stale[-1:])
+            assert_marked([button], stale[-1:], refreshable=False)
             if stale[-1]:
                 expect(button).to_have_accessible_name(STALE_NAME)
             else:
@@ -147,14 +157,14 @@ def test_each_combination_of_a_date_pair_shows_the_age_of_its_stale_price(
 def test_a_oneway_card_shows_the_age_of_its_own_stale_flight(
     page: Page, app_url: str, app_options: dict
 ):
-    finished_search(page, app_url, oneway=True)
+    search(page, app_url, oneway=True)
     cards = flight_cards(area(page, SEARCH_RESULTS))
     # A one-way card is named by its day.
     stale_day = attribute(shown_cards(cards)[0], "aria-label")
     day = datetime.strptime(stale_day, "%d %b %Y").date().isoformat()
     age(app_options["cache_dir"], direction="out", day=day)
 
-    finished_search(page, app_url, oneway=True)
+    search(page, app_url, oneway=True)
 
     shown = shown_cards(cards)
     stale = [attribute(card, "aria-label") == stale_day for card in shown]

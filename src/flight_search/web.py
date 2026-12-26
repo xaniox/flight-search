@@ -6,12 +6,12 @@ import importlib.metadata
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Event, Lock, Thread
 from time import monotonic
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from flask import Flask, jsonify, redirect, request
@@ -20,7 +20,7 @@ from werkzeug.exceptions import RequestEntityTooLarge, SecurityError
 from flight_search import fli_api, market_compare, oneway, roundtrip, search_setup
 from flight_search import store as flight_store
 from flight_search.airports import AirportDataError, load_airports
-from flight_search.combine import StaleCheck
+from flight_search.combine import StaleCheck, never_stale
 from flight_search.config import Region, SearchSettings
 from flight_search.deep_search import (
     DeepSearchError,
@@ -39,6 +39,14 @@ from flight_search.oneway import (
     prepare_oneway,
     run_oneway,
 )
+from flight_search.refresh import (
+    PriceChanges,
+    PriceMarks,
+    RefreshError,
+    RefreshJob,
+    UnknownCard,
+    plan_refresh,
+)
 from flight_search.result_view import build_oneway_view, build_roundtrip_matrix
 from flight_search.roundtrip import RoundtripPlan, RoundtripQuery, prepare_roundtrip
 from flight_search.search import FetchFailed, SearchResult, run_search
@@ -49,6 +57,7 @@ from flight_search.store import (
     DEFAULT_STALE_AFTER,
     DurationError,
     FlightStore,
+    LegQuery,
     StoreError,
     parse_cache_ttl,
     parse_stale_after,
@@ -84,6 +93,9 @@ _ROUNDTRIP_FIELDS = _INT_FIELDS | {
 }
 
 
+JobKind = Literal["actions", "refreshes"]
+
+
 class _SearchRun:
     """Thread-safe progress and terminal outcome for one search."""
 
@@ -93,6 +105,8 @@ class _SearchRun:
         mode: str,
         per_city: int,
         max_requests: int,
+        refreshable: bool,
+        stale_after_seconds: int,
     ) -> None:
         self._lock = Lock()
         self.loading = Lock()
@@ -101,8 +115,21 @@ class _SearchRun:
         self.mode = mode
         self.per_city = per_city
         self.max_requests = max_requests
-        self._actions: dict[str, dict] = {}
-        self._action_cancels: dict[str, Event] = {}
+        self.refreshable = refreshable
+        self.stale_after_seconds = stale_after_seconds
+        # The jobs that change the flights of cities, by the field of the result
+        # that shows them: deep searches by city, refreshes by an id.
+        self._jobs: dict[JobKind, dict[str, dict]] = {"actions": {}, "refreshes": {}}
+        # The cancel event of each running one, also by the cities it holds.
+        self._cancels: dict[tuple[JobKind, str], Event] = {}
+        self._held: dict[str, Event] = {}
+        # One lock per query of a refresh: see ``turn``.
+        self._turns: dict[LegQuery, Lock] = {}
+        # What a refresh changed; read and replaced under ``loading``.
+        self.marks = PriceMarks()
+        # The check behind the stale marks of the shown result. A refresh plans
+        # with it, so it asks for the marked prices, also in a page left open.
+        self.stale: StaleCheck = never_stale
         self.comparison: dict[str, Any] | None = None
         self._comparison_cancel: Event | None = None
         self.result: SearchResult | OnewayResult | None = None
@@ -160,52 +187,91 @@ class _SearchRun:
             self._outbound = outbound
             self.result = result_source
 
-    def begin_action(self, city_key: str, total: int) -> Event | None:
-        """Mark a deep search of the city as running; None if one runs already."""
+    def turn(self, query: LegQuery) -> Lock:
+        """The lock a refresh holds while it fetches ``query``. Cities can share
+        a one-way batch, and their refreshes run at the same time."""
         with self._lock:
-            if self._actions.get(city_key, {}).get("status") == "running":
+            return self._turns.setdefault(query, Lock())
+
+    def held(self) -> frozenset[str]:
+        """The cities a deep search or a refresh holds."""
+        with self._lock:
+            return frozenset(self._held)
+
+    def begin_job(
+        self, kind: JobKind, key: str, holds: Sequence[str], total: int, **fields
+    ) -> Event | None:
+        """Mark a job as running that ``holds`` these cities, all or, while
+        another job holds one, none; then it returns None. ``fields`` join its
+        state."""
+        with self._lock:
+            if any(city in self._held for city in holds):
                 return None
-            cancel = Event()
-            self._actions[city_key] = {"status": "running", "done": 0, "total": total}
-            self._action_cancels[city_key] = cancel
+            cancel = self._cancels[kind, key] = Event()
+            self._held.update(dict.fromkeys(holds, cancel))
+            self._jobs[kind][key] = {
+                "status": "running",
+                "done": 0,
+                "total": total,
+                **fields,
+            }
             return cancel
 
-    def action_progress(self, city_key: str, done: int) -> None:
+    def job_progress(self, kind: JobKind, key: str, done: int) -> None:
         with self._lock:
-            self._actions[city_key]["done"] = done
+            self._jobs[kind][key]["done"] = done
 
-    def cancel_action(self, city_key: str) -> bool:
+    def cancel_job(self, kind: JobKind, key: str) -> bool:
+        """Ask a running job to stop; False when it is not running."""
         with self._lock:
-            if self._actions.get(city_key, {}).get("status") != "running":
-                return False
-            self._action_cancels[city_key].set()
-            return True
+            cancel = self._cancels.get((kind, key))
+            if cancel is not None:
+                cancel.set()
+            return cancel is not None
 
-    def end_action(
+    def end_job(
         self,
-        city_key: str,
+        kind: JobKind,
+        key: str,
         status: str,
         merged=None,
         payload: dict | None = None,
         outbound: OutboundProjection | None = None,
+        *,
         error: str | None = None,
         warnings: tuple[str, ...] | None = None,
+        **fields,
     ) -> None:
-        """Publish the merged result together with the final state of the job."""
+        """Publish the merged result together with the final state of the job,
+        which releases its cities."""
         with self._lock:
-            action = {**self._actions[city_key], "status": status}
+            job = {**self._jobs[kind][key], "status": status, **fields}
             if error is not None:
-                action["error"] = error
+                job["error"] = error
             if payload is not None:
-                before = _city_row_ids(self._state["result"], city_key)
-                action["new"] = len(_city_row_ids(payload, city_key) - before)
-                self._stamp_result(payload)
-                self._state = {**self._state, "result": payload}
-                if warnings is not None:
-                    self._state["warnings"] = warnings
-                self._outbound = outbound
-                self.result = merged
-            self._actions[city_key] = action
+                self._publish(merged, payload, outbound, warnings)
+            self._jobs[kind][key] = job
+            cancel = self._cancels.pop((kind, key))
+            self._held = {
+                city: holder
+                for city, holder in self._held.items()
+                if holder is not cancel
+            }
+
+    def _publish(
+        self,
+        merged,
+        payload: dict,
+        outbound: OutboundProjection | None,
+        warnings: tuple[str, ...] | None,
+    ) -> None:
+        """Show a job's result as a new revision; the caller holds the lock."""
+        self._stamp_result(payload)
+        self._state = {**self._state, "result": payload}
+        if warnings is not None:
+            self._state["warnings"] = warnings
+        self._outbound = outbound
+        self.result = merged
 
     def begin_comparison(
         self,
@@ -315,7 +381,14 @@ class _SearchRun:
 
     def _stamp_result(self, payload: dict) -> None:
         self._revision += 1
-        payload.update(revision=self._revision, mode=self.mode, query=self.query)
+        payload.update(
+            revision=self._revision,
+            mode=self.mode,
+            query=self.query,
+            refreshable=self.refreshable,
+            stale_after_seconds=self.stale_after_seconds,
+            max_requests=self.max_requests,
+        )
 
     def booking_url(self, outbound_id: str, return_id: str) -> str | None:
         with self._lock:
@@ -330,8 +403,9 @@ class _SearchRun:
             if "result" in state:
                 state["result"] = {
                     **state["result"],
-                    "actions": {
-                        key: action.copy() for key, action in self._actions.items()
+                    **{
+                        kind: {key: job.copy() for key, job in jobs.items()}
+                        for kind, jobs in self._jobs.items()
                     },
                 }
             if self.comparison is not None:
@@ -349,6 +423,12 @@ def _city_row_ids(payload: dict, city_key: str) -> set[str]:
         if city["key"] == city_key
         for row in city["rows"]
     }
+
+
+def _job_warnings(result: SearchResult | OnewayResult) -> tuple[str, ...] | None:
+    """The warnings a job's merged result shows; None keeps those of the search,
+    as a round trip does."""
+    return _oneway_warnings(result) if isinstance(result, OnewayResult) else None
 
 
 def _oneway_warnings(result: OnewayResult) -> tuple[str, ...]:
@@ -382,6 +462,30 @@ def _result_payload(
     return payload, outbound
 
 
+def _payload(
+    run: _SearchRun, result: SearchResult | OnewayResult, stale: StaleCheck
+) -> tuple[dict, OutboundProjection | None]:
+    """The browser payload of a result of the run, also after a job's merge."""
+    payload, outbound = _unmarked_payload(run, result, stale)
+    run.stale = stale
+    run.marks.annotate(payload)
+    return payload, outbound
+
+
+def _unmarked_payload(
+    run: _SearchRun, result: SearchResult | OnewayResult, stale: StaleCheck
+) -> tuple[dict, OutboundProjection | None]:
+    if isinstance(run.plan, OnewayPlan):
+        # a one-way plan gives one-way results
+        assert isinstance(result, OnewayResult)
+        view = build_oneway_view(
+            result, plan=run.plan, per_city=run.per_city, stale=stale
+        )
+        return view, None
+    assert isinstance(result, SearchResult)
+    return _result_payload(result, run.plan, stale)
+
+
 def _city_name(payload: dict, city_key: str) -> str:
     return next(
         (city["name"] for city in payload["cities"] if city["key"] == city_key),
@@ -398,12 +502,22 @@ def _plan_settings(plan: RoundtripPlan | OnewayPlan) -> SearchSettings:
     return plan.settings if isinstance(plan, OnewayPlan) else plan.request.settings
 
 
-def _close_quietly(store: FlightStore) -> None:
-    """Close a job's store where another error or state is the answer already."""
+def _close_store(store: FlightStore) -> str | None:
+    """Close a job's store; the error of a failing close, if there is one.
+
+    What the job fetched is kept (ADR 0009), and where another error or state is
+    the answer already, the caller ignores it.
+    """
     try:
         store.close()
-    except Exception:
+    except Exception as exc:
         logger.exception("Closing the cache failed")
+        return _error_text(exc)
+    return None
+
+
+def _error_text(exc: BaseException) -> str:
+    return str(exc) or type(exc).__name__
 
 
 def _estimated_seconds(vendor_requests: int) -> int:
@@ -423,9 +537,23 @@ def _flag(value: object) -> bool:
     return value in (True, 1, "1", "true", "True", "on", "yes")
 
 
+# Why a city takes no further job: both kinds change its flights (ADR 0009).
+CITY_BUSY = "A deep search or refresh of this city is running."
+
 # The adult range Google Flights accepts for one booking.
 MIN_ADULTS = 1
 MAX_ADULTS = 9
+
+
+def _card_ids(value: object) -> tuple[str, ...]:
+    """The ids of a refreshed card: one, or those of its two flights."""
+    if (
+        isinstance(value, list)
+        and len(value) in (1, 2)
+        and all(isinstance(card_id, str) for card_id in value)
+    ):
+        return tuple(value)
+    raise RefreshError("Name the card by its id or those of its two flights.")
 
 
 def _adults_field(value: object, default: int) -> int:
@@ -739,13 +867,16 @@ def create_app(
             )
         return jsonify(version=version, settings=server_settings, providers=rows)
 
-    def open_resources() -> tuple[FlightStore, RequestBudget]:
+    def open_resources(
+        max_age: timedelta | None = None,
+    ) -> tuple[FlightStore, RequestBudget]:
         """The store and an unlimited budget of one job; each job opens its own."""
         return search_setup.create_search_resources(
             cache_dir=cache_dir,
             cache_ttl=cache_ttl,
             cache_enabled=cache_enabled,
             request_limit=None,
+            max_age=max_age,
         )
 
     def job_fallbacks(cache: FlightStore) -> Fallbacks | None:
@@ -827,6 +958,8 @@ def create_app(
             mode,
             max(1, query.per_city),
             query.max_requests,
+            cache_on,
+            int(stale_age.total_seconds()),
         )
         with runs_lock:
             runs[search_id] = run
@@ -846,13 +979,13 @@ def create_app(
                     # closes before the run shows its end; a failing close
                     # keeps the end the run reached (docs/architecture.md,
                     # Browser search with polling).
-                    _close_quietly(cache)
+                    _close_store(cache)
                 run.finish(**ending)
             except SearchCancelled:
                 run.finish(status="cancelled")
             except Exception as exc:
                 logger.exception("Browser search failed")
-                run.finish(status="error", error=str(exc) or type(exc).__name__)
+                run.finish(status="error", error=_error_text(exc))
 
         def execute_oneway(plan: OnewayPlan) -> dict[str, Any]:
             started = monotonic()
@@ -891,11 +1024,10 @@ def create_app(
                 cache.stats.writes,
                 len(result.failures),
             )
+            payload, _ = _payload(run, result, stale())
             return {
                 "status": "done",
-                "result": build_oneway_view(
-                    result, plan=plan, per_city=run.per_city, stale=stale()
-                ),
+                "result": payload,
                 "result_source": result,
                 "warnings": warnings,
             }
@@ -924,7 +1056,7 @@ def create_app(
                 cancel=run.cancel,
                 fallbacks=fallbacks,
             )
-            results, outbound = _result_payload(result, plan, stale())
+            results, outbound = _payload(run, result, stale())
             # The warnings of the plan went with the estimate (ADR 0016,
             # decision 5); the status keeps those of failed requests.
             failures = run.snapshot().get("discovery_failures", 0)
@@ -975,6 +1107,22 @@ def create_app(
             return jsonify(error="Search not found."), 404
         status = run.request_cancel()
         return jsonify(status=status), 202 if status == "cancelling" else 200
+
+    def cancel_job(
+        search_id: str, cancel: Callable[[_SearchRun], bool], not_running: str
+    ):
+        """The answer to a request to cancel a job of a finished search."""
+        if not same_origin():
+            return jsonify(
+                error="Cancel requests must come from the local flight-search page."
+            ), 403
+        with runs_lock:
+            run = runs.get(search_id)
+        if run is None:
+            return jsonify(error="Search not found."), 404
+        if not cancel(run):
+            return jsonify(error=not_running), 409
+        return jsonify(status="cancelling"), 202
 
     def finished_run(search_id: str):
         """The finished run of a search, or the error answer for it."""
@@ -1178,7 +1326,7 @@ def create_app(
                     logger.exception("Market comparison failed")
                     run.settle_comparison()
                     status = "error"
-                    error = str(exc) or type(exc).__name__
+                    error = _error_text(exc)
                     # The job owns its results: what it accepted before the
                     # error, a confirmed outbound of an unfinished market too.
                     results = list(job.observed_results()) if job else []
@@ -1209,7 +1357,7 @@ def create_app(
                     logger.exception("Market comparison finalisation failed")
                     # Browser and history both end as error.
                     status = "error"
-                    error = str(exc) or type(exc).__name__
+                    error = _error_text(exc)
                     payload = {
                         "status": "error",
                         "phase": "done",
@@ -1235,11 +1383,11 @@ def create_app(
                 # closes before the comparison shows its end. A failing close
                 # is only logged: the browser keeps the status of the stored
                 # head.
-                _close_quietly(history)
+                _close_store(history)
                 run.comparison_finish(payload)
             finally:
                 # Closed already unless the job broke off before its end.
-                _close_quietly(history)
+                _close_store(history)
                 release_slot()
 
         try:
@@ -1250,13 +1398,13 @@ def create_app(
             ).start()
         except Exception as exc:
             logger.exception("Market comparison could not start")
-            _close_quietly(history)
+            _close_store(history)
             run.settle_comparison()
             run.comparison_finish(
                 {
                     "status": "error",
                     "phase": "done",
-                    "error": str(exc) or type(exc).__name__,
+                    "error": _error_text(exc),
                     "winner": None,
                     "current": settings.country,
                 }
@@ -1279,17 +1427,11 @@ def create_app(
 
     @app.post("/api/searches/<search_id>/market-comparison/cancel")
     def cancel_market_comparison(search_id: str):
-        if not same_origin():
-            return jsonify(
-                error="Cancel requests must come from the local flight-search page."
-            ), 403
-        with runs_lock:
-            run = runs.get(search_id)
-        if run is None:
-            return jsonify(error="Search not found."), 404
-        if not run.cancel_comparison():
-            return jsonify(error="No market comparison is running."), 409
-        return jsonify(status="cancelling"), 202
+        return cancel_job(
+            search_id,
+            _SearchRun.cancel_comparison,
+            "No market comparison is running.",
+        )
 
     @app.get("/api/searches/<search_id>/cities/<path:city_key>/deep-search")
     def deep_search_estimate(search_id: str, city_key: str):
@@ -1344,10 +1486,10 @@ def create_app(
             cache, budget = open_resources()
         except StoreError as exc:
             return jsonify(error=str(exc)), 500
-        cancel = run.begin_action(city_key, job.requests)
+        cancel = run.begin_job("actions", city_key, [city_key], job.requests)
         if cancel is None:
             cache.close()
-            return jsonify(error="A deep search of this city is running."), 409
+            return jsonify(error=CITY_BUSY), 409
         fallbacks = job_fallbacks(cache)
 
         def execute() -> None:
@@ -1357,7 +1499,7 @@ def create_app(
             def progress(count: int) -> None:
                 nonlocal done
                 done = count
-                run.action_progress(city_key, count)
+                run.job_progress("actions", city_key, count)
 
             try:
                 try:
@@ -1373,32 +1515,16 @@ def create_app(
                     # Like a cancel, a failed fetch keeps what came before it.
                     logger.exception("Deep search failed")
                     fetched = exc.options
-                    cause = exc.__cause__
-                    error = str(cause) or type(cause).__name__
+                    error = _error_text(exc.__cause__ or exc)
                 finally:
                     # A finished job holds no connection (ADR 0009), so the
                     # store closes before the deep search shows its end.
-                    try:
-                        cache.close()
-                    except Exception as exc:
-                        # What it fetched is kept (ADR 0009) and an earlier
-                        # error stays the answer.
-                        logger.exception("Closing the cache failed")
-                        if error is None:
-                            error = str(exc) or type(exc).__name__
+                    # An earlier error stays the answer.
+                    closing = _close_store(cache)
+                    error = error or closing
                 with run.loading:
                     merged = job.merge(run.result, fetched)
-                    warnings = None
-                    if isinstance(run.plan, OnewayPlan):
-                        # a one-way plan plans a one-way deep search
-                        assert isinstance(merged, OnewayResult)
-                        payload = build_oneway_view(
-                            merged, plan=run.plan, per_city=run.per_city, stale=stale()
-                        )
-                        outbound = None
-                        warnings = _oneway_warnings(merged)
-                    else:
-                        payload, outbound = _result_payload(merged, run.plan, stale())
+                    payload, outbound = _payload(run, merged, stale())
                     logger.debug(
                         "Deep search %s for %s loaded · requests: %d",
                         fields["kind"],
@@ -1412,19 +1538,22 @@ def create_app(
                         status = "cancelled"
                     else:
                         status = "done"
-                    run.end_action(
+                    before = _city_row_ids(run.snapshot()["result"], city_key)
+                    run.end_job(
+                        "actions",
                         city_key,
                         status,
                         merged,
                         payload,
                         outbound,
                         error=error,
-                        warnings=warnings,
+                        warnings=_job_warnings(merged),
+                        new=len(_city_row_ids(payload, city_key) - before),
                     )
             except Exception as exc:
                 log_fallback_summary(fallbacks, logger)
                 logger.exception("Deep search failed")
-                run.end_action(city_key, "error", error=str(exc) or type(exc).__name__)
+                run.end_job("actions", city_key, "error", error=_error_text(exc))
 
         Thread(
             target=execute, name=f"deep-search-{search_id[:8]}-{city_key}", daemon=True
@@ -1433,17 +1562,182 @@ def create_app(
 
     @app.post("/api/searches/<search_id>/cities/<path:city_key>/deep-search/cancel")
     def cancel_deep_search(search_id: str, city_key: str):
+        return cancel_job(
+            search_id,
+            lambda run: run.cancel_job("actions", city_key),
+            "No deep search of this city is running.",
+        )
+
+    def planned_refresh(
+        search_id: str, fields: Mapping[str, Any], *, skip_busy: bool = False
+    ):
+        """The run, the planned refresh and its open store and budget, or the
+        error answer; without an error the caller closes the store."""
+        run, failure = finished_run(search_id)
+        if failure:
+            return None, failure
+        if not run.refreshable:
+            # A refresh reads its answers back from the cache.
+            return None, (jsonify(error="Without the cache nothing is refreshed."), 409)
+        try:
+            cache, budget = open_resources(max_age=stale_age)
+            try:
+                scope = fields.get("scope")
+                job = plan_refresh(
+                    run.result,
+                    run.plan,
+                    scope,
+                    city_key=fields.get("city"),
+                    ids=_card_ids(fields.get("ids")) if scope == "card" else (),
+                    busy=run.held() if skip_busy else (),
+                    stale=run.stale,
+                    cache=cache,
+                )
+            except Exception:
+                _close_store(cache)
+                raise
+        except UnknownCity:
+            return None, (jsonify(error="City not found."), 404)
+        except UnknownCard as exc:
+            return None, (jsonify(error=str(exc)), 404)
+        except RefreshError as exc:
+            return None, (jsonify(error=str(exc)), 400)
+        except StoreError as exc:
+            return None, (jsonify(error=str(exc)), 500)
+        return (run, job, cache, budget), None
+
+    @app.get("/api/searches/<search_id>/refresh")
+    def refresh_estimate(search_id: str):
+        query = request.args
+        # An address names a card by its id or by its two flights.
+        names = ("id",) if "id" in query else ("outbound", "return")
+        ids = [query.get(name) for name in names]
+        planned, failure = planned_refresh(search_id, {**query, "ids": ids})
+        if failure:
+            return failure
+        run, job, cache, _ = planned
+        _close_store(cache)
+        return jsonify(
+            requests=job.requests, over_limit=job.requests > run.max_requests
+        )
+
+    @app.post("/api/searches/<search_id>/refresh")
+    def start_refresh(search_id: str):
         if not same_origin():
             return jsonify(
-                error="Cancel requests must come from the local flight-search page."
+                error="Refreshes must start from the local flight-search page."
             ), 403
-        with runs_lock:
-            run = runs.get(search_id)
-        if run is None:
-            return jsonify(error="Search not found."), 404
-        if not run.cancel_action(city_key):
-            return jsonify(error="No deep search of this city is running."), 409
-        return jsonify(status="cancelling"), 202
+        fields = request.get_json(silent=True)
+        if not isinstance(fields, dict):
+            return jsonify(error="Send a JSON object with the refresh fields."), 400
+        planned, failure = planned_refresh(search_id, fields, skip_busy=True)
+        if failure:
+            return failure
+        run, job, cache, budget = planned
+        if not job.cities:
+            _close_store(cache)
+            error = CITY_BUSY if job.skipped else "Nothing to refresh."
+            return jsonify(error=error), 409
+        job_id = uuid4().hex
+        cities = [city.key for city in job.cities]
+        cancel = run.begin_job(
+            "refreshes",
+            job_id,
+            cities,
+            job.requests,
+            scope=job.scope,
+            cities=cities,
+            skipped=list(job.skipped),
+        )
+        if cancel is None:
+            _close_store(cache)
+            return jsonify(error=CITY_BUSY), 409
+        Thread(
+            target=execute_refresh,
+            args=(run, job_id, job, cache, budget, cancel),
+            name=f"refresh-{search_id[:8]}-{job_id}",
+            daemon=True,
+        ).start()
+        return jsonify(job=job_id, total=job.requests, cities=cities), 202
+
+    def execute_refresh(
+        run: _SearchRun,
+        job_id: str,
+        job: RefreshJob,
+        cache: FlightStore,
+        budget: RequestBudget,
+        cancel: Event,
+    ) -> None:
+        """Fetch, then build and publish the result; ends the job in any case."""
+        fallbacks = None
+
+        def summary(changes: PriceChanges) -> dict[str, int]:
+            paid = sum(fallbacks.requested.values()) if fallbacks else 0
+            return {**asdict(changes), "requests": budget.used, "paid": paid}
+
+        try:
+            try:
+                fallbacks = job_fallbacks(cache)
+                fetched = job.run(
+                    cache=cache,
+                    budget=budget,
+                    fallbacks=fallbacks,
+                    cancel=cancel,
+                    progress=lambda done: run.job_progress("refreshes", job_id, done),
+                    turn=run.turn,
+                )
+            finally:
+                # A finished job holds no connection (ADR 0009).
+                closing = _close_store(cache)
+                log_fallback_summary(fallbacks, logger)
+            error = closing
+            if fetched.error is not None:
+                logger.error("Refresh failed", exc_info=fetched.error)
+                error = _error_text(fetched.error)
+            with run.loading:
+                # Under the lock, so it reads all that earlier merges put in.
+                readback, _ = open_resources()
+                assert run.result is not None  # only a finished run is refreshed
+                try:
+                    merged, run.marks, changes = job.merge(
+                        run.result,
+                        fetched,
+                        run.marks,
+                        cache=readback,
+                        fallbacks=fallbacks,
+                    )
+                finally:
+                    _close_store(readback)
+                payload, outbound = _payload(run, merged, stale())
+                status = "cancelled" if fetched.cancelled else "done"
+                run.end_job(
+                    "refreshes",
+                    job_id,
+                    status if error is None else "error",
+                    merged,
+                    payload,
+                    outbound,
+                    error=error,
+                    warnings=_job_warnings(merged),
+                    summary=summary(changes),
+                )
+        except Exception as exc:
+            logger.exception("Refresh failed")
+            run.end_job(
+                "refreshes",
+                job_id,
+                "error",
+                error=_error_text(exc),
+                summary=summary(PriceChanges()),
+            )
+
+    @app.post("/api/searches/<search_id>/refreshes/<job_id>/cancel")
+    def cancel_refresh(search_id: str, job_id: str):
+        return cancel_job(
+            search_id,
+            lambda run: run.cancel_job("refreshes", job_id),
+            "This refresh is not running.",
+        )
 
     @app.get("/api/searches/<search_id>/booking")
     def booking(search_id: str):

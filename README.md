@@ -171,7 +171,7 @@ api_key = "…"
   result is the best confirmed offer, not a proven global minimum.
 - With an API key for SerpApi or SearchApi in the config file, an airport
   fetched alone that Google answers empty is bought from these paid
-  services, up to a limit per run and deep search. When they are asked and
+  services, up to a limit per run, deep search and refresh. When they are asked and
   how to limit them: [Paid fallbacks](docs/behaviour.md#paid-fallbacks).
 - Google throttles too many requests. Every answer is kept in a local SQLite
   cache, shared by all search modes and reused for a set time, so a repeated

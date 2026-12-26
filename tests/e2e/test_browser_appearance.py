@@ -1,7 +1,7 @@
 """The page looks right at a glance: nothing sticks out, nothing is covered.
 
-Four views, each on a wide window in the dark theme and on a phone in the
-light one. A test finds only coarse damage; colours, spacing and borders may
+Four views and a refreshed city, each on a wide window in the dark theme and
+on a phone in the light one. A test finds only coarse damage; colours, spacing and borders may
 change freely. How the page looks as a whole, a person or an agent judges by
 the pictures of the same run, see docs/development.md.
 """
@@ -9,22 +9,45 @@ the pictures of the same run, see docs/development.md.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 
 import pytest
+from fake_flights import use_provider
 from outbound_first_page import DESKTOP, PHONE
-from page_helpers import filters_summary, open_app, open_filters, submit_button
+from page_helpers import (
+    attribute,
+    filters_summary,
+    open_app,
+    open_filters,
+    submit_button,
+)
 from playwright.sync_api import Page, ViewportSize, expect
+from refresh_page import (
+    changed_flights,
+    refresh_all_button,
+    refresh_notice,
+    refresh_question,
+    stale_mark,
+    stale_search,
+    start_button,
+)
 from results_page import (
     COMPLETE_PAIRS,
     ONE_PER_CITY,
     SEARCH_RESULTS,
     area,
+    city_group,
     city_groups,
     combinations_list,
     flight_cards,
     open_combinations,
     search,
 )
+
+
+@pytest.fixture
+def app_options(tmp_path):
+    return {"cache_enabled": True, "cache_dir": tmp_path / "cache"}
 
 
 def form_with_errors(page: Page, app_url: str) -> None:
@@ -126,14 +149,17 @@ DAMAGE = """() => {
 }"""
 
 
-@ONE_PER_CITY
-@pytest.mark.parametrize(
+WINDOWS = pytest.mark.parametrize(
     ("viewport", "light"),
     [
         pytest.param(DESKTOP, False, id="desktop-dark"),
         pytest.param(PHONE, True, id="phone-light"),
     ],
 )
+
+
+@ONE_PER_CITY
+@WINDOWS
 @pytest.mark.parametrize(
     "show", [form_with_errors, roundtrip_results, oneway_matrix, open_combination_lists]
 )
@@ -149,4 +175,40 @@ def test_nothing_sticks_out_or_is_covered(
     if light:
         page.get_by_role("switch", name="Light mode").click()
 
+    assert page.evaluate(DAMAGE) == []
+
+
+@WINDOWS
+@pytest.mark.parametrize("app_url", [{"max_requests": 1}], indirect=True)
+def test_a_refresh_neither_sticks_out_nor_covers_anything(
+    page: Page,
+    app_url: str,
+    app_options,
+    flight_gates,
+    monkeypatch,
+    viewport: ViewportSize,
+    light: bool,
+):
+    """One-way, whose placeholder is the longest: it names the flight too. The
+    notice above the results warns of the requests, which is its longest text."""
+    page.set_viewport_size(viewport)
+    stale_search(page, app_url, app_options["cache_dir"], oneway=True)
+    if light:
+        page.get_by_role("switch", name="Light mode").click()
+    lisbon = city_group(page, SEARCH_RESULTS, "Lisbon")
+    label = attribute(flight_cards(lisbon).first, "aria-label")
+    gone = datetime.strptime(label, "%d %b %Y").date()
+    use_provider(monkeypatch, changed_flights({gone}, flight_gates, []))
+
+    stale_mark(lisbon).click()
+    start = start_button(refresh_question(page, "Lisbon"))
+    expect(start).to_be_enabled()
+    expect(refresh_all_button(page)).to_contain_text("Refresh anyway")
+    assert page.evaluate(DAMAGE) == []
+
+    start.click()
+    placeholder = lisbon.get_by_text("No longer offered after the refresh")
+    expect(placeholder.first).to_be_visible(timeout=15_000)
+    expect(flight_cards(lisbon).first).to_contain_text("was")
+    refresh_notice(page, "Lisbon").get_by_role("button", name="Close").click()
     assert page.evaluate(DAMAGE) == []

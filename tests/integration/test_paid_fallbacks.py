@@ -15,9 +15,11 @@ import logging
 import threading
 import urllib.request
 from collections import Counter
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+from cache_db import age
 from cli_runs import AIRPORTS, BASE_ARGS, ONEWAY_ARGS, run_quiet, write_config
 from fake_flights import empty_detail_results, fake_detail_results
 from fake_paid import (
@@ -36,7 +38,9 @@ from recorded_searches import LISBON, PALMA
 from search_inputs import next_friday
 from web_client import (
     client_from_cli,
+    finished_search,
     launch_all,
+    refreshed,
     start_search,
     wait_for_completion,
     wait_for_final_state,
@@ -251,6 +255,89 @@ def test_trips_on_the_same_day_ask_a_failing_provider_once(
     )
     assert asked
     assert set(asked.values()) == {1}
+
+
+# --- The refresh of stale prices -----------------------------------------------
+
+
+def stale_search(client, config_home, **fields):
+    """A search that shows only prices two days old."""
+    finished_search(client, **fields)
+    age(config_home / "data" / "flight-search")
+    return finished_search(client, **fields)
+
+
+@pytest.mark.parametrize("sells", [True, False], ids=["bought", "provider-fails"])
+@pytest.mark.parametrize("mode", ["oneway", "roundtrip"])
+def test_a_refresh_buys_once_for_a_named_airport_google_answers_empty(
+    monkeypatch, transport, providers, xdg_config_home, mode, sells
+):
+    """While no provider answered, the purchase is open and the old price stays."""
+    # One day out, for the round trip one back as well.
+    fetches = 1 if mode == "oneway" else 2
+    client = client_from_cli(monkeypatch, airports=AIRPORTS)
+    fields = {**first_days(mode), "dest": ["LIS"]}
+    path, before = stale_search(client, xdg_config_home, **fields)
+    assert bought(providers) == (0, 0)
+    transport.answer = alone_empty
+    if not sells:
+        for provider in providers.values():
+            provider.answer = RuntimeError("busy")
+
+    after, refresh = refreshed(client, path, LISBON)
+
+    assert refresh["summary"]["requests"] == fetches
+    assert providers["serpapi"].airports == ["LIS"] * fetches
+    [city], [old] = after["cities"], before["cities"]
+    if not sells:
+        assert (city["best"], city["rows"]) == (old["best"], old["rows"])
+        assert city["gone"] == []
+        return
+    assert refresh["summary"]["paid"] == fetches
+    assert city["best"]["price"] == fetches * PAID_PRICE["serpapi"]
+    _, again = finished_search(client, **fields)
+    assert again["cities"][0]["best"] == city["best"]
+    assert bought(providers) == (fetches, 0)
+
+
+def test_a_refresh_buys_nothing_for_the_empty_rest_of_a_city(
+    monkeypatch, transport, providers, xdg_config_home
+):
+    """FCO is named and gets its fresh price; CIA may be missing only because
+    others crowded it out."""
+    client = client_from_cli(monkeypatch, airports=AIRPORTS)
+    fields = {**first_days("roundtrip"), "countries": ["IT"], "dest": ["FCO"]}
+    path, before = stale_search(client, xdg_config_home, **fields)
+
+    def cia_empty_fco_cheaper(origins, destinations, *args, **kwargs):
+        if ["CIA"] in (list(origins), list(destinations)):
+            return []
+        options = fake_detail_results(origins, destinations, *args, **kwargs)
+        return [replace(option, price=option.price - 10) for option in options]
+
+    transport.answer = cia_empty_fco_cheaper
+
+    after, refresh = refreshed(client, path, ROME)
+
+    def by_airports(result):
+        return {
+            (
+                pair["outbound"]["legs"][-1]["destination"],
+                pair["return"]["legs"][0]["origin"],
+            ): pair
+            for pair in sorted(
+                result["pairs"], key=lambda pair: pair["keys"]["price"], reverse=True
+            )
+        }
+
+    assert bought(providers) == (0, 0)
+    assert refresh["summary"]["requests"] == 4
+    rome = ("FCO", "FCO")
+    assert by_airports(before).keys() > {rome}
+    assert by_airports(after).keys() == {rome}
+    fresh, old = by_airports(after)[rome], by_airports(before)[rome]
+    assert fresh["keys"]["price"] == old["keys"]["price"] - 20
+    assert fresh["stale"] is False
 
 
 # --- Limit and switch -------------------------------------------------------------

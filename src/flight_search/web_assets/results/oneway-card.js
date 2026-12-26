@@ -1,18 +1,20 @@
 import FlightCard from './flight-card.js';
-import { openMarketCompare, useStore } from '../store.js';
-import { countLabel, dateLabel, money } from '../format.js';
-import { PriceAge } from './trip-parts.js';
+import { currentRun, openMarketCompare, useStore } from '../store.js';
+import { countLabel, dateLabel } from '../format.js';
+import { cardTarget } from '../refresh-marks.js';
+import { PriceBox } from './trip-parts.js';
 
 export default {
   name: 'OnewayCard',
-  components: { FlightCard, PriceAge },
+  components: { FlightCard, PriceBox },
   props: { row: Object },
   setup(props) {
     const store = useStore();
     return {
       countLabel,
       dateLabel,
-      money,
+      refresh: () =>
+        cardTarget(currentRun(store).data, props.row.cityKey, props.row.id),
       compare: () =>
         openMarketCompare(store, { kind: 'oneway', row: props.row.id }),
     };
@@ -26,13 +28,15 @@ export default {
       <template #heading>
         <strong>{{ dateLabel(row.date) }}</strong>
         <small>{{ countLabel(row.keys.stops, 'stop', 'stops') }}</small>
-        <price-age
-          v-if="row.option.stale"
+        <price-box
+          class="price-alone"
+          :total="row.keys.price"
+          :currency="row.option.currency"
+          :stale="row.option.stale"
           :fetched-at="row.option.fetched_at"
+          :refresh="refresh()"
+          :was="row.was"
         />
-        <strong class="price">
-          {{ money(row.keys.price, row.option.currency) }}
-        </strong>
         <button class="outline compare-btn" type="button" @click.stop="compare">
           Compare markets
         </button>
