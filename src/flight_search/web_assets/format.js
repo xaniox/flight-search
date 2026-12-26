@@ -144,6 +144,14 @@ const ageUnits = [
   ['minute', 'm', 60],
 ];
 
+// How long a job runs already: `45s`, `12m 04s`.
+export function elapsedTime(seconds) {
+  const whole = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(whole / 60);
+  const rest = whole % 60;
+  return minutes ? `${minutes}m ${String(rest).padStart(2, '0')}s` : `${rest}s`;
+}
+
 // How long ago a price was fetched, in its largest whole unit: `2 days ago`,
 // `1 hour ago`, with `short` `2d ago`, `1h ago`; under a minute, or a time
 // after `now`, is `just now`.

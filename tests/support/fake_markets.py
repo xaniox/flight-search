@@ -222,7 +222,6 @@ def chosen_oneway(result):
     return (
         {"row": row["id"]},
         [(row["date"], result["options"][row["id"]])],
-        row["keys"]["price"],
     )
 
 

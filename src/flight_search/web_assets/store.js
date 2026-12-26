@@ -753,6 +753,7 @@ async function watchActions(store, run) {
       Object.assign(run.comparison, {
         status: 'error',
         error: error.message,
+        checked_at: new Date().toISOString(),
       });
       store.endedJobs += 1;
     }
@@ -1046,7 +1047,7 @@ export async function openMarketCompare(store, fields) {
     row: fields.row,
     outbound: fields.outbound,
     return: fields.return,
-    thorough: Boolean(fields.thorough),
+    thorough: false,
     // A passed count wins; otherwise a running comparison of this row owns the
     // dialog and supplies its count; otherwise the search's count from the
     // result payload. The count is known before the estimate, so a finished
@@ -1060,6 +1061,9 @@ export async function openMarketCompare(store, fields) {
   // can supply it before the first estimate arrives.
   if (comparison && sameTarget(comparison.target, dialog)) {
     dialog.target = comparison.target;
+    // A comparison that goes on or starts again does so as it was chosen.
+    if (sameComparisonTarget(comparison.target, dialog))
+      dialog.thorough = comparison.passes > 1;
   }
   if (
     comparison?.status === 'running' &&
@@ -1153,9 +1157,5 @@ export function reopenMarketCompare(store, run) {
   if (!fields) return;
   const mode = Object.keys(store.runs).find((key) => store.runs[key] === run);
   if (!mode) return;
-  return openMarketCompare(store, {
-    ...fields,
-    mode,
-    thorough: (run.comparison?.passes ?? 1) > 1,
-  });
+  return openMarketCompare(store, { ...fields, mode });
 }

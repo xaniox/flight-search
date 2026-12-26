@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from functools import partial
-from threading import Event, Lock
+from threading import Event
 from typing import Any
 
 from flight_search import fli_api, links
@@ -199,6 +198,11 @@ class MarketResult:
         )
         return 0 if charged_directly else 1
 
+    @property
+    def checked(self) -> bool:
+        """Whether the better ticket consists of vendor prices alone."""
+        return self.conversion_rank < 2
+
 
 def _market_order(result: MarketResult) -> tuple:
     """The best total first, then ``conversion_rank`` and the English name; markets
@@ -241,17 +245,9 @@ class ComparisonTarget:
     outbound_id: str
     return_id: str | None
     adults: int = 1
-    search_adults: int = 1
 
     def summary(self) -> dict:
         """The target fields the browser dialog shows."""
-        shopping_total = None
-        if self.adults == self.search_adults:
-            shopping_total = round(
-                self.outbound.price
-                + (self.return_option.price if self.return_option is not None else 0.0),
-                2,
-            )
         return {
             "kind": self.kind,
             "id": self.id,
@@ -266,7 +262,6 @@ class ComparisonTarget:
                 else None
             ),
             "adults": self.adults,
-            "shopping_total": shopping_total,
         }
 
     def settings(self, base: SearchSettings) -> SearchSettings:
@@ -279,10 +274,11 @@ def _leg_summary(option: FlightOption, day: date) -> dict:
         "route": f"{option.origin} → {option.destination}",
         "date": day.isoformat(),
         "flights": [LEG_ADAPTER.dump_python(leg, mode="json") for leg in option.legs],
-        "departure": option.departure,
-        "arrival": option.arrival,
         "duration": option.duration,
-        "stops": option.stops,
+        "layovers": [
+            {"airport": airport, "minutes": minutes}
+            for airport, minutes in option.layovers
+        ],
         "price": round(option.price, 2),
         "currency": option.currency,
     }
@@ -335,7 +331,6 @@ def resolve_target(
     return replace(
         resolved,
         adults=settings.adults if adults is None else adults,
-        search_adults=settings.adults,
     )
 
 
@@ -665,29 +660,12 @@ class _VendorCancel:
 _DuePage = tuple[int, str, BookingItem]
 
 
-class _Observed(dict[int, MarketResult]):
-    """The job's results by plan index, written by the job thread only.
-
-    Every accepted answer and vendor confirmation lands here before the
-    browser hears of it, so a snapshot taken after a cancel or an error holds
-    all of them; workers still running after a cancel never write here.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._lock = Lock()
-
-    def __setitem__(self, index: int, result: MarketResult) -> None:
-        with self._lock:
-            super().__setitem__(index, result)
-
-    def snapshot(self) -> tuple[MarketResult, ...]:
-        with self._lock:
-            return tuple(self[index] for index in sorted(self))
-
-
 class MarketComparisonJob:
-    """Run one comparison plan, reporting each market as it completes."""
+    """Run one comparison plan.
+
+    ``results`` holds the finished markets in plan order, also after ``run`` was
+    cancelled or raised; only the thread of ``run`` writes them.
+    """
 
     def __init__(
         self,
@@ -716,33 +694,34 @@ class MarketComparisonJob:
         self.vendor_error: str | None = None
         self.shopping_error: str | None = None
         self.stopped_at_own_market = False
-        self._results = _Observed()
+        self._results: dict[int, MarketResult] = {}
+
+    @property
+    def results(self) -> list[MarketResult]:
+        return [self._results[index] for index in sorted(self._results)]
 
     def run(
         self,
         *,
         cancel: Event,
-        progress: Callable[[MarketResult], None],
-        on_phase: Callable[[str, int, int], None] | None = None,
-    ) -> list[MarketResult]:
+        on_phase: Callable[[str, int, int], None],
+    ) -> None:
         """Fetch every market, then price every eligible leg in one browser phase
         and the round-trip tickets of the cheapest markets in another.
 
         The own market (``settings.country``) goes first and alone. When it
         does not list a flight, the run ends there with
         ``stopped_at_own_market``, unless ``all_markets`` asks for the rest.
-        On cancellation, markets that already completed are returned in market
-        order; queued fetches are dropped and running fetches are not awaited.
-        A shopping abort drains the requests already in flight, keeps their
-        rows, and skips the browser phase. The browser phase prices every
-        required leg of every vendor-eligible market, reporting a market row
-        again once all of its legs are done. A browser failure is recorded on
-        ``vendor_error`` and never raised; after one no round trip is priced.
+        A cancel takes effect when the next running fetch ends; the others are not
+        awaited and queued ones dropped. A shopping abort drains the requests
+        already in flight, keeps their rows, and skips the browser phase. A browser
+        failure is recorded on ``vendor_error`` and never raised; after one no
+        round trip is priced.
         """
         self.vendor_error = None
         self.shopping_error = None
         self.stopped_at_own_market = False
-        results = self._results = _Observed()
+        results = self._results = {}
         owners: dict[Future[MarketResult | None], int] = {}
         pending: set[Future[MarketResult | None]] = set()
         total_markets = len(self.plan.markets)
@@ -765,8 +744,7 @@ class MarketComparisonJob:
                 return True
             return False
 
-        if on_phase is not None:
-            on_phase("searching", 0, total_markets)
+        on_phase("searching", 0, total_markets)
         executor = ThreadPoolExecutor(max_workers=self.workers)
         try:
             # Keep only a worker's worth of requests in flight, so an abort
@@ -785,7 +763,6 @@ class MarketComparisonJob:
                     if result is None:
                         continue
                     results[owners[future]] = result
-                    progress(result)
                     done_count += 1
                     if check_own and result.code == own and result.misses_flight:
                         self.stopped_at_own_market = True
@@ -803,8 +780,7 @@ class MarketComparisonJob:
                             stop.set()
                     else:
                         consecutive_failures = 0
-                if on_phase is not None:
-                    on_phase("searching", len(results), total_markets)
+                on_phase("searching", len(results), total_markets)
                 # After an abort, only drain the requests already in flight;
                 # submit_next adds nothing while stop is set.
                 while len(pending) < self.workers and submit_next():
@@ -812,12 +788,11 @@ class MarketComparisonJob:
             if cancel.is_set() or stop.is_set():
                 for future in pending:
                     future.cancel()
-                self._collect(
-                    [future for future in pending if future.done()],
-                    owners,
-                    results,
-                    progress,
-                )
+                for future in pending:
+                    if future.done() and not future.cancelled():
+                        result = future.result()
+                        if result is not None:
+                            results[owners[future]] = result
             if stop.is_set() and not cancel.is_set() and not self.stopped_at_own_market:
                 self.shopping_error = (
                     f"shopping phase aborted after {failed} of "
@@ -828,13 +803,8 @@ class MarketComparisonJob:
                 wait=False, cancel_futures=cancel.is_set() or stop.is_set()
             )
         if not cancel.is_set() and not stop.is_set():
-            self._price_vendors(cancel, progress, on_phase)
-            self._price_round_trips(cancel, progress, on_phase)
-        return list(results.snapshot())
-
-    def observed_results(self) -> tuple[MarketResult, ...]:
-        """An immutable snapshot of the finished markets in plan order."""
-        return self._results.snapshot()
+            self._price_vendors(cancel, on_phase)
+            self._price_round_trips(cancel, on_phase)
 
     def _fetch(self, market: Market, cancel: Event, stop: Event) -> MarketResult | None:
         if _cancelled(cancel, stop):
@@ -848,27 +818,8 @@ class MarketComparisonJob:
             stop=stop,
         )
 
-    @staticmethod
-    def _collect(
-        futures: Iterable[Future[MarketResult | None]],
-        owners: dict[Future[MarketResult | None], int],
-        results: dict[int, MarketResult],
-        progress: Callable[[MarketResult], None],
-    ) -> None:
-        for future in futures:
-            if future.cancelled() or not future.done():
-                continue
-            result = future.result()
-            if result is None:
-                continue
-            results[owners[future]] = result
-            progress(result)
-
     def _price_vendors(
-        self,
-        cancel: Event,
-        progress: Callable[[MarketResult], None],
-        on_phase: Callable[[str, int, int], None] | None,
+        self, cancel: Event, on_phase: Callable[[str, int, int], None]
     ) -> None:
         """Price every required leg of every vendor-eligible market."""
         target = self.plan.target
@@ -882,25 +833,18 @@ class MarketComparisonJob:
             if target.return_option is not None:
                 item = BookingItem(market, (target.return_option,))
                 pages.append((index, "confirmed_return", item))
-        self._price_pages(
-            "vendors", pages, cancel, progress, on_phase, VENDOR_FAILURE_RATIO
-        )
+        self._price_pages("vendors", pages, cancel, on_phase, VENDOR_FAILURE_RATIO)
 
     def _price_round_trips(
-        self,
-        cancel: Event,
-        progress: Callable[[MarketResult], None],
-        on_phase: Callable[[str, int, int], None] | None,
+        self, cancel: Event, on_phase: Callable[[str, int, int], None]
     ) -> None:
         """Price one ticket for both flights in the own and the cheapest markets."""
         if self.plan.target.return_option is None or self.vendor_error is not None:
             return
         own = self.settings.country
         indexes = {result.code: index for index, result in self._results.items()}
-        candidates = [
-            result for result in self.observed_results() if result.code == own
-        ]
-        candidates += _cheaper_markets(self.observed_results(), own)[:MAX_ROUND_TRIPS]
+        candidates = [result for result in self.results if result.code == own]
+        candidates += _cheaper_markets(self.results, own)[:MAX_ROUND_TRIPS]
         pages: list[_DuePage] = []
         for result in candidates:
             outbound = result.outbound.option
@@ -910,15 +854,14 @@ class MarketComparisonJob:
                 item = BookingItem(market, (outbound, inbound))
                 pages.append((indexes[result.code], "confirmed_roundtrip", item))
         # So few pages that a share of failures says nothing.
-        self._price_pages("roundtrip", pages, cancel, progress, on_phase, None)
+        self._price_pages("roundtrip", pages, cancel, on_phase, None)
 
     def _price_pages(
         self,
         phase: str,
         pages: list[_DuePage],
         cancel: Event,
-        progress: Callable[[MarketResult], None],
-        on_phase: Callable[[str, int, int], None] | None,
+        on_phase: Callable[[str, int, int], None],
         failure_ratio: float | None,
     ) -> None:
         """Open the booking pages of one phase and keep each answer in its result.
@@ -940,8 +883,6 @@ class MarketComparisonJob:
         )
         done = 0
         total = len(pages)
-        # A market is reported once all its pages of this phase are done.
-        remaining = Counter(index for index, _, _ in pages)
         places = {id(item): (index, name) for index, name, item in pages}
         stop = Event()
         vendor_cancel = _VendorCancel(cancel, stop)
@@ -966,14 +907,9 @@ class MarketComparisonJob:
                     self.vendor_error = (
                         f"aborted after {failed} of {done} booking pages failed"
                     )
-            if on_phase is not None:
-                on_phase(phase, done, total)
-            remaining[index] -= 1
-            if remaining[index] == 0:
-                progress(self._results[index])
+            on_phase(phase, done, total)
 
-        if on_phase is not None:
-            on_phase(phase, 0, total)
+        on_phase(phase, 0, total)
         try:
             provider.price_many(
                 [item for _, _, item in pages], cancel=vendor_cancel, progress=record
@@ -992,23 +928,30 @@ def winner_code(results: Iterable[MarketResult]) -> str | None:
     return min(ranked, key=_market_order).code if ranked else None
 
 
-def _clickable_markets(results: Iterable[MarketResult], own: str | None) -> set[str]:
-    """The markets whose vendors the finished result can open.
+def _sections(results: Iterable[MarketResult], own: str | None) -> dict[str, str]:
+    """The part of the result each market stands in, by code.
 
-    The own market and those with a lower total; without an own price those with
-    the lowest total. A form is about 6 KB per vendor, so the others only name
-    their vendors.
+    The best total is compared with that of the own market. When that one has no
+    price, the markets with the lowest total are the cheaper ones.
     """
     results = list(results)
-    cheaper = _cheaper_markets(results, own)
-    own_priced = {r.code for r in results if r.code == own and r.ranked}
-    if own_priced:
-        return own_priced | {result.code for result in cheaper}
-    return {
-        result.code
-        for result in cheaper
-        if _money(result.best_total) == _money(cheaper[0].best_total)
-    }
+    totals = {result.code: _money(result.best_total) for result in results}
+    own_total = totals.get(own) if own is not None else None
+    lowest = min((t for t in totals.values() if t is not None), default=None)
+
+    def section(result: MarketResult) -> str:
+        total = totals[result.code]
+        if result.code == own:
+            return "own"
+        if total is None:
+            return "unchecked"
+        if total == lowest if own_total is None else total < own_total:
+            return "cheaper"
+        if not result.checked:
+            return "unchecked"
+        return "same" if total == own_total else "more"
+
+    return {result.code: section(result) for result in results}
 
 
 def _offer_payload(offer: fli_api.VendorOffer, *, clickable: bool) -> dict:
@@ -1068,13 +1011,14 @@ def market_payload(
     result: MarketResult,
     target: ComparisonTarget,
     settings: SearchSettings,
-    *,
-    clickable: bool = False,
+    section: str,
 ) -> dict:
     """Serialize one market's comparison result for the browser dialog.
 
-    Only a ``clickable`` market carries the forms that open its vendors.
+    A form that opens a vendor is about 6 KB, so only the own market and the
+    cheaper ones carry them.
     """
+    clickable = section == "cheaper" or (section == "own" and result.ranked)
     market_settings = replace(target.settings(settings), country=result.code)
     outbound = _leg_payload(
         result.outbound,
@@ -1111,17 +1055,13 @@ def market_payload(
         "code": result.code,
         "name": result.name,
         "status": result.status,
-        "ranked": result.ranked,
+        "section": section,
+        "checked": result.checked,
         "outbound": outbound,
         "return": return_leg,
         "roundtrip": roundtrip,
-        "total": _money(result.total),
-        "confirmed_total": _money(result.confirmed_total),
-        "ranking_total": _money(result.ranking_total),
         "best_total": _money(result.best_total),
         "one_ticket": result.one_ticket,
-        "confirmation_status": result.confirmation_status,
-        "delta_to_current": None,
         "error": error,
     }
 
@@ -1133,50 +1073,20 @@ def comparison_payload(
     *,
     status: str,
     winner: str | None,
-    error: str | None = None,
-    search: dict | None = None,
-    vendors: dict | None = None,
-    vendor_requests: int = 0,
-    estimated_seconds: int = 0,
     passes: int = 1,
+    error: str | None = None,
     vendor_error: str | None = None,
     shopping_error: str | None = None,
     stopped: bool = False,
 ) -> dict:
-    """The final comparison object: sorted markets and savings vs. the current market."""
+    """The final comparison object: the markets in their order and sections."""
     settings = target.settings(settings)
     results = sorted(results, key=_market_order)
-    clickable = _clickable_markets(results, settings.country)
+    sections = _sections(results, settings.country)
     markets = [
-        market_payload(result, target, settings, clickable=result.code in clickable)
+        market_payload(result, target, settings, sections[result.code])
         for result in results
     ]
-
-    if search is None:
-        search = {"done": len(results), "total": len(results)}
-    if vendors is None:
-        total = 0
-        done = 0
-        for result in results:
-            if not result.vendor_eligible:
-                continue
-            slots = [result.confirmed_outbound]
-            if result.return_leg is not None:
-                slots.append(result.confirmed_return)
-            total += len(slots)
-            done += sum(1 for slot in slots if slot.pages)
-        vendors = {"done": done, "total": total}
-
-    current = settings.country
-    current_row = next((row for row in markets if row["code"] == current), None)
-    current_total = current_row["best_total"] if current_row is not None else None
-    for row in markets:
-        best = row["best_total"]
-        row["delta_to_current"] = (
-            _money(best - current_total)
-            if best is not None and current_total is not None
-            else None
-        )
 
     return {
         "target": target.summary(),
@@ -1184,15 +1094,11 @@ def comparison_payload(
         # target's own total stays in the currency the original search returned.
         "currency": settings.currency,
         "phase": "done",
-        "search": search,
-        "vendors": vendors,
-        "vendor_requests": vendor_requests,
-        "estimated_seconds": estimated_seconds,
         "passes": passes,
         "status": status,
         "markets": markets,
         "winner": winner,
-        "current": current,
+        "current": settings.country,
         "checked_at": datetime.now(UTC).isoformat(),
         "error": error,
         "vendor_error": vendor_error,

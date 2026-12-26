@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from threading import Event
 
 import pytest
@@ -97,10 +98,11 @@ def test_a_price_names_every_vendor_that_sells_for_it_euro_first(monkeypatch):
 # --- The finished result -----------------------------------------------------
 
 
-def finished_comparison(monkeypatch, fares, round_trips=None, converted=()):
+def finished_comparison(monkeypatch, fares, round_trips=None, converted=(), unsold=()):
     """The result for the markets of ``fares``, whose vendors sell each flight for
     that price and both in one ticket for the one in ``round_trips``. A market
-    with None does not answer; one in ``converted`` charges pounds."""
+    with None does not answer; one in ``converted`` charges pounds; one in
+    ``unsold`` has the price from the search alone."""
     client, path, result = searched_client(monkeypatch, markets=tuple(fares))
     flights = {market.code: price for market, price in fares.items()}
     click = fli_api.VendorClick(url=CLICK_URL, fields=(("u", "token"),))
@@ -109,11 +111,13 @@ def finished_comparison(monkeypatch, fares, round_trips=None, converted=()):
     def answer(market, options):
         if flights[market] is None:
             raise RuntimeError("market unavailable")
+        if market in unsold:
+            return [replace(option, price=flights[market]) for option in options]
         return options
 
     def sold(item, prices):
         code = item.market.code
-        if code not in prices:
+        if code not in prices or code in unsold:
             return NO_PRICE
         original = pounds if code in converted else None
         return booked(offer(price=prices[code], original=original, click=click))
@@ -144,7 +148,8 @@ def test_the_better_ticket_ranks_a_market_and_only_cheaper_ones_open_vendors(
     """A round-trip ticket counts only where it is lower than separate tickets. At
     the same total, vendors that charge euros come first, then the name decides.
     A form is about 6 KB per vendor, so only the own and the cheaper markets carry
-    theirs."""
+    theirs. A market without vendor prices is not fully checked, also at the own
+    total."""
     fares = {
         Market("BE", "Belgium"): 80.0,
         Market("DE", "Germany"): 100.0,
@@ -153,43 +158,51 @@ def test_the_better_ticket_ranks_a_market_and_only_cheaper_ones_open_vendors(
         Market("GB", "United Kingdom"): 80.0,
         Market("HR", "Croatia"): 80.0,
         Market("IT", "Italy"): 82.0,
+        Market("PT", "Portugal"): 85.0,
         Market("US", "United States"): 110.0,
     }
     # France sells it for the price of separate tickets.
     round_trips = {"DE": 170.0, "FR": 180.0, "IT": 140.0}
 
-    comparison = finished_comparison(monkeypatch, fares, round_trips, converted={"BE"})
+    comparison = finished_comparison(
+        monkeypatch, fares, round_trips, converted={"BE"}, unsold={"PT"}
+    )
 
     assert [
-        (row["code"], row["best_total"], row["one_ticket"], carries_forms(row))
+        (
+            *(row["code"], row["best_total"], row["one_ticket"]),
+            *(row["section"], carries_forms(row)),
+        )
         for row in comparison["markets"]
     ] == [
-        ("IT", 140.0, True, True),
-        ("HR", 160.0, False, True),
-        ("GB", 160.0, False, True),
-        ("BE", 160.0, False, True),
-        ("DE", 170.0, True, True),
-        ("ES", 170.0, False, False),
-        ("FR", 180.0, False, False),
-        ("US", 220.0, False, False),
+        ("IT", 140.0, True, "cheaper", True),
+        ("HR", 160.0, False, "cheaper", True),
+        ("GB", 160.0, False, "cheaper", True),
+        ("BE", 160.0, False, "cheaper", True),
+        ("DE", 170.0, True, "own", True),
+        ("ES", 170.0, False, "same", False),
+        ("PT", 170.0, False, "unchecked", False),
+        ("FR", 180.0, False, "more", False),
+        ("US", 220.0, False, "more", False),
     ]
     assert comparison["winner"] == "IT"
 
 
 def test_without_an_own_price_only_the_cheapest_markets_open_vendors(monkeypatch):
-    prices = {"DE": None, "CH": 90.0, "GB": 70.0, "US": 70.0}
+    prices = {"DE": None, "CH": 90.0, "GB": 70.0, "PT": None, "US": 70.0}
     fares = {Market(code, code): price for code, price in prices.items()}
 
     comparison = finished_comparison(monkeypatch, fares)
 
     assert [
-        (row["code"], row["best_total"], carries_forms(row))
+        (row["code"], row["best_total"], row["section"], carries_forms(row))
         for row in comparison["markets"]
     ] == [
-        ("GB", 140.0, True),
-        ("US", 140.0, True),
-        ("CH", 180.0, False),
-        ("DE", None, False),
+        ("GB", 140.0, "cheaper", True),
+        ("US", 140.0, "cheaper", True),
+        ("CH", 180.0, "more", False),
+        ("DE", None, "own", False),
+        ("PT", None, "unchecked", False),
     ]
     assert comparison["winner"] == "GB"
 

@@ -321,19 +321,6 @@ class _SearchRun:
             self.comparison["phase"] = phase
             self.comparison[_PHASE_PROGRESS[phase]] = {"done": done, "total": total}
 
-    def comparison_update(self, market: dict) -> None:
-        """Replace the row of the same market, or append a new market."""
-        with self._lock:
-            if self.comparison is None or self.comparison["status"] != "running":
-                return
-            markets = self.comparison["markets"]
-            for index, existing in enumerate(markets):
-                if existing.get("code") == market.get("code"):
-                    markets[index] = market
-                    break
-            else:
-                markets.append(market)
-
     def comparison_finish(self, payload: dict) -> None:
         """Record the terminal state built by ``comparison_payload``."""
         with self._lock:
@@ -412,10 +399,7 @@ class _SearchRun:
                     },
                 }
             if self.comparison is not None:
-                state["comparison"] = {
-                    **self.comparison,
-                    "markets": [market.copy() for market in self.comparison["markets"]],
-                }
+                state["comparison"] = self.comparison.copy()
             return state
 
 
@@ -1202,6 +1186,7 @@ def create_app(
         return jsonify(
             target=target.summary(),
             currency=settings.currency,
+            current=settings.country,
             markets=len(markets),
             requests=plan.requests,
             over_limit=plan.requests > run.max_requests,
@@ -1294,18 +1279,11 @@ def create_app(
 
         def execute() -> None:
             try:
-
-                def progress(result: market_compare.MarketResult) -> None:
-                    run.comparison_update(
-                        market_compare.market_payload(result, target, settings)
-                    )
-
                 status = "done"
                 error = None
                 vendor_error = None
                 shopping_error = None
                 stopped = False
-                results: list[market_compare.MarketResult] = []
                 job: market_compare.MarketComparisonJob | None = None
                 try:
                     concurrency = _plan_concurrency(run.plan)
@@ -1317,17 +1295,13 @@ def create_app(
                         thorough=thorough,
                         all_markets=all_markets,
                     )
-                    results = job.run(
-                        cancel=cancel,
-                        progress=progress,
-                        on_phase=run.comparison_phase,
-                    )
+                    job.run(cancel=cancel, on_phase=run.comparison_phase)
                     if run.settle_comparison():
                         status = "cancelled"
                     elif job.stopped_at_own_market:
                         stopped = True
-                    elif results and all(
-                        result.status == "failed" for result in results
+                    elif job.results and all(
+                        result.status == "failed" for result in job.results
                     ):
                         status = "error"
                         error = "No market could be compared."
@@ -1336,29 +1310,24 @@ def create_app(
                     run.settle_comparison()
                     status = "error"
                     error = _error_text(exc)
-                    # The job owns its results: what it accepted before the
-                    # error, a confirmed outbound of an unfinished market too.
-                    results = list(job.observed_results()) if job else []
-                finally:
-                    if job is not None:
-                        vendor_error = job.vendor_error
-                        shopping_error = job.shopping_error
+                # Also what it accepted before an error, a confirmed outbound of
+                # an unfinished market too.
+                results = []
+                if job is not None:
+                    results = job.results
+                    vendor_error = job.vendor_error
+                    shopping_error = job.shopping_error
                 finished_at = datetime.now(UTC)
 
                 try:
-                    live = run.snapshot().get("comparison") or {}
                     payload: dict[str, Any] = market_compare.comparison_payload(
                         target,
                         results,
                         settings,
                         status=status,
                         winner=market_compare.winner_code(results),
-                        error=error,
-                        search=live.get("search"),
-                        vendors=live.get("vendors"),
-                        vendor_requests=vendor_requests,
-                        estimated_seconds=estimated_seconds,
                         passes=plan.passes,
+                        error=error,
                         vendor_error=vendor_error,
                         shopping_error=shopping_error,
                         stopped=stopped,

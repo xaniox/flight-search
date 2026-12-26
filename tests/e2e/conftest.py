@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pytest
@@ -75,6 +76,15 @@ def start_server_before_browser(request):
 @pytest.fixture
 def flight_gates() -> FlightGates:
     return FlightGates()
+
+
+@pytest.fixture
+def held_vendors():
+    """Holds the vendor prices of a market comparison until it is set, at the
+    latest at the end of the test (``market_compare_page.use_markets``)."""
+    held = Event()
+    yield held
+    held.set()
 
 
 @pytest.fixture
