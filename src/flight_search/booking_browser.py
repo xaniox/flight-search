@@ -16,7 +16,7 @@ import logging
 import random
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
@@ -92,22 +92,53 @@ class BookingPageObservation:
 
 @dataclass(frozen=True, slots=True)
 class BrowserBooking:
-    """The cheapest bookable vendor found for one leg.
+    """What the loads of one booking page say about its price in ``currency``.
 
-    ``pages`` holds every load, ``chosen`` the (page_no, position) of the
-    offer behind the price; the first of equally cheap offers wins.
+    Everything follows from ``pages``; without one the item was not checked.
     """
 
-    status: str  # "full" | "partial" | "failed"
-    price: float | None = None
-    currency: str | None = None
-    vendor: str | None = None
-    airline_direct: bool | None = None
-    fare_name: str | None = None
-    booking_url: str | None = None
-    error: str | None = None
-    pages: tuple[BookingPageObservation, ...] = ()
-    chosen: tuple[int, int] | None = None
+    pages: tuple[BookingPageObservation, ...]
+    currency: str
+
+    @property
+    def offer(self) -> fli_api.VendorOffer | None:
+        """The cheapest offer over all loads, the first of equally cheap ones.
+
+        An offer in another currency cannot be compared and is skipped.
+        """
+        usable = [
+            offer
+            for page in self.pages
+            for offer in page.offers
+            if offer.currency == self.currency
+        ]
+        return min(usable, key=lambda offer: offer.price, default=None)
+
+    @property
+    def price(self) -> float | None:
+        """The lowest price, None when there is nothing to compare."""
+        offer = self.offer
+        return offer.price if offer else None
+
+    @property
+    def status(self) -> Literal["full", "partial", "failed"] | None:
+        """``partial``: a page loaded, but without a price; None: not checked."""
+        if not self.pages:
+            return None
+        if all(page.outcome != "parsed" for page in self.pages):
+            return "failed"
+        return "partial" if self.price is None else "full"
+
+    @property
+    def error(self) -> str | None:
+        """Why no page could be read."""
+        if self.status != "failed":
+            return None
+        errors = [page.error for page in self.pages if page.error]
+        return errors[-1] if errors else "no booking response"
+
+
+UNCHECKED = BrowserBooking(pages=(), currency="")
 
 
 class Cancellation(Protocol):
@@ -145,41 +176,6 @@ def _unavailable_message(exc: BaseException | None = None) -> str:
         f"Chrome/Chromium could not start{detail}. Install Chrome or run "
         f"`{INSTALL_HINT}`."
     )
-
-
-def choose_vendor(
-    options: Sequence[fli_api.VendorOffer], currency: str
-) -> BrowserBooking:
-    """The cheapest priced option quoted in ``currency``.
-
-    Options in another currency or without a price cannot be compared, so they
-    are skipped. A page with no usable option still loaded, hence ``partial``.
-    """
-    index = _cheapest(options, currency)
-    if index is None:
-        return BrowserBooking("partial")
-    best = options[index]
-    return BrowserBooking(
-        "full",
-        price=best.price,
-        currency=best.currency,
-        vendor=best.vendor,
-        airline_direct=best.airline_direct,
-        fare_name=best.fare_name,
-        booking_url=best.booking_url,
-    )
-
-
-def _cheapest(options: Sequence[fli_api.VendorOffer], currency: str) -> int | None:
-    """The index of the first cheapest priced option in ``currency``."""
-    usable = [
-        index
-        for index, option in enumerate(options)
-        if option.price is not None and option.currency == currency
-    ]
-    if not usable:
-        return None
-    return min(usable, key=lambda index: options[index].price)
 
 
 def _observation(
@@ -393,31 +389,8 @@ class _LegLoads:
     """One flight with the loads of its booking page so far."""
 
     item: BookingItem
-    pages: list[BookingPageObservation] = field(default_factory=list)
-    reported: BrowserBooking | None = None
-
-    @property
-    def offers(self) -> list[fli_api.VendorOffer]:
-        return [offer for page in self.pages for offer in page.offers]
-
-    def booking(self, currency: str) -> BrowserBooking:
-        """The vendor choice over all loads, with the offer's place."""
-        pages = tuple(self.pages)
-        if not any(page.outcome == "parsed" for page in pages):
-            errors = [page.error for page in pages if page.error]
-            error = errors[-1] if errors else "no booking response"
-            return BrowserBooking("failed", error=error, pages=pages)
-        places = [
-            (page.page_no, position)
-            for page in pages
-            for position in range(len(page.offers))
-        ]
-        index = _cheapest(self.offers, currency)
-        return replace(
-            choose_vendor(self.offers, currency),
-            pages=pages,
-            chosen=None if index is None else places[index],
-        )
+    booking: BrowserBooking
+    reported: bool = False
 
 
 class BookingBrowser:
@@ -483,13 +456,14 @@ class BookingBrowser:
         cancel: Cancellation,
         progress: Callable[[BookingItem, BrowserBooking], None],
     ) -> list[BrowserBooking]:
-        legs = [_LegLoads(item) for item in items]
+        currency = self.settings.currency
+        legs = [_LegLoads(item, BrowserBooking((), currency)) for item in items]
         if not legs or cancel.is_set():
             return []
         async with self._open_browser() as browser:
             windows = _Windows(browser, self.settings.language or "en-US")
             await self._run(windows, legs, _Pacer(self.pause, cancel), progress)
-        return [leg.reported for leg in legs if leg.reported is not None]
+        return [leg.booking for leg in legs if leg.reported]
 
     @asynccontextmanager
     async def _open_browser(self):
@@ -517,21 +491,22 @@ class BookingBrowser:
         semaphore = asyncio.Semaphore(self.concurrency)
 
         def report(leg: _LegLoads) -> None:
-            leg.reported = leg.booking(self.settings.currency)
-            progress(leg.item, leg.reported)
+            leg.reported = True
+            progress(leg.item, leg.booking)
 
         async def load(leg: _LegLoads) -> None:
             async with semaphore:
                 brakes = await pacer.wait_turn()
                 if pacer.stopped:
                     return
-                page = await self._load(windows, leg.item, len(leg.pages) + 1)
+                loaded = leg.booking.pages
+                page = await self._load(windows, leg.item, len(loaded) + 1)
                 if page.outcome == "parsed":
                     pacer.answered()
                 else:
                     pacer.unanswered(brakes)
-                leg.pages.append(page)
-                if not self._needs_load(leg):
+                leg.booking = replace(leg.booking, pages=(*loaded, page))
+                if not self._needs_load(leg.booking):
                     report(leg)
 
         # A page is loaded again only after every leg had its turn: at once,
@@ -539,9 +514,9 @@ class BookingBrowser:
         due = legs
         while due and not pacer.stopped:
             await asyncio.gather(*(load(leg) for leg in due))
-            due = [leg for leg in legs if self._needs_load(leg)]
+            due = [leg for leg in legs if self._needs_load(leg.booking)]
         for leg in legs:
-            if leg.pages and leg.reported is None:
+            if leg.booking.pages and not leg.reported:
                 report(leg)
         if pacer.gave_up:
             raise PagesUnanswered(
@@ -561,24 +536,20 @@ class BookingBrowser:
             return _observation(page_no, "failed", (), f"{type(exc).__name__}: {exc}")
         return _observation(page_no, "parsed" if body else "no_response", offers, None)
 
-    def _needs_load(self, leg: _LegLoads) -> bool:
+    def _needs_load(self, booking: BrowserBooking) -> bool:
         """Whether the leg had no load yet or looks incomplete enough for another."""
-        if not leg.pages:
+        if not booking.pages:
             return True
-        if len(leg.pages) > self.reloads:
+        if len(booking.pages) > self.reloads:
             return False
         if self.thorough:
             return True
         ota_count = sum(
-            1
-            for option in leg.offers
-            if option.price is not None
-            and option.currency == self.settings.currency
-            and not option.airline_direct
+            offer.currency == booking.currency and not offer.airline_direct
+            for page in booking.pages
+            for offer in page.offers
         )
-        return ota_count < self.min_ota or (
-            leg.booking(self.settings.currency).status != "full"
-        )
+        return ota_count < self.min_ota or booking.status != "full"
 
     async def _load_page(
         self, page: Any, item: BookingItem, timeout: float

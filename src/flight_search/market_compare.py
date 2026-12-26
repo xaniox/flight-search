@@ -2,41 +2,28 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from functools import partial
 from threading import Event, Lock
-from typing import Any, cast
-from uuid import UUID
+from typing import Any
 
 from flight_search import fli_api, links
 from flight_search.booking_browser import (
+    UNCHECKED,
     BookingBrowser,
     BookingBrowserUnavailable,
     BookingItem,
-    BookingPageObservation,
+    BrowserBooking,
     PagesUnanswered,
 )
 from flight_search.combine import LEG_ADAPTER, FlightOption
 from flight_search.config import SearchSettings
-from flight_search.leg_options import Direction
 from flight_search.markets import Market, load_markets
 from flight_search.oneway import OnewayResult
 from flight_search.search import SearchResult
-from flight_search.store import (
-    ComparisonKind,
-    ComparisonStatus,
-    ConfirmationStatus,
-    MarketComparisonRecord,
-    MarketLegRecord,
-    MarketResultRecord,
-    MarketVendorOfferRecord,
-    MarketVendorPageRecord,
-    ShoppingStatus,
-    VendorStatus,
-)
 from flight_search.web_results import (
     OutboundProjection,
     _content_id,
@@ -89,33 +76,6 @@ class MarketLeg:
 
 
 @dataclass(frozen=True, slots=True)
-class ConfirmedLeg:
-    """The cheapest bookable fare found for one market leg.
-
-    ``pages`` holds every load of the booking page, ``chosen`` the
-    (page_no, position) of the offer behind the price.
-    """
-
-    status: str
-    price: float | None = None
-    currency: str | None = None
-    vendor: str | None = None
-    airline_direct: bool | None = None
-    fare_name: str | None = None
-    booking_url: str | None = None
-    error: str | None = None
-    pages: tuple[BookingPageObservation, ...] = ()
-    chosen: tuple[int, int] | None = None
-
-
-def _confirmed_price(confirmed: ConfirmedLeg | None) -> float | None:
-    """The usable vendor price, if this leg was confirmed in the reference currency."""
-    if confirmed is None or confirmed.status != "full":
-        return None
-    return confirmed.price
-
-
-@dataclass(frozen=True, slots=True)
 class MarketResult:
     """One market's price for the target's required legs."""
 
@@ -123,79 +83,56 @@ class MarketResult:
     name: str
     outbound: MarketLeg
     return_leg: MarketLeg | None
-    confirmed_outbound: ConfirmedLeg | None = None
-    confirmed_return: ConfirmedLeg | None = None
+    confirmed_outbound: BrowserBooking = UNCHECKED
+    confirmed_return: BrowserBooking = UNCHECKED
+
+    @property
+    def _legs(self) -> list[tuple[MarketLeg, BrowserBooking]]:
+        legs = [(self.outbound, self.confirmed_outbound)]
+        if self.return_leg is not None:
+            legs.append((self.return_leg, self.confirmed_return))
+        return legs
 
     @property
     def status(self) -> str:
         """The market status: priced only when every required leg is priced."""
-        if self.outbound.status != "priced":
-            return self.outbound.status
-        if self.return_leg is not None:
-            return self.return_leg.status
-        return "priced"
+        return next(
+            (leg.status for leg, _ in self._legs if leg.status != "priced"), "priced"
+        )
 
     @property
     def vendor_eligible(self) -> bool:
         """Whether every required leg retained an option to book."""
-        legs = [self.outbound]
-        if self.return_leg is not None:
-            legs.append(self.return_leg)
-        return all(leg.option is not None for leg in legs)
+        return all(leg.option is not None for leg, _ in self._legs)
 
     @property
     def total(self) -> float | None:
         """The summed leg prices, or None when the market is not fully priced."""
         if self.status != "priced":
             return None
-        outbound = self.outbound.option
-        if outbound is None:
-            return None
-        total = outbound.price
-        return_leg = self.return_leg.option if self.return_leg is not None else None
-        if self.return_leg is not None:
-            if return_leg is None:
-                return None
-            total += return_leg.price
-        return total
+        return sum(leg.option.price for leg, _ in self._legs if leg.option is not None)
 
     @property
     def misses_flight(self) -> bool:
         """Whether the market answered without one of the flights."""
-        legs = (self.outbound, self.return_leg)
-        return any(leg is not None and leg.status == "not_seen" for leg in legs)
-
-    @property
-    def _confirmations(self) -> list[ConfirmedLeg | None]:
-        confirmations = [self.confirmed_outbound]
-        if self.return_leg is not None:
-            confirmations.append(self.confirmed_return)
-        return confirmations
+        return any(leg.status == "not_seen" for leg, _ in self._legs)
 
     @property
     def confirmation_status(self) -> str:
         """Whether every required leg, some of them, or none were confirmed."""
-        confirmations = self._confirmations
-        confirmed = sum(
-            1 for item in confirmations if _confirmed_price(item) is not None
-        )
-        if confirmed == 0:
-            return "none"
-        if confirmed == len(confirmations):
+        confirmed = [booking.price is not None for _, booking in self._legs]
+        if all(confirmed):
             return "full"
-        return "partial"
+        return "partial" if any(confirmed) else "none"
 
     @property
     def confirmed_total(self) -> float | None:
         """Vendor prices where confirmed, shopping prices for the other legs."""
         if self.confirmation_status == "none":
             return None
-        legs = [(self.outbound, self.confirmed_outbound)]
-        if self.return_leg is not None:
-            legs.append((self.return_leg, self.confirmed_return))
         total = 0.0
-        for leg, confirmed in legs:
-            price = _confirmed_price(confirmed)
+        for leg, booking in self._legs:
+            price = booking.price
             if price is None:
                 # A no-price or wrong-currency shopping leg has no usable
                 # reference-currency price to fall back to.
@@ -883,26 +820,14 @@ class MarketComparisonJob:
         failed = 0
         aborted = False
 
-        def record(item: BookingItem, booking: Any) -> None:
+        def record(item: BookingItem, booking: BrowserBooking) -> None:
             nonlocal done, failed, aborted
             index, direction = slots[id(item)]
-            confirmed = ConfirmedLeg(
-                booking.status,
-                price=booking.price,
-                currency=booking.currency,
-                vendor=booking.vendor,
-                airline_direct=booking.airline_direct,
-                fare_name=booking.fare_name,
-                booking_url=booking.booking_url,
-                error=booking.error,
-                pages=booking.pages,
-                chosen=booking.chosen,
-            )
             result = results[index]
             if direction == "out":
-                result = replace(result, confirmed_outbound=confirmed)
+                result = replace(result, confirmed_outbound=booking)
             else:
-                result = replace(result, confirmed_return=confirmed)
+                result = replace(result, confirmed_return=booking)
             results[index] = result
             done += 1
             if booking.status == "failed":
@@ -933,132 +858,6 @@ class MarketComparisonJob:
                 self.vendor_error = f"{type(exc).__name__}: {exc}"
 
 
-# --- market history (ADR 0017) -------------------------------------------------
-
-
-def _page_record(page: BookingPageObservation) -> MarketVendorPageRecord:
-    return MarketVendorPageRecord(
-        page_no=page.page_no,
-        finished_at=page.finished_at,
-        outcome=page.outcome,
-        # Vendor links are not kept: they come only from Google's answer.
-        offers=tuple(
-            MarketVendorOfferRecord(
-                vendor=offer.vendor,
-                price=offer.price,
-                currency=offer.currency,
-                airline_direct=offer.airline_direct,
-                fare_name=offer.fare_name,
-            )
-            for offer in page.offers
-        ),
-        error=page.error,
-    )
-
-
-def _leg_record(
-    direction: Direction,
-    target: FlightOption,
-    leg: MarketLeg,
-    confirmed: ConfirmedLeg | None,
-) -> MarketLegRecord:
-    if leg.raw_options is not None:
-        fetch_state = "received"
-    elif leg.shopping_finished_at is not None:
-        fetch_state = "request_failed"
-    else:
-        fetch_state = "not_requested"
-    bounds = departure_hour_restriction(target)
-    return MarketLegRecord(
-        direction=direction,
-        departure_hour=bounds.earliest_departure if bounds is not None else None,
-        shopping_fetch_state=fetch_state,
-        shopping_finished_at=leg.shopping_finished_at,
-        shopping_status=cast(ShoppingStatus, leg.status),
-        shopping_error=leg.error,
-        options=leg.raw_options or (),
-        selected_position=leg.selected_position,
-        vendor_status=(
-            cast(VendorStatus, confirmed.status) if confirmed is not None else None
-        ),
-        vendor_error=confirmed.error if confirmed is not None else None,
-        pages=(
-            tuple(_page_record(page) for page in confirmed.pages)
-            if confirmed is not None
-            else ()
-        ),
-        chosen=confirmed.chosen if confirmed is not None else None,
-    )
-
-
-def history_record(
-    target: ComparisonTarget,
-    results: Iterable[MarketResult],
-    settings: SearchSettings,
-    *,
-    attempt_id: UUID,
-    status: str,
-    thorough: bool,
-    started_at: datetime,
-    finished_at: datetime,
-    planned_markets: int,
-    errors: Mapping[str, str | None],
-) -> MarketComparisonRecord:
-    """Map a finished comparison to its history record; no I/O.
-
-    ``errors`` holds ``error``, ``shopping_error`` and ``vendor_error``.
-    """
-    markets = []
-    for result in results:
-        legs = [
-            _leg_record(
-                "out", target.outbound, result.outbound, result.confirmed_outbound
-            )
-        ]
-        if result.return_leg is not None and target.return_option is not None:
-            legs.append(
-                _leg_record(
-                    "ret",
-                    target.return_option,
-                    result.return_leg,
-                    result.confirmed_return,
-                )
-            )
-        markets.append(
-            MarketResultRecord(
-                market=result.code,
-                name=result.name,
-                status=cast(ShoppingStatus, result.status),
-                shopping_total=result.total,
-                confirmed_total=result.confirmed_total,
-                ranking_total=result.ranking_total,
-                confirmation_status=cast(
-                    ConfirmationStatus, result.confirmation_status
-                ),
-                vendor_eligible=result.vendor_eligible,
-                legs=tuple(legs),
-            )
-        )
-    return MarketComparisonRecord(
-        attempt_id=attempt_id,
-        kind=cast(ComparisonKind, target.kind),
-        status=cast(ComparisonStatus, status),
-        thorough=thorough,
-        started_at=started_at,
-        finished_at=finished_at,
-        planned_markets=planned_markets,
-        settings=settings,
-        out_day=target.outbound_date,
-        ret_day=target.return_date,
-        target_out=target.outbound,
-        target_ret=target.return_option,
-        markets=tuple(markets),
-        error=errors.get("error"),
-        shopping_error=errors.get("shopping_error"),
-        vendor_error=errors.get("vendor_error"),
-    )
-
-
 def winner_code(results: Iterable[MarketResult]) -> str | None:
     """The code of the cheapest market by ranking total, or None."""
     ranked = [result for result in results if result.ranking_total is not None]
@@ -1076,25 +875,26 @@ def _https_url(value: str | None) -> str | None:
     return value if value is not None and value.startswith("https://") else None
 
 
-def _confirmed_payload(confirmed: ConfirmedLeg | None) -> dict | None:
+def _confirmed_payload(booking: BrowserBooking) -> dict | None:
     """The browser fields of one leg's vendor confirmation, if it was checked."""
-    if confirmed is None:
+    if booking.status is None:
         return None
+    offer = booking.offer
     return {
-        "status": confirmed.status,
-        "price": _money(confirmed.price),
-        "currency": confirmed.currency,
-        "vendor": confirmed.vendor,
-        "airline_direct": confirmed.airline_direct,
-        "fare_name": confirmed.fare_name,
-        "booking_url": _https_url(confirmed.booking_url),
-        "error": confirmed.error,
+        "status": booking.status,
+        "price": _money(booking.price),
+        "currency": offer.currency if offer else None,
+        "vendor": offer.vendor if offer else None,
+        "airline_direct": offer.airline_direct if offer else None,
+        "fare_name": offer.fare_name if offer else None,
+        "booking_url": _https_url(offer.booking_url) if offer else None,
+        "error": booking.error,
     }
 
 
 def _leg_payload(
     leg: MarketLeg,
-    confirmed: ConfirmedLeg | None,
+    confirmed: BrowserBooking,
     settings: SearchSettings,
     fallback: FlightOption,
 ) -> dict:
@@ -1214,7 +1014,7 @@ def comparison_payload(
             if result.return_leg is not None:
                 slots.append(result.confirmed_return)
             total += len(slots)
-            done += sum(1 for slot in slots if slot is not None)
+            done += sum(1 for slot in slots if slot.pages)
         vendors = {"done": done, "total": total}
 
     current = settings.country

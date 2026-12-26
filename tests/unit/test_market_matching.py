@@ -8,8 +8,7 @@ match would compare the prices of two different flights (ADR 0015).
 from __future__ import annotations
 
 import pytest
-from fake_markets import option
-from market_records import DAY
+from fake_markets import DAY, option
 
 from flight_search.market_compare import departure_hour_restriction, matches_physical
 
