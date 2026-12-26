@@ -5,9 +5,10 @@ from datetime import date, datetime, time, timedelta
 
 from airport_factory import airport
 from fake_flights import fake_option, use_provider
+from search_inputs import KARLSRUHE
 from test_web import start_search, wait_for_final_state
 
-from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app
@@ -73,7 +74,7 @@ def test_roundtrip_matrix_keeps_estimates_per_outbound_origin_and_prefers_checke
         ),
         cache_enabled=False,
     ).test_client()
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     state = wait_for_final_state(client, path)
 
     assert state["status"] == "done", state

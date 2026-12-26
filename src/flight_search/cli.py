@@ -40,7 +40,6 @@ from flight_search.config import (
     DEFAULT_CURRENCY,
     DEFAULT_HOME_AIRPORTS,
     DEFAULT_LANGUAGE,
-    KARLSRUHE,
     Region,
     SearchSettings,
 )
@@ -445,7 +444,10 @@ def _add_output_and_cache_options(
         help=(
             "Cache directory (default: %(default)s)."
             if "cache_dir" in settings.options
-            else "Cache directory (default: ~/.local/share/flight-search)."
+            # The folder in effect, $XDG_DATA_HOME included; % is argparse's.
+            else f"Cache directory (default: {store.default_data_dir()}).".replace(
+                "%", "%%"
+            )
         ),
     )
     parser.add_argument(
@@ -519,7 +521,10 @@ def _add_paid_provider_options(
             type=_non_negative_int,
             default=table.max_requests,
             metavar="N",
-            help=f"Paid {name} requests per run at most (default: %(default)s).",
+            help=(
+                f"Paid {name} requests per run and per deep search at most "
+                "(default: %(default)s)."
+            ),
         )
 
 
@@ -768,7 +773,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
 
     for subparser in (roundtrip, oneway, airports):
         subparser.set_defaults(
-            center=settings.home or KARLSRUHE,
+            center=settings.home,
             regions=settings.regions,
             given=frozenset(),
             config_path=settings.path,
@@ -834,8 +839,8 @@ def _destination_query(args) -> dict:
     """The destination options in the JSON ``query``, alike in both modes.
 
     ``regions`` are the chosen regions, None when none is chosen. The
-    ``--dest`` codes go under ``dest``, as ``destinations`` names every
-    resolved target in the core (ADR 0007).
+    ``--dest`` codes keep the option's name ``dest``, because
+    ``destinations`` already names every resolved target in the core.
     """
     return {
         "regions": list(_destination_choice(args).regions) or None,
@@ -1601,15 +1606,15 @@ def _run_airports(args) -> int:
     table.add_column("City")
     table.add_column("Country")
     table.add_column("Airport")
-    table.add_column("km", justify="right")
+    # Distances need a centre; without ``home`` the column is left out.
+    center = args.center
+    if center is not None:
+        table.add_column("km", justify="right")
     for airport in selected:
-        table.add_row(
-            airport.iata,
-            display_city(airport),
-            airport.country,
-            airport.name,
-            f"{distance_km(airport, args.center):.0f}",
-        )
+        cells = [airport.iata, display_city(airport), airport.country, airport.name]
+        if center is not None:
+            cells.append(f"{distance_km(airport, center):.0f}")
+        table.add_row(*cells)
     console.print(f"{len(selected)} airports")
     console.print(table)
     return 0

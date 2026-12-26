@@ -1,5 +1,5 @@
-"""The paid fallback clients for SerpApi and SearchApi (ADR 0001: the client
-layer sees request, mapping and failures).
+"""The paid fallback clients for SerpApi and SearchApi (ADR 0019: the client
+is the stable interface that sees request, mapping and failures).
 
 Each client module makes a ``LegTransport`` from an API key and the stop
 reading (``make_transport(api_key, fli_api.max_stop_count)``) and asks its

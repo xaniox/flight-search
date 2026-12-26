@@ -16,7 +16,7 @@
 
 | Decision | Status |
 | --- | --- |
-| [ADR 0001 · Test each contract at the lowest suitable layer](0001-test-strategy.md) | Accepted |
+| [ADR 0001 · Test each contract at the lowest suitable layer](0001-test-strategy.md) | Superseded |
 | [ADR 0002 · Google Flights through a pinned fli, wrapped by fli_api](0002-google-flights-through-a-pinned-fli-wrapped-by-fli-api.md) | Superseded |
 | [ADR 0003 · Two-phase search for separate one-way tickets](0003-two-phase-search-for-separate-one-way-tickets.md) | Accepted |
 | [ADR 0004 · Broad destinations in batches, named airports alone](0004-broad-destinations-in-batches-named-airports-alone.md) | Accepted |
@@ -34,3 +34,4 @@
 | [ADR 0016 · Destinations are the union of regions, countries and airports](0016-destinations-are-the-union-of-regions-countries-and-airports.md) | Accepted |
 | [ADR 0017 · Provider answers are kept in SQLite as an append-only history](0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md) | Proposed |
 | [ADR 0018 · Flight data from a pinned fli, with paid fallbacks for empty single fetches](0018-flight-data-from-a-pinned-fli-with-paid-fallbacks-for-empty-single-fetches.md) | Proposed |
+| [ADR 0019 · Test requirements at the cheapest stable interface that observes them](0019-test-requirements-at-the-cheapest-stable-interface.md) | Proposed |

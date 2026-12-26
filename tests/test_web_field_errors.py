@@ -26,7 +26,7 @@ def answers(fields):
 
 @pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
 def test_missing_origin_is_reported_at_the_origin_field(mode):
-    assert answers({"type": mode, "origin": []}) == {
+    assert answers({"mode": mode, "origin": []}) == {
         "error": "At least one origin airport is required.",
         "field": "origin",
     }
@@ -45,12 +45,12 @@ def test_missing_origin_is_reported_at_the_origin_field(mode):
 def test_missing_destination_is_reported_at_the_destination_field(
     mode, countries, error
 ):
-    answer = answers({"type": mode, "region": [], "countries": countries, "dest": []})
+    answer = answers({"mode": mode, "region": [], "countries": countries, "dest": []})
     assert answer == {"error": error, "field": "destination"}
 
 
 def test_nights_error_is_reported_at_the_max_nights_field():
-    answer = answers({"type": "roundtrip", "min_nights": 3, "max_nights": 1})
+    answer = answers({"mode": "roundtrip", "min_nights": 3, "max_nights": 1})
     assert answer == {
         "error": "Max. nights must not be less than min. nights.",
         "field": "max_nights",
@@ -61,7 +61,7 @@ def test_past_start_is_reported_at_the_start_field():
     yesterday = date.today() - timedelta(days=1)
     answer = answers(
         {
-            "type": "oneway",
+            "mode": "oneway",
             "start": yesterday.isoformat(),
             "end": (yesterday + timedelta(days=3)).isoformat(),
         }
@@ -71,7 +71,7 @@ def test_past_start_is_reported_at_the_start_field():
 
 def test_error_of_several_fields_has_no_field():
     # Friday departures, Sunday returns, exactly zero nights: no date pair.
-    answer = answers({"type": "roundtrip", "min_nights": 0, "max_nights": 0})
+    answer = answers({"mode": "roundtrip", "min_nights": 0, "max_nights": 0})
     assert answer == {
         "error": "No departure and return dates in the range match "
         "the weekdays and nights."

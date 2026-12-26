@@ -38,7 +38,7 @@ export default {
     const store = useStore();
     const state = computed(() => store.view.matrix);
     const origin = computed(() => state.value.origin || props.data.origins[0]);
-    const roundtrip = computed(() => props.data.type === 'roundtrip');
+    const roundtrip = computed(() => props.data.mode === 'roundtrip');
     const datePairs = computed(() => showsDatePairs(props.data, state.value));
     // Only the days some flight can take.
     const shown = computed(() =>

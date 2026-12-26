@@ -16,6 +16,7 @@ import pytest
 from airport_factory import airport
 from cache_db import age
 from fake_flights import fake_detail_results, use_provider
+from search_inputs import KARLSRUHE
 from test_cli_golden import BASE_ARGS, REGION_ARGS, offline  # noqa: F401
 from test_confirm_more import (
     BARCELONA,
@@ -32,7 +33,7 @@ from test_web_deep_search import deep_url, launch_all, wait_for_completion
 
 from flight_search import cli, detail, leg_options, roundtrip
 from flight_search.airports import build_city_groups
-from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, SearchSettings
 from flight_search.deep_search import deep_search_choices, plan_deep_search
 from flight_search.destinations import DestinationChoice
 from flight_search.discover import run_discovery
@@ -578,14 +579,14 @@ def test_web_search_after_a_deep_search_shows_its_pairs_without_a_request(
 ):
     recorder = recording(monkeypatch)
     client, _ = cached_client(tmp_path)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     assert wait_for_final_state(client, path)["status"] == "done"
     launch_all(client, path, LISBON)
     deep = wait_for_completion(client, path, LISBON, "done")
     lisbon = sorted(p["id"] for p in deep["pairs"] if p["city_key"] == LISBON)
     fetched = len(recorder.calls)
 
-    again = start_search(client, type="roundtrip")
+    again = start_search(client, mode="roundtrip")
     state = wait_for_final_state(client, again)
 
     assert state["status"] == "done", state
@@ -600,7 +601,7 @@ def test_web_search_after_a_deep_search_shows_its_pairs_without_a_request(
 def test_web_estimate_drops_the_fetches_a_search_cached(monkeypatch, tmp_path):
     recording(monkeypatch)
     client, start = cached_client(tmp_path)
-    oneway = {"type": "oneway", "end": (start + timedelta(days=3)).isoformat()}
+    oneway = {"mode": "oneway", "end": (start + timedelta(days=3)).isoformat()}
     before = client.post("/api/estimate", json=oneway).get_json()
     assert before["requests"] > 0
 
@@ -609,9 +610,9 @@ def test_web_estimate_drops_the_fetches_a_search_cached(monkeypatch, tmp_path):
 
     assert client.post("/api/estimate", json=oneway).get_json()["requests"] == 0
 
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     assert wait_for_final_state(client, path)["status"] == "done"
-    after = client.post("/api/estimate", json={"type": "roundtrip"}).get_json()
+    after = client.post("/api/estimate", json={"mode": "roundtrip"}).get_json()
     assert after["requests"] == roundtrip_query(start).max_candidates * 2
 
 

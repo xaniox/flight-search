@@ -30,7 +30,7 @@ export function cellLabel([status, price], currency) {
 
 // Whether the matrix shows the date pairs of one city (round trip only).
 export function showsDatePairs(data, view) {
-  return data.type === 'roundtrip' && view.variant === 'pairs';
+  return data.mode === 'roundtrip' && view.variant === 'pairs';
 }
 
 // The dates of the matrix columns: return days for date pairs, else
@@ -43,7 +43,7 @@ export function matrixAxis(data, view) {
 // estimated, the cheapest first, a tie by name.
 export function matrixCityRows(data, origin) {
   const byOrigin = data.matrix[origin];
-  const cellsByCity = data.type === 'roundtrip' ? byOrigin.overview : byOrigin;
+  const cellsByCity = data.mode === 'roundtrip' ? byOrigin.overview : byOrigin;
   return data.cities
     .map((city) => matrixRow(city.key, cellsByCity[city.key], city))
     .sort(

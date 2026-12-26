@@ -29,6 +29,7 @@ packages = ["src/flight_search"]
 dev = [
     "actionlint-py==1.7.12.25",
     "pytest>=8",
+    "pytest-cov>=7.1.0",
     "pytest-xdist==3.8.0",
     "ruff==0.17.6",
     "ty==1.2.0",
@@ -50,10 +51,14 @@ addopts = "-q -m 'not e2e'"
 markers = ["e2e: browser tests with Playwright, see docs/development.md"]
 
 [tool.ruff.lint]
-extend-select = ["TID251"]
+extend-select = ["TID251", "SLF001", "BLE001", "RUF100"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "fli".msg = "Import fli only in src/flight_search/fli_api.py (ADR 0018)."
 
 [tool.ruff.lint.per-file-ignores]
 "src/flight_search/fli_api.py" = ["TID251"]
+# src/ keeps private access between its modules. In tests/ a remaining private
+# access carries `# noqa: SLF001` with its reason until its area is rebuilt;
+# RUF100 reports the noqa once the line no longer needs it.
+"!tests/**" = ["SLF001"]

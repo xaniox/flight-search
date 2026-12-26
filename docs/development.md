@@ -12,7 +12,7 @@ uv run playwright install --only-shell chromium webkit
 ```
 
 WebKit needs system libraries; on a fresh Linux machine add `--with-deps` to
-the Playwright install, as CI does (ADR 0001). The browser app's market
+the Playwright install, as CI does (ADR 0019). The browser app's market
 comparison needs a **headful** Chrome/Chromium window; its setup, limits and
 fallback are in [Market comparison](behaviour.md#market-comparison)
 ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)).
@@ -32,9 +32,24 @@ uv run pytest -m e2e -n 4 tests/e2e/test_browser_oneway_matrix.py
 
 Locally pytest and Playwright run with `-n 4`; CI runs the same commands
 serially, in separate jobs.
+
+Tests reach no provider: `use_provider` in `tests/fake_flights.py` feeds
+project `FlightOption`s to CLI and Flask, and the browser suite uses the
+`app_url` and `flight_gates` fixtures of `tests/e2e/conftest.py`. A
+maintainer runs the live check of an fli update (ADR 0018) and
+`refresh-airports` deliberately.
+
+To look for untested branches and dead code, run coverage by hand; it is no
+check and has no threshold:
+
+```sh
+uv run pytest -n 4 --cov=flight_search --cov-branch --cov-report=term-missing:skip-covered
+node --test --experimental-test-coverage --test-coverage-exclude='tests/**' --test-coverage-exclude='**/vendor/**' tests/js
+```
+
 One job runs in CI only: on a pull request, `migrations` fails when a
 schema step under `src/flight_search/sql/migrations/` that is on `main`
-changed (AGENTS.md); add a new step instead.
+changed; add a new step instead.
 
 ## New releases
 

@@ -13,11 +13,12 @@ from threading import Event
 import pytest
 from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
+from search_inputs import KARLSRUHE
 from test_search import _request
 from test_web import start_search, wait_for_final_state
 from test_web_deep_search import current_revision, deep_url, wait_for_completion
 
-from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, SearchSettings
 from flight_search.dates import DatePair
 from flight_search.destinations import DestinationChoice
 from flight_search.fli_api import RequestBudget
@@ -313,7 +314,7 @@ def test_deep_search_endpoint_confirms_the_next_candidates_of_one_city(finished)
         "currency",
         "adults",
         "revision",
-        "type",
+        "mode",
         "query",
         "v",
         "priced",
@@ -323,7 +324,7 @@ def test_deep_search_endpoint_confirms_the_next_candidates_of_one_city(finished)
         "matrix",
         "actions",
     }
-    assert after["type"] == before["type"] == "roundtrip"
+    assert after["mode"] == before["mode"] == "roundtrip"
     assert after["query"] == before["query"]
     for field in ("v", "origins", "axis"):
         assert after[field] == before[field]

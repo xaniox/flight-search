@@ -39,7 +39,7 @@ def prohibit_live_flight_searches():
 @pytest.fixture(autouse=True)
 def prohibit_live_http(monkeypatch):
     """Fail any HTTP request a test did not fake, so no test reaches a paid
-    provider (AGENTS.md: tests are always offline). A test that fakes HTTP
+    provider (AGENTS.md, Hard constraints). A test that fakes HTTP
     patches ``urlopen`` again after this fixture."""
     import urllib.request
 

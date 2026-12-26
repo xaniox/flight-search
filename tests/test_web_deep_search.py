@@ -9,9 +9,10 @@ from urllib.parse import quote
 
 from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
+from search_inputs import KARLSRUHE
 from test_web import start_search, wait_for_final_state
 
-from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.web import create_app
@@ -116,7 +117,7 @@ def test_parallel_oneway_jobs_keep_both_city_updates_when_one_is_cancelled(monke
 
     use_provider(monkeypatch, transport)
     path = start_search(
-        client, type="oneway", end=(start + timedelta(days=3)).isoformat()
+        client, mode="oneway", end=(start + timedelta(days=3)).isoformat()
     )
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
@@ -178,7 +179,7 @@ def test_roundtrip_search_all_days_finds_a_pair_that_discovery_did_not_see(monke
         return fake_detail_results(origins, destinations, travel_date, *args, **kwargs)
 
     use_provider(monkeypatch, transport)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
     before = initial["result"]
@@ -217,18 +218,23 @@ def test_roundtrip_pair_check_estimates_two_requests_and_confirms_the_pair(
 ):
     client, start = browser_client()
     use_provider(monkeypatch, fake_detail_results)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
     before = initial["result"]
 
-    # The search confirms one Lisbon pair on another roundtrip, so neither the
-    # outbound nor the return day of this estimated pair was fetched alone.
-    depart = start + timedelta(days=7)
+    # The search confirms one Lisbon weekend. Which one is the cheapest depends
+    # on the date, so the test takes a weekend that is still an estimate: neither
+    # its outbound nor its return day was fetched alone.
+    def cell(result, depart):
+        out_index = result["axis"]["depart"].index(depart.isoformat())
+        ret = (depart + timedelta(days=2)).isoformat()
+        ret_index = result["axis"]["ret"].index(ret)
+        return roundtrip_cell(result, "FRA", LISBON, out_index, ret_index)[0]
+
+    weekends = [start + timedelta(days=7 * week) for week in range(3)]
+    depart = next(day for day in weekends if cell(before, day) == "estimate")
     ret = depart + timedelta(days=2)
-    out_index = before["axis"]["depart"].index(depart.isoformat())
-    ret_index = before["axis"]["ret"].index(ret.isoformat())
-    assert roundtrip_cell(before, "FRA", LISBON, out_index, ret_index)[0] == "estimate"
     pair = {"kind": "pair", "depart": depart.isoformat(), "ret": ret.isoformat()}
 
     estimate = client.get(deep_url(path, LISBON), query_string=pair)
@@ -249,7 +255,7 @@ def test_roundtrip_pair_check_estimates_two_requests_and_confirms_the_pair(
     assert response.status_code == 202, response.get_json()
     after = wait_for_completion(client, path, LISBON, "done", newer_than=revision)
 
-    assert roundtrip_cell(after, "FRA", LISBON, out_index, ret_index)[0] == "found"
+    assert cell(after, depart) == "found"
     assert after["revision"] > before["revision"]
 
 
@@ -264,7 +270,7 @@ def test_roundtrip_pair_check_rejects_a_pair_the_date_rules_exclude(monkeypatch)
         return fake_detail_results(*args, **kwargs)
 
     use_provider(monkeypatch, transport)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
     before = initial["result"]
@@ -299,7 +305,7 @@ def test_roundtrip_pair_check_rejects_a_pair_the_date_rules_exclude(monkeypatch)
 def finished_roundtrip(monkeypatch, transport=fake_detail_results):
     client, _ = browser_client()
     use_provider(monkeypatch, transport)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
     return client, path, initial["result"]
@@ -447,14 +453,14 @@ def test_cancel_after_the_last_fetch_reports_the_job_done(monkeypatch):
     cancel_url = f"{deep_url(path, LISBON)}/cancel"
     late = client.application.test_client()
     answers = []
-    original = web._SearchRun.action_progress
+    original = web._SearchRun.action_progress  # noqa: SLF001 - patches web._SearchRun
 
     def progress_then_cancel(self, city_key, done):
         original(self, city_key, done)
         if done == total:
             answers.append(late.post(cancel_url).status_code)
 
-    monkeypatch.setattr(web._SearchRun, "action_progress", progress_then_cancel)
+    monkeypatch.setattr(web._SearchRun, "action_progress", progress_then_cancel)  # noqa: SLF001 - patches web._SearchRun
 
     launch_all(client, path, LISBON)
 
@@ -479,7 +485,7 @@ def finished_oneway(monkeypatch, failing):
         return fake_detail_results(origins, destinations, travel_date, *args, **kwargs)
 
     use_provider(monkeypatch, transport)
-    path = start_search(client, type="oneway", end=days[-1].isoformat())
+    path = start_search(client, mode="oneway", end=days[-1].isoformat())
     initial = wait_for_final_state(client, path)
     assert initial["status"] == "done"
     return client, path, initial

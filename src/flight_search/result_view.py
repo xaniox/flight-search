@@ -39,7 +39,7 @@ def build_oneway_view(
 ) -> dict:
     """Combine the one-way list with prices and coverage by origin and day.
 
-    The run stamps ``type``, ``revision`` and ``query`` on the result.
+    The run stamps ``mode``, ``revision`` and ``query`` on the result.
     """
     axis = _date_axis(plan.start, plan.end)
     allowed = frozenset(plan.days)

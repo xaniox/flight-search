@@ -41,7 +41,7 @@ def start_search(url):
             "/api/searches",
             body=dumps(
                 {
-                    "type": "oneway",
+                    "mode": "oneway",
                     "start": day,
                     "end": day,
                     "region": [],

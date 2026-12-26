@@ -14,9 +14,10 @@ from unittest.mock import Mock
 import pytest
 from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
+from search_inputs import KARLSRUHE
 from test_web import start_search, wait_for_final_state
 
-from flight_search.config import BUILT_IN_REGIONS, EUROPE, KARLSRUHE, SearchSettings
+from flight_search.config import BUILT_IN_REGIONS, EUROPE, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
 from flight_search.search import run_search
@@ -75,7 +76,7 @@ def test_oneway_estimate_and_search_fetch_chosen_airports_alone_beside_countries
     )
     days = [start + timedelta(days=offset) for offset in range(3)]
     fields = {
-        "type": "oneway",
+        "mode": "oneway",
         "start": days[0].isoformat(),
         "end": days[-1].isoformat(),
         "region": [],
@@ -116,7 +117,7 @@ def test_roundtrip_fetches_chosen_airports_alone_beside_countries(monkeypatch):
 
     path = start_search(
         client,
-        type="roundtrip",
+        mode="roundtrip",
         start=outbound.isoformat(),
         end=inbound.isoformat(),
         region=[],
@@ -197,7 +198,7 @@ def test_default_airports_stay_explicit_when_sent_or_left_out_and_go_when_empty(
 def test_start_and_estimate_reject_dest_that_is_no_list_of_codes(mode, dest):
     runner = Mock()
     client = client_for(runner)
-    fields = {"type": mode, "countries": ["ES"], "dest": dest}
+    fields = {"mode": mode, "countries": ["ES"], "dest": dest}
 
     start = client.post("/api/searches", json=fields)
     estimate = client.post("/api/estimate", json=fields)
@@ -219,7 +220,7 @@ def test_the_warnings_of_the_plan_go_with_the_estimate_not_the_search(
     # searched, and the finished search does not repeat them.
     use_provider(monkeypatch, Mock(side_effect=fake_detail_results))
     client = client_for(lambda *args, **kwargs: SimpleNamespace(itineraries=list))
-    fields = {"type": mode, "region": [], "countries": ["UK", "PT"], "dest": []}
+    fields = {"mode": mode, "region": [], "countries": ["UK", "PT"], "dest": []}
 
     estimate = client.post("/api/estimate", json=fields)
     state = wait_for_final_state(client, start_search(client, **fields))
@@ -238,7 +239,7 @@ def test_the_catalogs_carry_the_words_of_the_core_for_an_unknown_code(monkeypatc
     client = client_for(Mock())
     templates = client.get("/api/catalogs").get_json()["unknown_code_messages"]
     fields = {
-        "type": "roundtrip",
+        "mode": "roundtrip",
         "region": [],
         "countries": ["UK", "PT"],
         "airlines": ["LH", "XX"],

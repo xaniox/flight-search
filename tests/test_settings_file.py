@@ -16,8 +16,9 @@ from pathlib import Path
 
 import pytest
 from airport_factory import airport
+from search_inputs import KARLSRUHE
 
-from flight_search import cli
+from flight_search import cli, store
 
 MUC_LAT, MUC_LON = 48.354, 11.786
 
@@ -40,6 +41,7 @@ AIRPORTS = (
 ALL_MEDIUM = {a.iata for a in AIRPORTS if a.type != "small_airport"}
 
 LEVANT = '[regions.levant]\ncountries = ["IL", "LB", "JO"]\n'
+KA_HOME = f"home = {{ lat = {KARLSRUHE.lat}, lon = {KARLSRUHE.lon} }}\n"
 
 
 class FrozenDate(date):
@@ -190,14 +192,17 @@ def test_config_exclude_countries_list_becomes_the_default(
 
 
 def test_config_region_becomes_the_default(monkeypatch, xdg_config_home):
-    _write_config(xdg_config_home, 'region = "near"\n[regions.near]\nwithin_km = 100\n')
+    _write_config(
+        xdg_config_home, KA_HOME + 'region = "near"\n[regions.near]\nwithin_km = 100\n'
+    )
     assert _destination_codes(monkeypatch, "--origin", "FRA") == {"FKB"}
 
 
 def test_the_files_region_and_countries_unite(monkeypatch, xdg_config_home):
     _write_config(
         xdg_config_home,
-        'region = "near"\ncountries = ["JO"]\n[regions.near]\nwithin_km = 100\n',
+        KA_HOME
+        + 'region = "near"\ncountries = ["JO"]\n[regions.near]\nwithin_km = 100\n',
     )
     assert _destination_codes(monkeypatch, "--origin", "FRA") == {"FKB", "AMM"}
 
@@ -262,11 +267,11 @@ MUC_HOME = f"home = {{ lat = {MUC_LAT}, lon = {MUC_LON} }}\n"
 
 @pytest.mark.parametrize(
     ("config", "expected"),
-    [(MUC_HOME, {"MUC", "AGB"}), ('currency = "USD"\n', {"FKB"})],
-    ids=["home", "karlsruhe"],
+    [(MUC_HOME, {"MUC", "AGB"}), (KA_HOME, {"FKB"})],
+    ids=["munich", "karlsruhe"],
 )
 @pytest.mark.parametrize("command", ["roundtrip", "oneway", "airports"])
-def test_within_km_is_measured_from_home_or_karlsruhe(
+def test_within_km_is_measured_from_home(
     monkeypatch, capsys, xdg_config_home, config, expected, command
 ):
     _write_config(xdg_config_home, config + "[regions.weekend]\nwithin_km = 100\n")
@@ -292,6 +297,29 @@ def test_config_home_moves_the_km_column_of_the_airports_command(
     rows = _listed(capsys, "--dest", "MUC,FKB")
     assert rows["MUC"] == "0"
     assert 250 < float(rows["FKB"]) < 300
+
+
+def test_without_home_the_airports_command_leaves_out_the_km_column(
+    capsys, xdg_config_home
+):
+    capsys.readouterr()
+    assert _run(["airports", "--dest", "MUC,FKB"]) == 0
+    header = next(
+        line.split() for line in capsys.readouterr().out.splitlines() if "IATA" in line
+    )
+    assert header == ["IATA", "City", "Country", "Airport"]
+
+
+@pytest.mark.parametrize("command", ["roundtrip", "oneway", "airports", "web"])
+def test_within_km_without_home_ends_with_exit_2_naming_the_file(
+    capsys, xdg_config_home, command
+):
+    path = _write_config(xdg_config_home, "[regions.near]\nwithin_km = 100\n")
+    code, message = _error(capsys, [command])
+    assert code == 2
+    assert str(path) in message
+    assert "within_km" in message
+    assert "'home'" in message
 
 
 @pytest.mark.parametrize(
@@ -555,7 +583,7 @@ ROUNDTRIP_FLAGS = (
 
 @pytest.mark.parametrize("flag", ROUNDTRIP_FLAGS)
 def test_every_roundtrip_on_off_option_has_a_negative_form(flag):
-    args = cli._build_parser().parse_args(_roundtrip_args(f"--{flag}", f"--no-{flag}"))
+    args = cli._build_parser().parse_args(_roundtrip_args(f"--{flag}", f"--no-{flag}"))  # noqa: SLF001 - parses arguments with cli._build_parser
     assert getattr(args, flag.replace("-", "_")) is False
 
 
@@ -579,7 +607,7 @@ def test_no_dry_run_switches_off_dry_run_from_the_file(monkeypatch, xdg_config_h
 
 
 def test_without_a_config_file_the_on_off_defaults_are_unchanged():
-    args = cli._build_parser().parse_args(_roundtrip_args())
+    args = cli._build_parser().parse_args(_roundtrip_args())  # noqa: SLF001 - parses arguments with cli._build_parser
     for flag in ROUNDTRIP_FLAGS:
         expected = flag == "cache"
         assert getattr(args, flag.replace("-", "_")) is expected, flag
@@ -657,7 +685,7 @@ def test_help_shows_the_cache_dir_from_the_file(capsys, xdg_config_home):
     assert _run(["roundtrip", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
     assert f"(default: {Path('~/fs-cache').expanduser()})" in out
-    assert "~/.local/share/flight-search" not in out
+    assert str(store.default_data_dir()) not in out
 
 
 def _help_option_line(help_text: str, option: str) -> str:
@@ -732,7 +760,7 @@ def test_help_without_a_file_keeps_the_builtin_defaults(capsys, xdg_config_home)
     capsys.readouterr()
     assert _run(["roundtrip", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
-    assert "(default: ~/.local/share/flight-search)" in out
+    assert f"(default: {store.default_data_dir()})" in out
     # On without a file: the cache and both paid providers' fallbacks.
     on = re.findall(r"(--[\w-]+), --no-[\w-]+ [^()]*\(default: True\)", out)
     assert sorted(on) == ["--cache", "--searchapi-fallback", "--serpapi-fallback"]

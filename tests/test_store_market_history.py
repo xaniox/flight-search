@@ -309,7 +309,6 @@ def test_a_full_size_pair_comparison_is_written_in_one_transaction(
     verbs = [statement.split()[0].upper() for statement in statements]
     assert verbs.count("BEGIN") == 1
     assert verbs.count("COMMIT") == 1
-    # A measurement for ADR 0017 and the pull request, never an assertion.
     size = cache_file(tmp_path).stat().st_size - empty_size
     record_property("market_history_bytes", size)
     record_property("market_history_write_seconds", round(seconds, 3))

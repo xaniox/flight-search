@@ -1,6 +1,29 @@
 # AGENTS.md
 
-Rules for every change to flight-search, by humans or agents.
+## Goal and limits
+
+flight-search finds flights for its users' own trips, from the command line or
+from a browser on the same machine. It is a private tool, not a product run by
+a company.
+
+The bar is private use: results you can trust, fast feedback and little upkeep.
+A rare case gets a test only if it would really hurt in use.
+
+The rules below hold for every change, by humans or agents.
+
+## How we build
+
+This section gives direction with its reasons. It is not a review criterion,
+and "a deviation is a defect" does not apply to it.
+
+- Form a domain rule or a derived value in one place and pass the result on;
+  a second copy falls behind on the next change.
+- Tests share their fakes and helpers, go through public interfaces, write only
+  under `tmp_path` and take expected text from the constant that produces it,
+  so a refactoring or a reworded message leaves them green.
+- Parse input at the boundary into typed values, make domain dependencies
+  required parameters and send output to Rich through an escaping function;
+  ty then reports what a reviewer would otherwise have to find.
 
 ## Where knowledge lives
 
@@ -11,6 +34,7 @@ Rules for every change to flight-search, by humans or agents.
 | What a term means | `docs/glossary.md` |
 | Why it is built this way | `docs/adr/` (list in `docs/adr/INDEX.md`) |
 | Setup, test selections, fixing checks | `docs/development.md` |
+| Pull request reviews, risk scores and merge gates | [`docs/review-policy.md`](docs/review-policy.md) |
 | Rules, definition of done, git practice | this file |
 
 - Precedence: this file, the ADRs, README with `docs/behaviour.md` and
@@ -26,57 +50,48 @@ Rules for every change to flight-search, by humans or agents.
 
 ## Hard constraints
 
-- Per request to Google: at most 10 of the search's destinations and 14
-  airports, the search's origins and destinations together, on outbound and
-  return legs alike. The search's origins are never split across requests:
-  round trip takes at most 8 origins, one-way at most 10 (ADR 0018).
+- Google's search page answers at most 10 destinations and 14 airports per
+  request, on outbound and return legs alike (measured; ADR 0018). The tool
+  never splits a search's origins across requests, so round trip takes at
+  most 8 origins and one-way at most 10.
 - Send as few requests to Google as possible; more get the tool throttled
   (ADR 0005).
-- Tests are always offline; agents run no real search and no download. A
-  maintainer runs the live check of an fli update (ADR 0018) and
-  `refresh-airports` deliberately. Fakes: `use_provider` in
-  `tests/fake_flights.py` feeds project `FlightOption`s to CLI and Flask; the
-  browser suite uses the `app_url` and `flight_gates` fixtures of
-  `tests/e2e/conftest.py`.
-- A change of a default, of the output or of the number of requests is named
-  in the pull request description.
-- No backward compatibility for stored formats, links, saved forms, browser
-  data or APIs unless a maintainer asks: replace, do not migrate. The
-  exception is data the tool keeps as history, the cache database: its
-  schema migrates in numbered steps, and a step never changes once it is on
-  `main` (ADR 0017).
-- `fli` is imported only in `src/flight_search/fli_api.py` (Ruff TID251). fli
-  objects never leave it; it returns and raises project types only (ADR 0018).
+- Tests send no request to Google or a paid provider and download nothing;
+  agents run no real search. Fakes: `docs/development.md`.
+- The cache database is history: its schema migrates in numbered steps
+  (ADR 0017). Everything else the tool stores or links, such as saved forms,
+  browser data and APIs, is replaced without migration unless a maintainer
+  asks.
 
 ## Conventions
 
-- Code says `roundtrip`.
 - User-visible text of CLI and browser is English, with the terms of
   `docs/glossary.md` (ADR 0012).
-- Browser code has no build step (ADR 0011); its conventions are in
+- Browser code follows
   [`src/flight_search/web_assets/AGENTS.md`](src/flight_search/web_assets/AGENTS.md).
 - Keep the browser server's local-only boundary (loopback, trusted hosts,
   Origin check; ADR 0009).
-- No per-project Ruff settings without a reason.
 - Before adding a dependency, compare the realistic options against primary
   sources; record the choice in an ADR when it shapes the architecture.
+  Network access or a new tool is no reason against a dev tool or check;
+  weigh benefit against upkeep.
 - Agent working notes (brainstorming, plans, task briefs, reports, ledgers,
-  review packages) are ephemeral: keep them out of the repository or under the
-  git-ignored `.superpowers/`; never commit them. Their decisions belong in an
-  ADR or in the documents of the table above, not in the notes.
+  review packages) are ephemeral. Keep them outside the repository or in a
+  Git-ignored directory and out of version control. Record lasting decisions
+  in an ADR or in the relevant document listed above.
 
 ## Tests
 
-- ADR 0001 is the test strategy: each contract at the lowest layer that can
-  observe it, representative tests at the boundaries only.
-- Each test guards a contract no other test guards; merge near-identical tests
-  into one parametrised test.
-- Tests state the current contract, never where they came from. A changed
-  contract gets its test rewritten, not a second test beside it.
-- No tests that only check wording; formatting rules go into `node --test`
-  module tests.
-- Delete tests together with dead code; retarget a test whose contract lives on
-  in other code.
+- ADR 0019 is the test strategy: test a requirement at the cheapest stable
+  interface that makes its effect observable; unit tests for self-contained
+  rules and important edge cases; Playwright where real browser behaviour or
+  the browser-server wiring matters.
+- A test shows which requirement it guards and stays meaningful when the code
+  behind its interface is rebuilt with the same behaviour.
+- One requirement, one test: merge near-identical tests into one parametrised
+  test, rewrite a test whose requirement changed, and delete tests together
+  with the code they test.
+- Tests describe the current behaviour, not how it came about.
 
 ## Definition of done
 
@@ -93,25 +108,28 @@ npm run check        # Prettier, ESLint, Stylelint
 npm run test:js
 ```
 
-Plain `uv run pytest` skips the browser tests (`addopts` in `pyproject.toml`).
-When the change touches `src/`, `tests/e2e/` or a dependency file
-(`pyproject.toml`, `uv.lock`, `package.json`, `package-lock.json`), also run
-`uv run pytest -m e2e -n 4`.
+`uv run pytest` skips the browser tests. When the change touches `src/`,
+`tests/e2e/` or a dependency file (`pyproject.toml`, `uv.lock`,
+`package.json`, `package-lock.json`), also run `uv run pytest -m e2e -n 4`.
 
-Green checks are not all: a new contract has its test, a user-visible change
-its README or `docs/behaviour.md` update, a new decision its ADR, and the pull
-request description names every behaviour change.
+A change that makes a statement in the docs false corrects or cuts it. New
+behaviour needs no entry by default; add one only for what a user must know and
+neither the screen nor `--help` shows.
 
 ## Git and pull requests
 
+- Every pull request review, by a human or an agent, follows the
+  [review policy](docs/review-policy.md).
 - Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:` ...); branches
-  `<type>/<topic>`. A pure formatting commit stands alone.
-- Refactoring and feature in separate commits, refactoring first. A refactor
-  may change small visible details; its message names them.
+  `<type>/<topic>`.
 - A review fix is a `git commit --fixup` into the commit that caused it, or the
   last commit touching the same lines, then autosquash. Never a fix commit on
   top.
 - Force-push only with `--force-with-lease`, only on your own branches.
 - The maintainer lands with rebase and keeps the commits; no squash.
-- The description follows `.github/pull_request_template.md` and names every
-  behaviour change, defaults included. Procedures: `docs/development.md`.
+- Cut commits so a reviewer can follow each one on its own, usually one topic
+  each: a behaviour change, a refactoring, a check, a pass over the docs or the
+  ADRs. Many files changed for one reason are usually one commit. This is a
+  guide for a readable history, not a count; use judgement.
+- The description follows `.github/pull_request_template.md`. Procedures:
+  `docs/development.md`.

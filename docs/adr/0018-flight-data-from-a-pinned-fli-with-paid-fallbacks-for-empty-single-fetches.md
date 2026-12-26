@@ -17,30 +17,28 @@ empty answer too.
 ## Decision
 
 1. **Search through `fli`, pinned to one exact version and imported only
-   in `fli_api.py`**, which returns and raises project types only. Deep
-   links are built offline from its encoder. An update is its own commit
-   that re-checks limits, link encoder and booking parser (ADR 0015) live.
+   in `fli_api.py`**, which returns and raises project types only, because
+   limits, deep links and the booking parser (ADR 0015) rest on
+   undocumented Google behaviour. Deep links are built offline from its
+   encoder. An update is its own commit that re-checks all three live.
 2. **At most 10 destinations and 14 airports per request; origins are
    never split.** Round trip keeps at most 8 origins, so a batch still
    holds 6 destinations; one-way keeps 10, as 13 origins with one
    destination answered no data in a live check.
 3. **SerpApi, then SearchApi, are asked only when `fli` left a single
-   fetch empty**; batches, their remainders and the comparisons never buy.
+   fetch empty**, as a batch may lack an airport only because cheaper ones
+   crowded it out; batches, their remainders and the comparisons never buy.
    A provider error passes to the next provider.
 4. **A paid answer is cached without a time window and read by every
    fetch and the estimate, whether its provider is active or not**
-   (ADR 0017); only a new purchase needs it active.
+   (ADR 0017), so one credit serves every window and later search; only a
+   new purchase needs it active.
 5. **Fallbacks are opt-in per provider, capped per run or deep search and
    off without the cache.** Credits are not Google requests: the estimate
    ignores them, the run reports them.
 
-Why: limits, links and the booking parser rest on undocumented Google
-behaviour; a batch may lack an airport only because cheaper ones crowded
-it out; one credit should serve every window and every later search.
-
 ## Considered options
 
-- **Pin `fli` to a git commit.** A PyPI release pins the same code.
 - **An abstract provider port.** All providers fill one plain request
   seam; a port adds a layer without a second use.
 - **Fall back for every airport missing from a batch.** Costs credits for

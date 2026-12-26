@@ -101,7 +101,7 @@ def test_oneway_matrix_minimizes_each_origin_and_day_across_city_airports(
     result, plan, cities = one_way_search
     view = build_oneway_view(result, plan=plan, per_city=1)
 
-    assert not {"type", "revision", "query"} & set(view)
+    assert not {"mode", "revision", "query"} & set(view)
     assert view["adults"] == 2
     assert list(view["origins"]) == list(ORIGINS)
     assert list(view["axis"]["depart"]) == [day.isoformat() for day in DEPARTURES]

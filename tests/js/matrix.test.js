@@ -101,7 +101,7 @@ test('visible matrix rows show the top 15 and one page of dates', () => {
 function roundtripMatrix() {
   const days = ['2027-03-05', '2027-03-06', '2027-03-07', '2027-03-08'];
   return {
-    type: 'roundtrip',
+    mode: 'roundtrip',
     origins: ['FRA'],
     axis: {
       depart: days,

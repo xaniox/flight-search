@@ -75,7 +75,7 @@ def wait_for_comparison(client, path, status):
 
 def test_estimate_and_start_rank_vendor_prices(monkeypatch):
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     state = wait_for_final_state(client, path)
     assert state["result"]["adults"] == 1
     pair = state["result"]["pairs"][0]
@@ -111,7 +111,7 @@ def test_a_comparison_prices_the_chosen_adult_count(monkeypatch):
 
     client = client_for(monkeypatch)
     monkeypatch.setattr(market_compare, "BookingBrowser", RecordingBookingBrowser)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     pair = wait_for_final_state(client, path)["result"]["pairs"][0]
 
     estimate = client.get(
@@ -136,17 +136,17 @@ def test_a_comparison_prices_the_chosen_adult_count(monkeypatch):
 )
 def test_adults_field_rejects_values_outside_whole_ascii_1_to_9(value):
     with pytest.raises(ValueError, match="adults must be a whole number from 1 to 9."):
-        web._adults_field(value, 1)
+        web._adults_field(value, 1)  # noqa: SLF001 - calls web._adults_field
 
 
 @pytest.mark.parametrize(("value", "expected"), [("1", 1), ("9", 9), (2, 2), (None, 3)])
 def test_adults_field_accepts_whole_ascii_1_to_9(value, expected):
-    assert web._adults_field(value, 3) == expected
+    assert web._adults_field(value, 3) == expected  # noqa: SLF001 - calls web._adults_field
 
 
 def test_invalid_adults_are_400(monkeypatch):
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     wait_for_final_state(client, path)
 
     response = client.get(
@@ -162,7 +162,7 @@ def test_invalid_adults_are_400(monkeypatch):
 
 def test_thorough_estimate_doubles_pages_and_passes(monkeypatch):
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     pair = wait_for_final_state(client, path)["result"]["pairs"][0]
 
     normal = client.get(
@@ -179,7 +179,7 @@ def test_thorough_estimate_doubles_pages_and_passes(monkeypatch):
 
 def test_unknown_market_row_is_404(monkeypatch):
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     wait_for_final_state(client, path)
     response = client.get(f"{path}/market-comparison?kind=pair&row=missing")
     assert response.status_code == 404
@@ -199,9 +199,9 @@ def test_a_second_comparison_is_409_across_search_runs(monkeypatch):
     from flight_search import fli_api
 
     client = client_for(monkeypatch)
-    first_path = start_search(client, type="roundtrip")
+    first_path = start_search(client, mode="roundtrip")
     first_pair = wait_for_final_state(client, first_path)["result"]["pairs"][0]
-    second_path = start_search(client, type="roundtrip")
+    second_path = start_search(client, mode="roundtrip")
     second_pair = wait_for_final_state(client, second_path)["result"]["pairs"][0]
     blocked, release = Event(), Event()
 
@@ -227,7 +227,7 @@ def test_a_second_comparison_is_409_across_search_runs(monkeypatch):
 @pytest.mark.parametrize("route", ["market-comparison", "market-comparison/cancel"])
 def test_foreign_origin_is_403(monkeypatch, route):
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     wait_for_final_state(client, path)
     response = client.post(
         f"{path}/{route}",
@@ -239,7 +239,7 @@ def test_foreign_origin_is_403(monkeypatch, route):
 
 def test_invalid_kind_and_body_are_400(monkeypatch):
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     wait_for_final_state(client, path)
 
     assert client.get(f"{path}/market-comparison?kind=bogus&row=x").status_code == 400
@@ -254,7 +254,7 @@ def test_invalid_kind_and_body_are_400(monkeypatch):
 
 def test_cancel_without_a_running_comparison_is_409(monkeypatch):
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     wait_for_final_state(client, path)
     response = client.post(f"{path}/market-comparison/cancel")
     assert response.status_code == 409
@@ -267,7 +267,7 @@ def test_cancel_stops_a_running_comparison(monkeypatch):
     from flight_search import fli_api
 
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     pair = wait_for_final_state(client, path)["result"]["pairs"][0]
     blocked, release = Event(), Event()
 
@@ -306,7 +306,7 @@ def test_cancel_stops_the_vendor_phase(monkeypatch):
             return []
 
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     pair = wait_for_final_state(client, path)["result"]["pairs"][0]
     monkeypatch.setattr(market_compare, "BookingBrowser", CancellingBookingBrowser)
 
@@ -332,7 +332,7 @@ def test_cancel_stops_the_vendor_phase(monkeypatch):
 )
 def test_non_string_target_fields_are_400(monkeypatch, fields):
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     wait_for_final_state(client, path)
 
     response = client.post(f"{path}/market-comparison", json=fields)
@@ -347,7 +347,7 @@ class FailingBookingBrowser(FakeBookingBrowser):
 
 def test_vendor_failure_ends_done_with_a_winner_and_a_warning(monkeypatch):
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     pair = wait_for_final_state(client, path)["result"]["pairs"][0]
     monkeypatch.setattr(market_compare, "BookingBrowser", FailingBookingBrowser)
 
@@ -363,7 +363,7 @@ def test_one_failed_market_still_finishes_done(monkeypatch):
     from flight_search import fli_api
 
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     pair = wait_for_final_state(client, path)["result"]["pairs"][0]
 
     def one_market_fails(*args, **kwargs):
@@ -386,7 +386,7 @@ def test_all_markets_failing_ends_as_error(monkeypatch):
     from flight_search import fli_api
 
     client = client_for(monkeypatch)
-    path = start_search(client, type="roundtrip")
+    path = start_search(client, mode="roundtrip")
     pair = wait_for_final_state(client, path)["result"]["pairs"][0]
 
     def failing_transport(*args, **kwargs):

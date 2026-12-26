@@ -85,7 +85,7 @@ def _client(tmp_path, *, max_requests=1, **options):
 
 
 def _oneway_then_deep_search(client, **fields):
-    path = start_search(client, type="oneway", **fields)
+    path = start_search(client, mode="oneway", **fields)
     state = wait_for_final_state(client, path)
     assert state["status"] == "done", state
     response = client.post(deep_url(path, LISBON), json={"kind": "all"})
@@ -145,7 +145,7 @@ def test_a_job_that_ends_early_still_logs_its_paid_requests(
     with caplog.at_level(logging.DEBUG, logger="flight_search"):
         # After PMI's paid request a cancelled run has LIS still to fetch.
         dest = ["PMI", "LIS"] if ending == "run-cancelled" else ["PMI"]
-        path = start_search(client, type="oneway", dest=dest)
+        path = start_search(client, mode="oneway", dest=dest)
         if ending == "run-cancelled":
             assert entered.wait(5)
             assert client.post(f"{path}/cancel").status_code == 202
@@ -170,7 +170,7 @@ def test_without_a_cache_the_deep_search_asks_no_provider_and_warns_once(
     tmp_path, serpapi, caplog
 ):
     client = _client(tmp_path, cache_enabled=False)
-    path = start_search(client, type="oneway")
+    path = start_search(client, mode="oneway")
     assert wait_for_final_state(client, path)["status"] == "done"
     caplog.clear()
 
@@ -201,7 +201,7 @@ def test_a_browser_roundtrip_run_hands_its_fallbacks_to_the_search(
     friday += timedelta(days=(4 - friday.weekday()) % 7)
     path = start_search(
         client,
-        type="roundtrip",
+        mode="roundtrip",
         dest=["LIS"],
         start=friday.isoformat(),
         end=(friday + timedelta(days=2)).isoformat(),

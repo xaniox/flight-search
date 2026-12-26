@@ -5,7 +5,7 @@ The jump back into the field happened in Safari; its causes
 are a click on the × read as a click on the field's label, and the focus the ×
 takes on mousedown. These tests run in Chromium only, so the
 label cause is checked through the markup; WebKit is installed locally and in
-CI (ADR 0001).
+CI (ADR 0019).
 
 The clock of an empty time field does not cover its "any".
 """

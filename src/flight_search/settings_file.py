@@ -71,6 +71,12 @@ def load(path: Path | None = None) -> Settings:
         raise ConfigError(f"{path}: {exc}") from exc
     home = _home(data.pop("home", None), path)
     regions = _regions(data.pop("regions", {}), path)
+    if home is None:
+        for name, region in regions.items():
+            if region.within_km is not None:
+                raise ConfigError(
+                    f"{path}: region {name!r} has within_km, which needs 'home'"
+                )
     providers: dict[str, ProviderSettings] = {
         name: _provider(name, data.pop(name, None), path) for name in PAID_PROVIDERS
     }

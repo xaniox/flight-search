@@ -22,8 +22,8 @@
 
 ---
 
-Finds cheap round trips and one-way flights on Google Flights, from the
-Karlsruhe area by default. Give it a date range, the weekdays you want to fly
+Finds cheap round trips and one-way flights on Google Flights from your home
+airports. Give it a date range, the weekdays you want to fly
 out and back and a set of destinations; it returns the cheapest combinations
 of **two separate one-way tickets**, including open jaws such as out
 `FRA → FCO` and back `CIA → FRA`.
@@ -79,7 +79,7 @@ the shell. The examples below use the short form `flight-search`.
 flight-search web
 ```
 
-Open <http://127.0.0.1:8765>, choose **Round trip** or **One-way**, fill in
+Open the address it prints, choose **Round trip** or **One-way**, fill in
 airports, dates and destinations and press **Search flights**. Results come
 grouped by city, with a price matrix over the days and links to Google
 Flights. **Deep search …** searches one city further, and the address bar
@@ -104,9 +104,8 @@ flight-search roundtrip --region europe \
   --top 20 --best-per-city
 ```
 
-Faster: only airports within 1200 km of the home coordinate, Karlsruhe or
-`home` in the config file, wherever the search starts, with the region
-`weekend` of the config file below (about 1–2 minutes):
+Faster: with the region `weekend` of the config file below, only airports
+within 1200 km of home, wherever the search starts (about 1–2 minutes):
 
 ```sh
 flight-search roundtrip --region weekend \
@@ -139,11 +138,9 @@ many requests a search would need, and Ctrl-C cancels a running search.
 
 ## Configuration
 
-Your own defaults go into `~/.config/flight-search/config.toml`. The keys are
-the option names with `_` instead of `-`, except `home_airports` for
-`--origin` of `roundtrip`; the command line wins over the file. Details:
-[Configuration](docs/behaviour.md#configuration); the SerpApi and SearchApi
-tables: [Paid fallbacks](docs/behaviour.md#paid-fallbacks).
+Your own defaults go into a config file; the command line wins over it.
+Where the file lives and which keys it takes:
+[Configuration](docs/behaviour.md#configuration).
 
 ```toml
 home_airports = ["MUC"]          # like --origin MUC
@@ -172,6 +169,10 @@ api_key = "…"
   miss the return, and Google may show another price for the combined link.
 - The search first estimates prices in bulk, then confirms a shortlist. The
   result is the best confirmed offer, not a proven global minimum.
+- With an API key for SerpApi or SearchApi in the config file, an airport
+  fetched alone that Google answers empty is bought from these paid
+  services, up to a limit per run and deep search. When they are asked and
+  how to limit them: [Paid fallbacks](docs/behaviour.md#paid-fallbacks).
 - Google throttles too many requests. Every answer is kept in a local SQLite
   cache, shared by all search modes and reused for a set time, so a repeated
   or overlapping search is fast and cheap; an older price is marked as stale
