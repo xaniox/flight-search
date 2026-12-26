@@ -1170,6 +1170,24 @@ def create_app(
             return None, (jsonify(error=str(exc)), 404)
         return target, None
 
+    def stored_comparison(
+        target: market_compare.ComparisonTarget, settings: SearchSettings
+    ) -> dict | None:
+        """The last comparison in the history that answers this one; an unusable
+        cache has none, as only the start needs it (ADR 0017)."""
+        try:
+            history, _ = open_resources()
+        except StoreError as exc:
+            logger.warning("No stored market comparison: %s", exc)
+            return None
+        try:
+            return market_history.stored_comparison(history, target, settings)
+        except StoreError as exc:
+            logger.warning("No stored market comparison: %s", exc)
+            return None
+        finally:
+            _close_store(history)
+
     @app.get("/api/searches/<search_id>/market-comparison")
     def market_comparison_estimate(search_id: str):
         run, failure = finished_run(search_id)
@@ -1195,6 +1213,7 @@ def create_app(
             estimated_seconds=_estimated_seconds(vendor_requests),
             passes=plan.passes,
             thorough=thorough,
+            stored=stored_comparison(target, settings),
         )
 
     @app.post("/api/searches/<search_id>/market-comparison")
@@ -1325,7 +1344,7 @@ def create_app(
                         results,
                         settings,
                         status=status,
-                        winner=market_compare.winner_code(results),
+                        finished_at=finished_at,
                         passes=plan.passes,
                         error=error,
                         vendor_error=vendor_error,
@@ -1343,7 +1362,7 @@ def create_app(
                         "error": error,
                         "winner": None,
                         "current": settings.country,
-                        "checked_at": datetime.now(UTC).isoformat(),
+                        "checked_at": finished_at.isoformat(),
                     }
 
                 if history.active:

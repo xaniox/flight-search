@@ -1072,14 +1072,15 @@ def comparison_payload(
     settings: SearchSettings,
     *,
     status: str,
-    winner: str | None,
-    passes: int = 1,
+    finished_at: datetime,
+    passes: int,
     error: str | None = None,
     vendor_error: str | None = None,
     shopping_error: str | None = None,
     stopped: bool = False,
 ) -> dict:
-    """The final comparison object: the markets in their order and sections."""
+    """The final comparison object, of a run or from the history: the
+    markets in their order and sections."""
     settings = target.settings(settings)
     results = sorted(results, key=_market_order)
     sections = _sections(results, settings.country)
@@ -1097,9 +1098,9 @@ def comparison_payload(
         "passes": passes,
         "status": status,
         "markets": markets,
-        "winner": winner,
+        "winner": winner_code(results),
         "current": settings.country,
-        "checked_at": datetime.now(UTC).isoformat(),
+        "checked_at": finished_at.isoformat(),
         "error": error,
         "vendor_error": vendor_error,
         "shopping_error": shopping_error,

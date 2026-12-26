@@ -1,27 +1,44 @@
-"""The results of a market comparison as rows of the history (ADR 0017)."""
+"""The market comparison in the history (ADR 0017), written and read.
+
+Turns the results of a comparison into rows and back, and finds the stored
+comparison that answers a new one.
+"""
 
 from __future__ import annotations
 
+import logging
+import sqlite3
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from datetime import datetime
+from datetime import UTC, datetime
+from itertools import groupby
+from operator import itemgetter
 from uuid import uuid4
 
-from flight_search.booking_browser import BrowserBooking
-from flight_search.combine import FlightOption
+from flight_search.booking_browser import BookingPageObservation, BrowserBooking
+from flight_search.combine import OPTION_ADAPTER, FlightOption
 from flight_search.config import SearchSettings
+from flight_search.fli_api import Money, VendorOffer
 from flight_search.market_compare import (
     ComparisonTarget,
     MarketLeg,
     MarketResult,
+    comparison_payload,
     departure_hour_restriction,
+    matches_physical,
+    winner_code,
 )
 from flight_search.store import (
+    MIN_READABLE_FORMAT,
     OPTION_FORMAT,
+    FlightStore,
     canonical_json,
     option_columns,
     option_payload,
     seconds,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def comparison_rows(
@@ -165,3 +182,121 @@ def _add_pages(rows: dict[str, list[dict]], key: dict, booking: BrowserBooking) 
             }
             for position, offer in enumerate(page.offers)
         ]
+
+
+def stored_comparison(
+    history: FlightStore, target: ComparisonTarget, settings: SearchSettings
+) -> dict | None:
+    """The last complete comparison of the target's flights for its adults, in the
+    form of a finished one with ``stored_at``, or None.
+
+    ``settings`` are those of the comparison. One without any price is passed
+    over, and so is one this code cannot read. No vendor can be opened: the
+    history keeps no forms.
+    """
+    for head in history.market_rows(
+        "market_comparisons",
+        **_route(target),
+        adults=settings.adults,
+        cabin=settings.cabin,
+        country=settings.country,
+        currency=settings.currency,
+        min_format=MIN_READABLE_FORMAT,
+    ):
+        try:
+            if not _same_flights(target, head):
+                continue
+            results = _stored_results(history, head["id"], settings.currency)
+        except ValueError as exc:
+            cause = type(exc).__name__
+            logger.debug("Unreadable market comparison %d: %s", head["id"], cause)
+            continue
+        if winner_code(results) is None:
+            continue
+        payload = comparison_payload(
+            target,
+            results,
+            settings,
+            status="done",
+            finished_at=datetime.fromtimestamp(head["finished_at"], UTC),
+            passes=2 if head["thorough"] else 1,
+            error=head["error"],
+            vendor_error=head["vendor_error"],
+        )
+        return {**payload, "stored_at": payload["checked_at"]}
+    return None
+
+
+def _same_flights(target: ComparisonTarget, head: sqlite3.Row) -> bool:
+    flights = [(target.outbound, head["target_out"])]
+    if target.return_option is not None:
+        flights.append((target.return_option, head["target_ret"]))
+    return all(
+        matches_physical(flight, OPTION_ADAPTER.validate_json(stored))
+        for flight, stored in flights
+    )
+
+
+def _stored_results(
+    history: FlightStore, comparison_id: int, currency: str
+) -> list[MarketResult]:
+    pages: dict[tuple[str, str], list[BookingPageObservation]] = defaultdict(list)
+    for (market, direction, page_no), group in groupby(
+        history.market_rows("market_vendor_offers_of", comparison_id=comparison_id),
+        itemgetter("market", "direction", "page_no"),
+    ):
+        rows = list(group)
+        pages[market, direction].append(
+            BookingPageObservation(
+                page_no=page_no,
+                finished_at=datetime.fromtimestamp(rows[0]["finished_at"], UTC),
+                outcome=rows[0]["outcome"],
+                offers=tuple(
+                    _offer(row) for row in rows if row["position"] is not None
+                ),
+                error=rows[0]["error"],
+            )
+        )
+
+    def booking(market: str, direction: str) -> BrowserBooking:
+        return BrowserBooking(tuple(pages[market, direction]), currency)
+
+    results = []
+    for (market, name), group in groupby(
+        history.market_rows("market_legs_of", comparison_id=comparison_id),
+        itemgetter("market", "name"),
+    ):
+        legs = {row["direction"]: _leg(row) for row in group}
+        results.append(
+            MarketResult(
+                market,
+                name,
+                legs["out"],
+                legs.get("ret"),
+                confirmed_outbound=booking(market, "out"),
+                confirmed_return=booking(market, "ret"),
+                confirmed_roundtrip=booking(market, "both"),
+            )
+        )
+    return results
+
+
+def _offer(row: sqlite3.Row) -> VendorOffer:
+    amount = row["original_amount"]
+    return VendorOffer(
+        vendor=row["vendor"],
+        price=row["price"],
+        currency=row["currency"],
+        airline_direct=bool(row["airline_direct"]),
+        fare_name=row["fare_name"],
+        original=None if amount is None else Money(amount, row["original_currency"]),
+    )
+
+
+def _leg(row: sqlite3.Row) -> MarketLeg:
+    payload = row["payload"]
+    return MarketLeg(
+        row["shopping_status"],
+        option=None if payload is None else OPTION_ADAPTER.validate_json(payload),
+        error=row["shopping_error"],
+    )

@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import aiosql
 from pydantic import ValidationError
@@ -541,6 +541,14 @@ class FlightStore:
                             for entry in entries
                         ],
                     )
+
+    def market_rows(self, statement: str, **values: Any) -> list[sqlite3.Row]:
+        """What a reading ``statement`` of ``market_history.sql`` finds."""
+        with self._lock:
+            if self._connection is None:
+                return []
+            with self._errors():
+                return list(getattr(QUERIES, statement)(self._connection, **values))
 
     def close(self) -> None:
         with self._lock:

@@ -690,9 +690,13 @@ function isStaleComparison(run, comparison) {
 
 function takeState(store, run, mode, { result, warnings, comparison }, sent) {
   if (comparison && !isStaleComparison(run, comparison)) {
-    if (run.comparison?.status === 'running' && comparison.status !== 'running')
-      store.endedJobs += 1;
+    const ended =
+      run.comparison?.status === 'running' && comparison.status !== 'running';
     run.comparison = comparison;
+    if (ended) {
+      store.endedJobs += 1;
+      refreshStoredComparison(store, run);
+    }
   }
   const before = runningCityJobs(run);
   const changed = applyAnswer(store, run.url, result);
@@ -980,6 +984,19 @@ export function sameComparisonTarget(target, dialog) {
   return sameTarget(target, dialog) && target.adults === dialog.adults;
 }
 
+// What runs instead of the comparison of the dialog, by its label, or null: one
+// comparison runs at a time, in either mode, so a start has to wait for it.
+export function comparisonInTheWay(runs, dialog) {
+  const other = Object.values(runs)
+    .map((run) => run?.comparison)
+    .find(
+      (comparison) =>
+        comparison?.status === 'running' &&
+        !sameComparisonTarget(comparison.target, dialog),
+    );
+  return other ? (other.target?.label ?? 'another selection') : null;
+}
+
 // Refreshes the estimate of the open dialog for its current adults and
 // thorough. The answer only lands when the dialog still holds the values the
 // request was sent with, so a slow answer for an earlier count or toggle does
@@ -1010,6 +1027,16 @@ async function refreshMarketEstimate(store, dialog) {
   }
 }
 
+// An ended comparison may be the stored one now, which comes with the estimate.
+function refreshStoredComparison(store, run) {
+  const dialog = store.marketDialog;
+  if (
+    dialog?.url === run.url &&
+    sameComparisonTarget(run.comparison.target, dialog)
+  )
+    refreshMarketEstimate(store, dialog);
+}
+
 export async function setMarketCompareAdults(store, value) {
   const dialog = store.marketDialog;
   const adults = Number(value);
@@ -1022,7 +1049,7 @@ export async function setMarketCompareAdults(store, value) {
   // The old estimate belongs to the old count; drop it so no total or
   // start button stands for the wrong party size while the new one loads.
   dialog.estimate = null;
-  if (!dialog.blocked) await refreshMarketEstimate(store, dialog);
+  await refreshMarketEstimate(store, dialog);
 }
 
 export async function openMarketCompare(store, fields) {
@@ -1065,14 +1092,6 @@ export async function openMarketCompare(store, fields) {
     if (sameComparisonTarget(comparison.target, dialog))
       dialog.thorough = comparison.passes > 1;
   }
-  if (
-    comparison?.status === 'running' &&
-    !sameComparisonTarget(comparison.target, dialog)
-  ) {
-    dialog.blocked = true;
-    dialog.error = `A market comparison is already running for ${comparison.target?.label ?? 'another selection'}.`;
-    return;
-  }
   await refreshMarketEstimate(store, dialog);
 }
 
@@ -1084,7 +1103,6 @@ export async function setMarketCompareThorough(store, value) {
   const dialog = store.marketDialog;
   if (!dialog) return;
   dialog.thorough = Boolean(value);
-  if (dialog.blocked) return;
   await refreshMarketEstimate(store, dialog);
 }
 
