@@ -23,6 +23,9 @@ below, so this file scans the test code with ``ast``:
   (``summary``), ids (``#results``), attributes (``[name=x]``) and the
   ``get_by_*`` locators do not count; neither does a selector the call gets
   through a variable.
+
+It also limits the length of a test file: one that keeps growing holds several
+topics or repeats a requirement.
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+MAX_LINES = 1000
 
 SELECTOR_METHODS = frozenset(
     {
@@ -195,6 +199,36 @@ def test_tests_keep_the_test_rules():
         + "\nWait for a condition (expect, wait_for_function, an Event), patch "
         "a public name, and find elements by role, label, text or test id."
     )
+
+
+def too_long(root: Path) -> list[str]:
+    """One line per test file with more than ``MAX_LINES`` lines."""
+    found = []
+    for path in sorted((root / "tests").rglob("*")):
+        if path.suffix in {".py", ".js"}:
+            lines = len(path.read_text(encoding="utf-8").splitlines())
+            if lines > MAX_LINES:
+                name = path.relative_to(root).as_posix()
+                found.append(f"{name}: {lines} lines > {MAX_LINES}")
+    return found
+
+
+def test_no_test_file_outgrows_its_topic():
+    found = too_long(ROOT)
+    assert not found, (
+        "Split the file by topic or merge tests of one requirement:\n"
+        + "\n".join(found)
+    )
+
+
+@pytest.mark.parametrize("name", ["tests/unit/test_a.py", "tests/js/a.test.js"])
+def test_the_limit_finds_a_file_one_line_too_long(tmp_path, name):
+    path = tmp_path / name
+    path.parent.mkdir(parents=True)
+    path.write_text("\n" * MAX_LINES)
+    assert too_long(tmp_path) == []
+    path.write_text("\n" * (MAX_LINES + 1))
+    assert too_long(tmp_path) == [f"{name}: {MAX_LINES + 1} lines > {MAX_LINES}"]
 
 
 @pytest.mark.parametrize(
