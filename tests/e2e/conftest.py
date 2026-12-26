@@ -7,24 +7,20 @@ and without Playwright they are skipped.
 
 from __future__ import annotations
 
-import sys
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
-from threading import Thread
 from typing import Any
 
 import pytest
 
 pytest.importorskip("playwright")
-sys.path.insert(0, str(Path(__file__).parents[1]))
 
 from airport_factory import airport
 from fake_flights import fake_detail_results, use_provider
 from local_test_server import FlightGates, local_server
 from search_inputs import KARLSRUHE
 
-from flight_search import web
 from flight_search.config import Region, SearchSettings
 from flight_search.destinations import DestinationChoice
 from flight_search.roundtrip import RoundtripQuery
@@ -96,30 +92,21 @@ def app_url(monkeypatch, request, flight_gates, app_options):
     ``@pytest.mark.parametrize("app_url", [{"per_city": 1}], indirect=True)``.
     Without ``app_options`` the cache is off.
     """
-    workers: list[Thread] = []
-
-    def tracked_thread(*args, **kwargs):
-        worker = Thread(*args, **kwargs)
-        workers.append(worker)
-        return worker
 
     def gated_detail_results(origins, destinations, *args, **kwargs):
         if kwargs.get("return_date") is None:
             flight_gates.wait_for_fetch(destinations)
         return fake_detail_results(origins, destinations, *args, **kwargs)
 
-    monkeypatch.setattr(web, "Thread", tracked_thread)
     use_provider(monkeypatch, gated_detail_results)
     options: dict[str, Any] = {"cache_enabled": False, **app_options}
     app = create_app(
         _defaults(**getattr(request, "param", {})),
         known_regions=REGIONS,
-        airport_loader=lambda *, include_small: AIRPORTS,
+        airport_loader=lambda: AIRPORTS,
         **options,
     )
-    with local_server(
-        app, workers=workers, release_workers=flight_gates.release_all
-    ) as url:
+    with local_server(app, release_workers=flight_gates.release_all) as url:
         yield url
 
 
@@ -133,7 +120,7 @@ def restartable_server():
             _defaults(**changes),
             known_regions=REGIONS,
             search_runner=no_search,
-            airport_loader=lambda *, include_small: AIRPORTS,
+            airport_loader=lambda: AIRPORTS,
             cache_enabled=False,
         )
 

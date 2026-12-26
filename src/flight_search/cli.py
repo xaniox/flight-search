@@ -1481,13 +1481,6 @@ def _oneway_run(
         f"{failure.day.isoformat()} {','.join(failure.codes)}: {failure.message}"
         for failure in result.failures
     ]
-    if failed and len(failed) == len(plan.fetches):
-        error_console.print(
-            f"[bold red]Error:[/bold red] all {len(failed)} one-way requests "
-            f"failed; first: {escape(failed[0])}",
-            soft_wrap=True,
-        )
-        return 2
     if failed:
         error_console.print(
             f"[yellow]warning:[/yellow] {len(failed)} one-way requests failed; "
@@ -1591,7 +1584,7 @@ def _provider_settings(args, settings: Settings) -> dict[str, ProviderSettings]:
 def _run_airports(args) -> int:
     console = Console()
     try:
-        airports = load_airports(include_small=True)
+        airports = load_airports()
     except AirportDataError as exc:
         console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         return 2

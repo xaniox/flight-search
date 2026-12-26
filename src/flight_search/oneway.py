@@ -13,7 +13,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
-from flight_search import fli_api
 from flight_search.airports import (
     AirportInfo,
     CityGroup,
@@ -60,6 +59,7 @@ from flight_search.search_setup import (
     check_known_airline,
     checked,
     checked_clock,
+    checked_settings,
     parse_airline_codes,
 )
 from flight_search.store import FlightStore, LegQuery, StoreError
@@ -179,15 +179,6 @@ def _origins(values: tuple[str, ...]) -> tuple[str, ...]:
     return origins
 
 
-def _settings(settings: SearchSettings) -> SearchSettings:
-    """The request settings, checked as the transport will check them."""
-    try:
-        fli_api.validate_settings(settings)
-    except ValueError as exc:
-        raise OnewayError(str(exc)) from exc
-    return settings
-
-
 def _dates(
     query: OnewayQuery, today: date
 ) -> tuple[date, date, frozenset[int], tuple[date, ...]]:
@@ -231,7 +222,7 @@ def prepare_oneway(
     airline_source: str = "airline_codes",
 ) -> OnewayPlan:
     """Validate the query and plan its fetches without sending a request."""
-    settings = _settings(query.settings)
+    settings = checked_settings(OnewayError, query.settings)
     start, end, depart_days, days = _dates(query, today)
     window = checked(
         OnewayError,
@@ -248,7 +239,7 @@ def prepare_oneway(
         raise OnewayError(str(exc), field=exc.field) from exc
     origins = _origins(query.origins)
 
-    catalogue = airport_loader(include_small=True)
+    catalogue = airport_loader()
     selection = _destinations(query, origins, catalogue)
     warnings = (*airline_warnings, *selection.warnings)
     if not selection.destinations:
@@ -448,7 +439,7 @@ def run_oneway(
     A failed fetch is recorded and the run continues, as in discovery, until
     ``min_consecutive_failures`` fail in a row or, after 20 fetches, more than
     ``failure_ratio`` of them failed: then no further fetch starts and
-    OnewayAborted is raised. Once ``cancel`` is set,
+    OnewayAborted is raised, as it is when every fetch failed. Once ``cancel`` is set,
     no further fetch starts; running ones finish, then OnewayCancelled is raised.
     A cancel set only after every fetch has started does not discard the result;
     the caller (the web server) checks the event itself before publishing.
@@ -509,7 +500,8 @@ def run_oneway(
     finally:
         if progress:
             progress.stop()
-    if tally.aborted.is_set():
+    # A small search may end before eight failures in a row.
+    if tally.aborted.is_set() or 0 < tally.failed == len(fetches):
         first = tally.first_failure
         assert first is not None  # the tally aborts only after a failure
         raise OnewayAborted(

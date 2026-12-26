@@ -53,7 +53,7 @@ export async function startSearch(fields) {
 
 // The pause between two polls of a search, for the search and its deep
 // searches alike.
-export const POLL_INTERVAL_MS = 350;
+const POLL_INTERVAL_MS = 350;
 
 // Fetches the state at `url` until `onState` returns false for one, and
 // returns that state. A failed poll throws once `failedPollsUntilError` polls

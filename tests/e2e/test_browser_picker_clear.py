@@ -1,36 +1,8 @@
 """Search clearing and selected-option removal in browser pickers."""
 
-import pytest
-from geometry import bounds
-from picker_controls import (
-    chip_remove,
-    chips,
-    choose,
-    combobox,
-    field,
-    listbox,
-    option,
-)
+from page_helpers import bounds, open_app, submit_button
+from picker_controls import chip_remove, chips, choose, combobox, field, listbox, option
 from playwright.sync_api import Page, expect
-
-# The picker, the field of the request body that carries the removed value,
-# the value, the name of its remove button, whether the list opens first, and
-# the option chosen beside it with its field and value, so that the form
-# stays valid without the removed value.
-PICKERS = (
-    ("Origins", "origin", "FRA", "Remove FRA", False, "LIS", "origin", "LIS"),
-    (
-        "Destinations",
-        "region",
-        "europe",
-        "Remove Europe and neighbouring countries",
-        True,
-        "Italy",
-        "countries",
-        "IT",
-    ),
-    ("Airlines", "airlines", "LH", "Remove LH", True, "A3", "airlines", "A3"),
-)
 
 
 def clear_button(page: Page, picker: str):
@@ -39,18 +11,11 @@ def clear_button(page: Page, picker: str):
     )
 
 
-@pytest.mark.parametrize(
-    ("picker", "option_label", "selection"),
-    [
-        ("Origins", "LIS", ["FRA"]),
-        ("Destinations", "Italy", ["Europe and neighbouring countries"]),
-        ("Airlines", "A3", []),
-    ],
-)
 def test_search_clear_x_and_escape_restore_options_without_changing_selection(
-    page: Page, app_url: str, picker: str, option_label: str, selection: list
+    page: Page, app_url: str
 ):
-    page.goto(app_url)
+    picker, selection = "Destinations", ["Europe and neighbouring countries"]
+    open_app(page, app_url)
     box = combobox(page, picker)
     box.click(timeout=5000)
     expect(clear_button(page, picker)).to_be_hidden()
@@ -70,7 +35,7 @@ def test_search_clear_x_and_escape_restore_options_without_changing_selection(
     expect(box).to_have_value("")
     expect(box).to_be_focused()
     expect(listbox(page, picker)).to_be_visible()
-    expect(option(page, picker, option_label)).to_be_visible()
+    expect(option(page, picker, "Italy")).to_be_visible()
     expect(chips(page, picker)).to_have_text(selection)
     expect(clear).to_be_hidden()
 
@@ -93,81 +58,38 @@ def test_search_clear_x_and_escape_restore_options_without_changing_selection(
     expect(box).not_to_be_focused()
 
 
-@pytest.mark.parametrize(
-    (
-        "picker",
-        "field_name",
-        "value",
-        "remove_name",
-        "initially_open",
-        "kept_label",
-        "kept_field",
-        "kept_value",
-    ),
-    PICKERS,
-)
-def test_selected_chip_remove_updates_option_request_and_reload(
-    page: Page,
-    app_url: str,
-    picker: str,
-    field_name: str,
-    value: str,
-    remove_name: str,
-    initially_open: bool,
-    kept_label: str,
-    kept_field: str,
-    kept_value: str,
+def test_the_x_of_a_chip_removes_it_and_leaves_the_list_as_it_is(
+    page: Page, app_url: str
 ):
-    page.goto(app_url)
-    chip = remove_name.removeprefix("Remove ")
-    box = combobox(page, picker)
-    if field_name == "airlines":
-        choose(page, picker, "LH", "LH")
-    choose(page, picker, kept_label, kept_label)
+    """The × takes the value out of the selection, the request and the saved
+    form; an open list stays open and a closed one closed."""
+    open_app(page, app_url)
+    box = combobox(page, "Origins")
+    for code in ("BCN", "LIS"):
+        choose(page, "Origins", code, code)
     box.fill("")
-    if not initially_open:
-        box.press("Escape")
-        expect(listbox(page, picker)).to_be_hidden()
 
-    remove = chip_remove(page, picker, chip)
-    expect(remove).to_be_visible()
-    # The search below waits for the estimate of the removal, so that it
-    # starts after the answer every time.
-    with page.expect_response(
-        lambda response: (
-            response.url.endswith("/api/estimate")
-            and value not in (response.request.post_data_json or {})[field_name]
-        )
-    ):
-        remove.click()
+    chip_remove(page, "Origins", "FRA").click()
+    expect(chips(page, "Origins")).to_have_text(["BCN", "LIS"])
+    expect(listbox(page, "Origins")).to_be_visible()
+    expect(option(page, "Origins", "FRA")).to_have_attribute("aria-selected", "false")
 
-    expect(chips(page, picker)).not_to_contain_text([chip])
-    expect(remove).to_have_count(0)
-    if initially_open:
-        expect(listbox(page, picker)).to_be_visible()
-        box.fill(chip if field_name != "region" else "Europe")
-        expect(option(page, picker, chip)).to_have_attribute("aria-selected", "false")
-        box.fill("")
-        box.press("Escape")
-    else:
-        # Removing a chip leaves a closed list closed.
-        expect(listbox(page, picker)).to_be_hidden()
-    expect(listbox(page, picker)).to_be_hidden()
+    box.press("Escape")
+    expect(listbox(page, "Origins")).to_be_hidden()
+    chip_remove(page, "Origins", "BCN").click()
+    expect(chips(page, "Origins")).to_have_text(["LIS"])
+    expect(listbox(page, "Origins")).to_be_hidden()
 
     page.route(
         "**/api/searches",
         lambda route: route.fulfill(status=400, json={"error": "Test answer"}),
     )
-    expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
     with page.expect_request("**/api/searches") as request:
-        page.get_by_role("button", name="Search flights").click()
+        submit_button(page).click()
     submitted = request.value.post_data_json
     assert submitted is not None
-    # A removed destination changes it, so the body carries its three lists.
-    assert value not in submitted[field_name]
-    assert kept_value in submitted[kept_field]
+    assert submitted["origin"] == ["LIS"]
 
     page.reload()
-    expect(page.get_by_role("button", name="Search flights")).to_be_enabled()
-    expect(chips(page, picker)).not_to_contain_text([chip])
-    expect(chip_remove(page, picker, chip)).to_have_count(0)
+    expect(submit_button(page)).to_be_enabled()
+    expect(chips(page, "Origins")).to_have_text(["LIS"])

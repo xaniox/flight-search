@@ -515,7 +515,7 @@ export default {
           </button>
         </div>
       </div>
-      <p v-if="errors.form" class="form-error" tabindex="-1">
+      <p v-if="errors.form" id="error-form" class="form-error" tabindex="-1">
         {{ errors.form }}
       </p>
     </form>

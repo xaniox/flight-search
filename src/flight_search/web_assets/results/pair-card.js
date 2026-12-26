@@ -146,6 +146,7 @@ export default {
   },
   template: /* HTML */ `
     <flight-card
+      :aria-label="card.dates"
       :outbound="chosen.outbound"
       :inbound="chosen.inbound"
       :stay="chosen.stay_minutes"

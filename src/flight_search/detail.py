@@ -178,13 +178,14 @@ def reuse_singles(
     airports: tuple[str, ...],
     singles: Mapping[SingleKey, Sequence[FlightOption]],
 ) -> tuple[tuple[FlightOption, ...], tuple[str, ...]]:
-    """The reused single-fetch options of one city key and the codes left to fetch.
+    """The reused discovery options of one city key and the codes left to fetch.
 
     An airport whose single fetch in discovery succeeded is not fetched again
-    (ADR 0004); the city's other airports are fetched together. A
-    failed single fetch is not reused: it is refetched here and charged to the
-    budget, so the request estimate of an all-explicit run is a lower bound.
-    A single fetch whose fallback stayed open is not reused either.
+    (ADR 0004), nor are the city's other airports when they were a batch of
+    their own; else these are fetched together. A failed fetch is not reused:
+    it is refetched here and charged to the budget, so the request estimate of
+    an all-explicit run is a lower bound. A fetch whose fallback stayed open is
+    not reused either.
     """
     _, day, direction = key
     reused: list[FlightOption] = []
@@ -215,15 +216,13 @@ def confirm_options(
 ) -> dict[OptionKey, tuple[FlightOption, ...]]:
     """Fetch the complete, unfiltered options of every shortlisted candidate.
 
-    Each candidate costs one fetch per direction, in shortlist order, even when
-    an earlier candidate already asked for the same city, day and direction.
-    With the cache on, the cache answers the repeat, so request and cache
-    counts stay as before. With the cache off, the repeat is fetched again and
-    its answer overwrites the earlier entry for that city, day and direction.
+    Each city, day and direction is fetched once, in shortlist order, with or
+    without the cache (ADR 0005); candidates that share one share its options.
 
     The options of an explicit airport come from its successful single fetch
-    in discovery (``singles``), also with the cache off; the fetch asks only
-    for the city's other airports, or is left out when none remain. The
+    in discovery (``singles``), also with the cache off, and so do those of a
+    batch of exactly the city's other airports; the fetch asks only for the
+    airports left, or is left out when none remain. The
     options of both go under the same city, day and direction.
 
     Phase 1 only returns the cheapest page rows, so its prices are an upper
@@ -233,9 +232,11 @@ def confirm_options(
     optimum.
 
     Only the fetch of a city with one airport may buy from ``fallbacks``
-    (ADR 0018); while its fallback stays open, its key is left out.
+    (ADR 0018); while its fallback stays open, its key is left out and not
+    asked again.
     """
     options: dict[OptionKey, tuple[FlightOption, ...]] = {}
+    asked: set[OptionKey] = set()
     for index, candidate in enumerate(candidates, 1):
         city = candidate.city
         for day, direction, window in (
@@ -244,6 +245,9 @@ def confirm_options(
         ):
             check_cancelled(cancel)
             key = (city.key, day, direction)
+            if key in asked:
+                continue
+            asked.add(key)
             reused, remaining = reuse_singles(key, city.codes, singles or {})
             fetched = (
                 fetch_options(
@@ -303,11 +307,9 @@ def rank_itineraries(
     """Combine each candidate's options inside the windows that pass the
     airline check, cheapest first.
 
-    An itinerary whose (outbound, return) signature an earlier candidate
-    already produced is dropped. Every call builds new Itinerary objects.
+    Every call builds new Itinerary objects.
     """
     results: list[Itinerary] = []
-    seen: set[tuple[tuple[str, ...], tuple[str, ...]]] = set()
     for candidate in candidates:
         city = candidate.city
         depart, ret = candidate.pair.depart, candidate.pair.ret
@@ -322,7 +324,7 @@ def rank_itineraries(
             )
             for key in ((city.key, depart, "out"), (city.key, ret, "ret"))
         )
-        for itinerary in combine_itineraries(
+        results += combine_itineraries(
             city_key=city.key,
             city=city.display,
             country=city.country,
@@ -332,12 +334,7 @@ def rank_itineraries(
             outbound_options=out_options,
             return_options=ret_options,
             compatible=compatible,
-        ):
-            signature = (itinerary.out.signature, itinerary.ret.signature)
-            if signature in seen:
-                continue
-            seen.add(signature)
-            results.append(itinerary)
+        )
 
     results.sort(key=lambda item: item.sort_key)
     return results
@@ -351,14 +348,23 @@ def add_roundtrip_comparison(
     cache: FlightStore,
     budget: RequestBudget,
 ) -> None:
-    """Fill ``roundtrip_price`` for each itinerary, reusing per city/date results."""
+    """Fill ``roundtrip_price`` for each itinerary.
+
+    The fare of a city's airports and dates is asked once, with or without the
+    cache (ADR 0005); the itineraries that share them share it.
+    """
+    fares: dict[tuple[tuple[str, ...], date, date], float | None] = {}
     for itinerary in itineraries:
-        itinerary.roundtrip_price = _roundtrip(
-            origins=origins,
-            airports=itinerary.city_codes,
-            depart_date=itinerary.depart_date,
-            return_date=itinerary.return_date,
-            settings=settings,
-            cache=cache,
-            budget=budget,
-        )
+        trip = (itinerary.city_codes, itinerary.depart_date, itinerary.return_date)
+        if trip not in fares:
+            airports, depart_date, return_date = trip
+            fares[trip] = _roundtrip(
+                origins=origins,
+                airports=airports,
+                depart_date=depart_date,
+                return_date=return_date,
+                settings=settings,
+                cache=cache,
+                budget=budget,
+            )
+        itinerary.roundtrip_price = fares[trip]

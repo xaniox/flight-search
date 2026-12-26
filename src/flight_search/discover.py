@@ -59,7 +59,7 @@ class AirportScreen:
 
 
 SingleKey = tuple[str, date, Direction]
-"""(airport code, day, direction) of one single fetch of an explicit airport."""
+"""(airport code, day, direction) of an airport the confirmation need not ask."""
 FetchKey = tuple[str, date, Direction]
 """(airport code, day, direction) of an airport in one fetch, batch or single."""
 OutboundPriceKey = tuple[str, str, date]
@@ -72,7 +72,9 @@ class DiscoveryResult:
     failures: list[str]
     requests: int
     singles: dict[SingleKey, tuple[FlightOption, ...]] = field(default_factory=dict)
-    """The unfiltered options of each successful single fetch."""
+    """The unfiltered options of each airport in a successful fetch the
+    confirmation would only repeat: a single fetch, or a batch of exactly the
+    airports it asks of one city."""
     outbound_prices: dict[OutboundPriceKey, float] = field(default_factory=dict)
     """The cheapest outbound price per actual departure airport, destination
     airport and day, from every successful outbound fetch."""
@@ -153,6 +155,7 @@ def run_discovery(
     airlines: frozenset[str] = frozenset(),
     allow_codeshare: bool = False,
     explicit: frozenset[str] = frozenset(),
+    city_airports: Collection[tuple[str, ...]] = (),
     cancel: Event | None = None,
     transport: LegTransport | None = None,
 ) -> DiscoveryResult:
@@ -162,13 +165,16 @@ def run_discovery(
     unchecked options, so every airline list shares the same entries. Each
     ``explicit`` destination is fetched alone per date and direction, the rest
     in batches (ADR 0004); the result keeps the unfiltered options of
-    the successful single fetches for the confirmation. Every fetch reads
+    the successful single fetches for the confirmation, and those of a batch
+    of exactly the airports of one city in ``city_airports`` that are not
+    explicit, as the confirmation asks these together. Every fetch reads
     the paid entries of ``fallbacks``; only an explicit destination's single
     fetch may buy (ADR 0018).
     """
     per_request = fli_api.destination_batch_size(len(origins), batch_size)
     batches, singles = plan_batches(destinations, explicit, per_request)
     explicit = frozenset(singles)
+    confirmed_together = {frozenset(codes) - explicit for codes in city_airports}
     jobs = discovery_jobs(
         origins,
         batches,
@@ -236,7 +242,8 @@ def run_discovery(
             # An open fallback is no answer: the confirmation or a deep
             # search asks the airport again (docs/behaviour.md, Paid
             # fallbacks).
-            if alone and not resolution.fallback_pending:
+            reusable = alone or frozenset(batch) in confirmed_together
+            if reusable and not resolution.fallback_pending:
                 unfiltered = tuple(options)
             if direction == "out":
                 options = filter_departures(options, depart_window)
@@ -325,7 +332,12 @@ def run_discovery(
             return
         consecutive = 0
         if unfiltered is not None:
-            singles[(batch[0], day, direction)] = unfiltered
+            for code in batch:
+                singles[(code, day, direction)] = tuple(
+                    option
+                    for option in unfiltered
+                    if trip_destination(option, direction) == code
+                )
         outbound_prices.update(origin_prices)
         day_key = day.isoformat()
         for code, price in prices.items():
@@ -363,6 +375,10 @@ def run_discovery(
                 # running ones end on their own.
                 pool.shutdown(cancel_futures=True)
                 raise
+
+    if failures and len(failures) == len(all_jobs):
+        # A small search may end before eight failures in a row.
+        aborted = True
 
     logger.debug(
         "%s in %.0f ms · %d/%d batches processed, %d failed · Google requests: %d",

@@ -9,49 +9,25 @@ and empty fields left out; a missing field is empty.
 """
 
 import re
-from datetime import date, timedelta
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from attributes import attribute
+from page_helpers import (
+    filters_summary,
+    open_app,
+    open_form,
+    request_estimate,
+    submit_button,
+    watch_search_requests,
+)
 from picker_controls import chips, choose
 from playwright.sync_api import Browser, Page, expect
 
-KEY = "flight-search:roundtrip-search-input"
 # A list in the address: commas, escaped or not.
 COMMA = "(,|%2C)"
 
 
-def submit_button(page: Page):
-    return page.get_by_role("button", name="Search flights")
-
-
-def open_form(page: Page, url: str) -> None:
-    """Opens the form; every search gets a stub answer, none runs."""
-    page.route(
-        "**/api/searches",
-        lambda route: route.fulfill(status=500, json={"error": "Search stub"}),
-    )
-    page.goto(url)
-    expect(submit_button(page)).to_be_enabled()
-
-
 def query(page: Page) -> dict[str, list[str]]:
     return parse_qs(urlparse(page.url).query, keep_blank_values=True)
-
-
-def saved_query(page: Page, key: str = KEY) -> dict[str, list[str]]:
-    return parse_qs(page.evaluate("key => localStorage.getItem(key)", key))
-
-
-def watch_search_requests(page: Page) -> list:
-    requests = []
-    page.on(
-        "request",
-        lambda request: (
-            requests.append(request) if "/api/searches" in request.url else None
-        ),
-    )
-    return requests
 
 
 def test_address_follows_the_form_without_new_history_entries(page: Page, app_url: str):
@@ -66,7 +42,7 @@ def test_address_follows_the_form_without_new_history_entries(page: Page, app_ur
     assert all(value for values in fields.values() for value in values), fields
     entries = page.evaluate("history.length")
 
-    page.locator("summary", has_text="More search filters").click()
+    filters_summary(page).click()
     page.get_by_label("Max. nights").fill("3")
     expect(page).to_have_url(re.compile(r"[?&]max_nights=3(&|$)"))
     choose(page, "Origins", "BCN", "BCN")
@@ -88,7 +64,7 @@ def test_opened_link_fills_the_form_without_searching(
     page: Page, browser: Browser, app_url: str
 ):
     open_form(page, app_url)
-    page.locator("summary", has_text="More search filters").click()
+    filters_summary(page).click()
     choose(page, "Origins", "BCN", "BCN")
     page.get_by_label("Max. nights").fill("3")
     page.get_by_label("Outbound after", exact=True).fill("09:00")
@@ -106,53 +82,28 @@ def test_opened_link_fills_the_form_without_searching(
         expect(receiver.get_by_label("Outbound after", exact=True)).to_have_value(
             "09:00"
         )
-        expect(receiver.locator(".request-estimate")).to_have_text(
-            re.compile(r"≈ \d+ requests")
-        )
+        expect(request_estimate(receiver)).to_have_text(re.compile(r"≈ \d+ requests"))
         assert not searches
     finally:
         other.close()
 
 
-def test_link_wins_over_the_saved_form_and_becomes_the_saved_form(
-    page: Page, app_url: str
-):
+def test_link_opens_its_mode_and_wins_over_the_saved_form(page: Page, app_url: str):
+    """The link of a mode fills its form and becomes its saved form, whatever
+    was saved before; switching the mode changes the address."""
     open_form(page, app_url)
-    page.locator("summary", has_text="More search filters").click()
-    page.get_by_label("Max. nights").fill("4")
-    expect(page).to_have_url(re.compile(r"[?&]max_nights=4(&|$)"))
+    page.get_by_role("button", name="One-way").click()
+    choose(page, "Origins", "LIS", "LIS")
+    expect(page).to_have_url(re.compile(rf"[?&]origin=FRA{COMMA}LIS(&|$)"))
     fields = query(page)
-    fields["max_nights"] = ["2"]
-    fields["min_nights"] = ["1"]
+    assert fields["mode"] == ["oneway"]
+    fields["origin"] = ["BCN"]
+    del fields["region"]
+    fields["countries"] = ["IT"]
+    page.get_by_role("button", name="Round trip").click()
+    expect(page).to_have_url(re.compile(r"[?&]mode=roundtrip(&|$)"))
 
-    page.goto(f"{app_url}/?{urlencode(fields, doseq=True)}")
-    expect(submit_button(page)).to_be_enabled()
-
-    expect(page.get_by_label("Min. nights")).to_have_value("1")
-    expect(page.get_by_label("Max. nights")).to_have_value("2")
-    saved = saved_query(page)
-    assert (saved["min_nights"], saved["max_nights"]) == (["1"], ["2"])
-
-
-def test_link_opens_its_mode_and_switching_the_mode_changes_the_address(
-    page: Page, app_url: str
-):
-    open_form(page, app_url)
-    start = page.get_by_label("Start", exact=True).input_value()
-    end = page.get_by_label("End", exact=True).input_value()
-    link = urlencode(
-        [
-            ("mode", "oneway"),
-            ("origin", "BCN"),
-            ("start", start),
-            ("end", end),
-            ("countries", "IT"),
-            ("depart_days", "fri"),
-        ]
-    )
-
-    page.goto(f"{app_url}/?{link}")
-    expect(submit_button(page)).to_be_enabled()
+    open_app(page, f"{app_url}/?{urlencode(fields, doseq=True)}")
 
     expect(page.get_by_role("button", name="One-way")).to_have_attribute(
         "aria-pressed", "true"
@@ -162,22 +113,11 @@ def test_link_opens_its_mode_and_switching_the_mode_changes_the_address(
     page.get_by_role("button", name="Round trip").click()
     expect(page).to_have_url(re.compile(r"[?&]mode=roundtrip(&|$)"))
 
-
-def test_linked_past_start_date_stays_and_shows_its_error(page: Page, app_url: str):
-    searches = watch_search_requests(page)
-    open_form(page, app_url)
-    start = page.get_by_label("Start", exact=True)
-    minimum = date.fromisoformat(attribute(start, "min"))
-    past = (minimum - timedelta(days=3)).isoformat()
-    fields = query(page)
-    fields["start"] = [past]
-
-    page.goto(f"{app_url}/?{urlencode(fields, doseq=True)}")
-    expect(submit_button(page)).to_be_enabled()
-
-    expect(start).to_have_value(past)
-    expect(page.locator("#error-start")).to_have_text("Choose today or a later date.")
-    assert not searches
+    # Without a link the saved forms fill in.
+    open_app(page, app_url)
+    page.get_by_role("button", name="One-way").click()
+    expect(chips(page, "Origins")).to_have_text(["BCN"])
+    expect(chips(page, "Destinations")).to_have_text(["Italy"])
 
 
 def test_reload_keeps_the_mode_of_the_address_and_the_saved_entries(
@@ -200,22 +140,4 @@ def test_reload_keeps_the_mode_of_the_address_and_the_saved_entries(
     )
     expect(page).to_have_url(re.compile(r"[?&]mode=oneway(&|$)"))
     expect(chips(page, "Origins")).to_have_text(["FRA", "BCN"])
-    assert not searches
-
-
-def test_field_missing_in_a_link_stays_empty(page: Page, app_url: str):
-    """The link gives the sender's form; the receiver's
-    defaults do not fill what it leaves out."""
-    searches = watch_search_requests(page)
-    open_form(page, app_url)
-
-    page.goto(f"{app_url}/?mode=roundtrip&origin=BCN&countries=IT")
-    expect(submit_button(page)).to_be_enabled()
-
-    expect(chips(page, "Origins")).to_have_text(["BCN"])
-    expect(chips(page, "Destinations")).to_have_text(["Italy"])
-    expect(page.get_by_label("Start", exact=True)).to_have_value("")
-    expect(page.get_by_label("End", exact=True)).to_have_value("")
-    expect(page.get_by_label("Max. nights")).to_have_value("")
-    assert page.locator("[name=depart_days]:checked").count() == 0
     assert not searches

@@ -1,7 +1,8 @@
 import { BookingLinks, TripMetrics, TripSegments } from './trip-parts.js';
 
 // One flight or round trip, with a heading supplied by the caller and, in
-// the default slot, what follows the links.
+// the default slot, what follows the links. The caller names the card with
+// `aria-label` or `aria-labelledby`.
 export default {
   name: 'FlightCard',
   components: { BookingLinks, TripMetrics, TripSegments },

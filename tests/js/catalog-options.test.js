@@ -56,7 +56,9 @@ for (const [field, group, value] of [
   });
 }
 
-test('the options stay as they are while the catalogs know every chosen code', () => {
+// New groups would reach the picker as a change from outside on every edit of
+// the form, and that change takes the mark off a chip.
+test('without an unknown code the options stay the same object, so the picker keeps its marked chip', () => {
   const { groups } = fromCatalogs(catalogs);
   assert.equal(
     withChosen(groups, {

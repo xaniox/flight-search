@@ -9,29 +9,10 @@ native calendar, so the tests check ``min``.
 
 from datetime import date, timedelta
 
-from attributes import attribute
-from playwright.sync_api import Locator, Page, expect
+from page_helpers import attribute, open_form, submit_button, watch_search_requests
+from playwright.sync_api import Page, expect
 
 END_BEFORE_START = "End date is before the start date."
-
-
-def submit_button(page: Page) -> Locator:
-    return page.get_by_role("button", name="Search flights")
-
-
-def open_form(page: Page, url: str) -> list:
-    """Opens the form with every search answered by a stub; returns the
-    search requests."""
-    searches = []
-
-    def search_answer(route):
-        searches.append(route.request)
-        route.fulfill(status=500, json={"error": "Search stub"})
-
-    page.route("**/api/searches", search_answer)
-    page.goto(url)
-    expect(submit_button(page)).to_be_enabled()
-    return searches
 
 
 def shifted(day: str, days: int) -> str:
@@ -60,10 +41,11 @@ def test_end_starts_at_the_chosen_start_date(page: Page, app_url: str):
 def test_end_before_start_shows_the_sentence_of_the_core_at_the_end_field(
     page: Page, app_url: str
 ):
-    # The estimate never answers here, so the message comes from the form
+    searches = watch_search_requests(page)
+    open_form(page, app_url)
+    # No estimate of an edit answers, so the message comes from the form
     # itself, not from the 400 of the server.
     page.route("**/api/estimate", lambda route: None)
-    searches = open_form(page, app_url)
     start = page.get_by_label("Start", exact=True)
     end = page.get_by_label("End", exact=True)
     earliest = attribute(start, "min")

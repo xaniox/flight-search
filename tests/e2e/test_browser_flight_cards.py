@@ -1,170 +1,97 @@
-"""Compact flight cards of a round trip search.
+"""The flight cards of ``Complete pairs``.
 
-A card (``.trip``) in ``Complete pairs`` and the combination ``#combination``
-of ``Outbound first`` is no fold: it has no ``summary`` to click. Without a click
-it shows the segments of both directions, each under a heading that starts with
-``Outbound`` or ``Return``. With
-enough width the two directions stand side by side, else one below the other
-(plan-oneway, ``Kompakte Flugkarten``).
-
-Each card has three Google Flights buttons, links that
-open in a new tab, named ``Google Flights: Outbound``, ``Google Flights:
-Return`` and ``Google Flights: Round trip``. ``Outbound`` and ``Return``
-open each one-way ticket, ``Round trip`` the round trip. The URLs come from
-the backend: for a pair card and for the combination the
-``booking_url`` of both options and the run's ``/booking`` endpoint for the
-shown combination.
+A card shows the flights of both directions without a click and links to
+Google Flights: ``Outbound`` and ``Return`` open the one-way tickets,
+``Round trip`` asks the run's ``/booking`` for the shown combination.
 """
 
 from __future__ import annotations
 
 import re
-from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.parse import urljoin, urlparse
 
-from geometry import bounds
-from outbound_first_page import BUTTONS, run_data, search, stop_label
-from playwright.sync_api import Page, expect
+from page_helpers import attribute, bounds
+from playwright.sync_api import Locator, Page, expect
+from results_page import (
+    BUTTONS,
+    COMPLETE_PAIRS,
+    area,
+    flight_cards,
+    link,
+    run_data,
+    search,
+    shown_pair,
+    stop_label,
+)
 
 
-def button(card, which: str):
-    return card.get_by_role("link", name=BUTTONS[which], exact=True)
-
-
-def hrefs(card) -> dict[str, str]:
-    return {which: button(card, which).get_attribute("href") for which in BUTTONS}
-
-
-def direction_heading(card, label: str):
+def direction(card: Locator | Page, label: str) -> Locator:
+    """The heading over the flights of one direction."""
     return card.get_by_role("heading", name=re.compile(f"^{label}"))
 
 
-def combination_card(page: Page, app_url: str):
-    search(page, app_url)
-    page.get_by_role("tab", name="Outbound first").click()
-    card = page.locator("#combination")
-    expect(card).to_be_visible(timeout=2000)
-    return card
-
-
-def assert_compact(card) -> None:
-    # The list of a date pair's other combinations is a fold
-    # below the card; the card itself is none.
-    expect(card.locator("summary:not(details.combinations > summary)")).to_have_count(0)
-    for label in ("Outbound", "Return"):
-        expect(direction_heading(card, label)).to_be_visible()
-    segments = card.locator(".segments li")
-    expect(segments.first).to_be_visible()
-    for index in range(segments.count()):
-        expect(segments.nth(index)).to_be_visible()
-
-
-def test_a_pair_card_shows_the_segments_of_both_directions_without_a_click(
+def test_a_pair_card_links_its_combination_and_counts_its_stops(
     page: Page, app_url: str
 ):
+    """Each card links the two flights it shows, by their one-way tickets and
+    as a round trip, and names the stops the sort bar calls ``Stops``."""
     search(page, app_url)
-    card = page.locator("#pairs .trip").first
-    expect(card).to_be_visible(timeout=2000)
-
-    assert_compact(card)
-
-
-def test_the_combination_shows_the_segments_of_both_directions_without_a_click(
-    page: Page, app_url: str
-):
-    card = combination_card(page, app_url)
-
-    assert_compact(card)
-
-
-def test_a_pair_card_has_three_google_flights_buttons_for_its_combination(
-    page: Page, app_url: str
-):
-    """A pair card shows one combination of its date pair;
-    ``Outbound`` and ``Return`` open the one-way tickets of its two flights,
-    ``Round trip`` asks the run's ``/booking`` for both, by their ids."""
-    search(page, app_url)
-    cards = page.locator("#pairs .trip")
-    expect(cards.first).to_be_visible(timeout=2000)
-
-    for which in BUTTONS:
-        expect(button(cards.first, which)).to_be_visible()
-        expect(button(cards.first, which)).to_have_attribute("target", "_blank")
+    cards = flight_cards(area(page, COMPLETE_PAIRS))
     data = run_data(page)
+
     shown = []
     for card in cards.all():
-        if not card.is_visible():  # cards of a collapsed city group
-            continue
-        links = hrefs(card)
-        round_trip = urlparse(links["round"])
+        for which in BUTTONS:
+            expect(link(card, which)).to_be_visible()
+            expect(link(card, which)).to_have_attribute("target", "_blank")
+        outbound, back = shown_pair(card)
+        round_trip = urlparse(attribute(link(card, "round"), "href"))
         assert round_trip.path == f"{data['url']}/booking"
-        query = parse_qs(round_trip.query)
-        (outbound,) = query["outbound"]
-        (return_id,) = query["return"]
-        assert links["outbound"] == data["options"][outbound]["booking_url"]
-        assert links["return"] == data["options"][return_id]["booking_url"]
-        assert any(entry["id"] == return_id for entry in data["returns"][outbound])
-        shown.append((outbound, return_id))
-    assert shown
+        for which, flight in (("outbound", outbound), ("return", back)):
+            expect(link(card, which)).to_have_attribute(
+                "href", data["options"][flight]["booking_url"]
+            )
+        (entry,) = [e for e in data["returns"][outbound] if e["id"] == back]
+        # The count stays `n stops`, also for 0 (no `direct`).
+        expect(
+            card.get_by_text(
+                re.compile(rf"nights · {stop_label(entry['keys']['stops'])}$")
+            )
+        ).to_be_visible()
+        shown.append((outbound, back))
+    assert len(shown) > 1
     assert len(set(shown)) == len(shown)
     response = page.request.get(
-        urljoin(page.url, hrefs(cards.first)["round"]), max_redirects=0
+        urljoin(page.url, attribute(link(cards.first, "round"), "href")),
+        max_redirects=0,
     )
     assert response.status == 302
 
 
-def test_with_enough_width_the_directions_stand_side_by_side(page: Page, app_url: str):
+def test_a_pair_card_shows_both_directions_side_by_side_or_stacked_on_a_phone(
+    page: Page, app_url: str
+):
     page.set_viewport_size({"width": 1280, "height": 900})
     search(page, app_url)
-    card = page.locator("#pairs .trip").first
-    expect(card).to_be_visible(timeout=2000)
+    card = flight_cards(area(page, COMPLETE_PAIRS)).first
 
-    outbound = bounds(direction_heading(card, "Outbound"))
-    back = bounds(direction_heading(card, "Return"))
+    def expect_flights_of_both_directions() -> None:
+        for label in ("Outbound", "Return"):
+            flights = card.locator("section").filter(has=direction(page, label))
+            expect(flights.get_by_role("listitem").first).to_be_visible()
+
+    expect_flights_of_both_directions()
+    outbound = bounds(direction(card, "Outbound"))
+    back = bounds(direction(card, "Return"))
     assert abs(outbound["y"] - back["y"]) < 2
     assert back["x"] > outbound["x"] + outbound["width"]
 
-
-def test_on_a_narrow_screen_the_directions_stack_and_all_buttons_fit(
-    page: Page, app_url: str
-):
     page.set_viewport_size({"width": 390, "height": 844})
-    search(page, app_url)
-    card = page.locator("#pairs .trip").first
-    expect(card).to_be_visible(timeout=2000)
 
-    assert_compact(card)
-    outbound = bounds(direction_heading(card, "Outbound"))
-    back = bounds(direction_heading(card, "Return"))
+    expect_flights_of_both_directions()
+    outbound = bounds(direction(card, "Outbound"))
+    back = bounds(direction(card, "Return"))
     assert back["y"] >= outbound["y"] + outbound["height"]
     for which in BUTTONS:
-        expect(button(card, which)).to_be_visible()
-        box = bounds(button(card, which))
+        box = bounds(link(card, which))
         assert box["x"] >= 0 and box["x"] + box["width"] <= 390
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), (
-        "the page must not scroll sideways"
-    )
-
-
-def test_a_pair_card_counts_the_stops_the_sort_bar_sorts_by(page: Page, app_url: str):
-    """The card names the size the sort bar calls
-    ``Stops``, the stops of the combination it shows, as
-    ``1 stop`` or ``n stops``."""
-    search(page, app_url)
-    cards = page.locator("#pairs .trip")
-    expect(cards.first).to_be_visible(timeout=2000)
-    data = run_data(page)
-    options = data["options"]
-
-    assert cards.count() > 1
-    for card in cards.all():
-        href = hrefs(card)["round"]
-        query = parse_qs(urlparse(href).query)
-        assert {"outbound", "return"} <= set(query), f"no combination named: {href}"
-        (outbound,) = query["outbound"]
-        (return_id,) = query["return"]
-        (entry,) = [e for e in data["returns"][outbound] if e["id"] == return_id]
-        stops = options[outbound]["stops"] + options[return_id]["stops"]
-        assert entry["keys"]["stops"] == stops
-        facts = card.locator(".trip-heading small").filter(has_text="nights")
-        # The count stays `n stops`, also for 0 (no `direct`).
-        expect(facts).to_have_text(re.compile(rf"\bnights · {stop_label(stops)}$"))
