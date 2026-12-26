@@ -405,11 +405,6 @@ def _oneway_target(result: OnewayResult, row: str) -> ComparisonTarget:
     raise UnknownTarget(f"unknown one-way row {row!r}.")
 
 
-def _clean_code(value: Any) -> str:
-    name = getattr(value, "name", value)
-    return "" if name is None else str(name).removeprefix("_")
-
-
 def _as_datetime(value: Any) -> datetime:
     return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
 
@@ -434,9 +429,9 @@ def _leg_identity(leg: Any) -> _LegIdentity:
         destination=leg.destination,
         departure=_as_datetime(leg.departure),
         arrival=_as_datetime(leg.arrival),
-        selling=_clean_code(leg.airline),
+        selling=leg.airline,
         flight_number=str(leg.flight_number),
-        operator=_clean_code(leg.operating_airline),
+        operator=leg.operating_airline,
         operator_reported=bool(leg.operating_airline_reported),
     )
 
