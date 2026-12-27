@@ -40,6 +40,7 @@ from flight_search.destinations import resolve_regions, unknown_code_message
 from flight_search.fallbacks import PAID_CLIENTS, Fallbacks, label
 from flight_search.fli_api import RequestBudget, normalize_stop_limit
 from flight_search.leg_options import SearchCancelled
+from flight_search.market_comparison import run_market_comparison
 from flight_search.oneway import (
     OnewayPlan,
     OnewayQuery,
@@ -1293,119 +1294,20 @@ def create_app(
         )
         started_at = datetime.now(UTC)
 
-        def save_history(
-            results: Sequence[market_compare.MarketResult],
-            status: str,
-            finished_at: datetime,
-            errors: dict[str, str | None],
-        ) -> bool:
-            """Append the comparison once; False when that failed (logged)."""
-            if not results:
-                return True
-            try:
-                history.put_market_comparison(
-                    *market_history.comparison_rows(
-                        target,
-                        results,
-                        settings,
-                        status=status,
-                        thorough=thorough,
-                        started_at=started_at,
-                        finished_at=finished_at,
-                        planned_markets=len(markets),
-                        errors=errors,
-                    )
-                )
-            except Exception:
-                logger.exception("Market comparison not saved to history")
-                return False
-            return True
-
         def execute() -> None:
             try:
-                status = "done"
-                error = None
-                vendor_error = None
-                shopping_error = None
-                stopped = False
-                job: market_compare.MarketComparisonJob | None = None
-                try:
-                    concurrency = _plan_concurrency(run.plan)
-                    job = market_compare.MarketComparisonJob(
-                        plan,
-                        settings,
-                        workers=concurrency,
-                        browser_concurrency=concurrency,
-                        thorough=thorough,
-                        all_markets=all_markets,
-                    )
-                    job.run(cancel=cancel, on_phase=run.comparison_phase)
-                    if run.settle_comparison():
-                        status = "cancelled"
-                    elif job.stopped_at_own_market:
-                        stopped = True
-                    elif job.results and all(
-                        result.status == "failed" for result in job.results
-                    ):
-                        status = "error"
-                        error = "No market could be compared."
-                except Exception as exc:
-                    logger.exception("Market comparison failed")
-                    run.settle_comparison()
-                    status = "error"
-                    error = _error_text(exc)
-                # Also what it accepted before an error, a confirmed outbound of
-                # an unfinished market too.
-                results = []
-                if job is not None:
-                    results = job.results
-                    vendor_error = job.vendor_error
-                    shopping_error = job.shopping_error
-                finished_at = datetime.now(UTC)
-
-                try:
-                    payload: dict[str, Any] = market_compare.comparison_payload(
-                        target,
-                        results,
-                        settings,
-                        status=status,
-                        finished_at=finished_at,
-                        passes=plan.passes,
-                        error=error,
-                        vendor_error=vendor_error,
-                        shopping_error=shopping_error,
-                        stopped=stopped,
-                    )
-                except Exception as exc:
-                    logger.exception("Market comparison finalisation failed")
-                    # Browser and history both end as error.
-                    status = "error"
-                    error = _error_text(exc)
-                    payload = {
-                        "status": "error",
-                        "phase": "done",
-                        "error": error,
-                        "winner": None,
-                        "current": settings.country,
-                        "checked_at": finished_at.isoformat(),
-                    }
-
-                if history.active:
-                    saved = save_history(
-                        results,
-                        status,
-                        finished_at,
-                        {
-                            "error": error,
-                            "shopping_error": (
-                                market_compare.OWN_MARKET_STOP
-                                if stopped
-                                else shopping_error
-                            ),
-                            "vendor_error": vendor_error,
-                        },
-                    )
-                    payload["history_save_failed"] = not saved
+                payload = run_market_comparison(
+                    plan,
+                    settings,
+                    history=history,
+                    started_at=started_at,
+                    concurrency=_plan_concurrency(run.plan),
+                    thorough=thorough,
+                    all_markets=all_markets,
+                    cancel=cancel,
+                    on_phase=run.comparison_phase,
+                    settle=run.settle_comparison,
+                )
                 # A finished job holds no connection (ADR 0009), so the store
                 # closes before the comparison shows its end. A failing close
                 # is only logged: the browser keeps the status of the stored
