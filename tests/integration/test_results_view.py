@@ -12,7 +12,12 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from airport_factory import airport
-from fake_flights import direct_flight, empty_detail_results, use_provider
+from fake_flights import (
+    direct_flight,
+    empty_detail_results,
+    fixture_flight_number,
+    use_provider,
+)
 from web_client import finished_search, web_client
 
 FRI, SAT, SUN, MON, TUE = (date(2027, 3, day) for day in range(5, 10))
@@ -429,7 +434,9 @@ def test_the_roundtrip_matrix_prefers_checked_prices_to_estimates_to_failures(
             raise RuntimeError("fake outage")
         prices = alone if tuple(cities) == ("LIS",) else batch
         return [
-            flight("1", route, when, price=price)
+            flight(
+                fixture_flight_number(route[:3], route[4:], 0), route, when, price=price
+            )
             for (route, when), price in prices.items()
             if when == day and route[:3] in origins and route[4:] in destinations
         ]

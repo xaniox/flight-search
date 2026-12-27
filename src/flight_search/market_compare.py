@@ -20,15 +20,14 @@ from flight_search.booking_browser import (
     PagesUnanswered,
     vendor_label,
 )
-from flight_search.combine import LEG_ADAPTER, FlightOption
+from flight_search.combine import LEG_ADAPTER, FlightOption, one_offer_per_flight
 from flight_search.config import SearchSettings
 from flight_search.markets import Market, load_markets
 from flight_search.oneway import OnewayResult
 from flight_search.search import SearchResult
 from flight_search.web_results import (
     OutboundProjection,
-    _content_id,
-    _option_id,
+    combination_id,
     confirmed_pairs,
 )
 from flight_search.windows import HourBounds
@@ -350,8 +349,8 @@ def _pair_target(
             return_option=itinerary.ret,
             outbound_date=itinerary.depart_date,
             return_date=itinerary.return_date,
-            outbound_id=_option_id(itinerary.out, outbound=True),
-            return_id=_option_id(itinerary.ret, outbound=False),
+            outbound_id=itinerary.out.identity,
+            return_id=itinerary.ret.identity,
         )
     raise UnknownTarget(f"unknown pair row {row!r}.")
 
@@ -363,16 +362,13 @@ def _combination_target(
     if pair is None:
         raise UnknownTarget(f"unknown combination {outbound_id!r}/{return_id!r}.")
     outbound, inbound = pair
-    if (
-        _option_id(outbound, outbound=True) != outbound_id
-        or _option_id(inbound, outbound=False) != return_id
-    ):
+    if outbound.identity != outbound_id or inbound.identity != return_id:
         raise UnknownTarget(f"unknown combination {outbound_id!r}/{return_id!r}.")
     outbound_date = _departure_date(outbound)
     return_date = _departure_date(inbound)
     return ComparisonTarget(
         kind="combination",
-        id=_content_id(outbound_id, return_id),
+        id=combination_id(outbound_id, return_id),
         label=_label(outbound, outbound_date, return_date),
         currency=outbound.currency,
         outbound=outbound,
@@ -385,24 +381,28 @@ def _combination_target(
 
 
 def _oneway_target(result: OnewayResult, row: str) -> ComparisonTarget:
-    for city in result.cities:
-        for flight in city.flights:
-            flight_id = _option_id(flight.option, outbound=True)
-            if flight_id != row:
-                continue
-            return ComparisonTarget(
-                kind="oneway",
-                id=flight_id,
-                label=_label(flight.option, flight.day),
-                currency=flight.option.currency,
-                outbound=flight.option,
-                return_option=None,
-                outbound_date=flight.day,
-                return_date=None,
-                outbound_id=flight_id,
-                return_id=None,
-            )
-    raise UnknownTarget(f"unknown one-way row {row!r}.")
+    matching = one_offer_per_flight(
+        flight.option
+        for city in result.cities
+        for flight in city.flights
+        if flight.option.identity == row
+    )
+    if not matching:
+        raise UnknownTarget(f"unknown one-way row {row!r}.")
+    [outbound] = matching
+    day = _departure_date(outbound)
+    return ComparisonTarget(
+        kind="oneway",
+        id=row,
+        label=_label(outbound, day),
+        currency=outbound.currency,
+        outbound=outbound,
+        return_option=None,
+        outbound_date=day,
+        return_date=None,
+        outbound_id=row,
+        return_id=None,
+    )
 
 
 def _as_datetime(value: Any) -> datetime:

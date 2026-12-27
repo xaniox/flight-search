@@ -17,6 +17,7 @@ from flight_search.combine import (
     moment_json,
     never_stale,
     older_fetch,
+    one_offer_per_flight,
     option_rank,
 )
 from flight_search.config import SearchSettings
@@ -34,18 +35,9 @@ def _content_id(*parts: object) -> str:
     return hashlib.blake2b(content.encode(), digest_size=8).hexdigest()
 
 
-def _option_id(flight: FlightOption, *, outbound: bool) -> str:
-    """The id of a flight from its direction and its identity.
-
-    The price is not part of the id, so an open selection stays with its
-    flight when the price changes (ADR 0010).
-    """
-    return _content_id("out" if outbound else "ret", *flight.identity)
-
-
 def combination_id(outbound_id: str, return_id: str) -> str:
     """The id of a round trip from the ids of its two flights."""
-    return _content_id(outbound_id, return_id)
+    return f"{outbound_id},{return_id}"
 
 
 def _compatible_instants(arrival: int | None, departure: int | None) -> bool:
@@ -70,14 +62,15 @@ def oneway_results(
     ``stale`` decides the stale mark of each option (ADR 0010).
     """
     ranked = sorted(
-        (flight for city in result.cities for flight in city.flights),
-        key=lambda flight: option_rank(flight.option),
+        one_offer_per_flight(
+            flight.option for city in result.cities for flight in city.flights
+        ),
+        key=option_rank,
     )
+    selected = {option.identity: option for option in ranked}
     ranks = {}
     options = {}
-    for flight in ranked:
-        option = flight.option
-        flight_id = _option_id(option, outbound=True)
+    for flight_id, option in selected.items():
         ranks[flight_id] = len(options)
         options[flight_id] = {
             **_option_payload(option, stale),
@@ -89,7 +82,9 @@ def oneway_results(
         rows = []
         for flight in city.flights:
             option = flight.option
-            flight_id = _option_id(option, outbound=True)
+            flight_id = option.identity
+            if selected[flight_id] is not option:
+                continue
             rows.append(
                 {
                     "id": flight_id,
@@ -100,6 +95,8 @@ def oneway_results(
                     "rank": ranks[flight_id],
                 }
             )
+        if not rows:
+            continue
         best = rows[0]
         cities.append(
             {
@@ -146,8 +143,8 @@ def confirmed_pairs(
         ConfirmedPair(
             pair,
             combination_id(
-                _option_id(pair.out, outbound=True),
-                _option_id(pair.ret, outbound=False),
+                pair.out.identity,
+                pair.ret.identity,
             ),
             _keys(
                 round(pair.total, 2),
@@ -209,13 +206,14 @@ class OutboundProjection:
                 return outbound, inbound
         return None
 
-    def add_options(self, flights: list[FlightOption], *, outbound: bool) -> list[str]:
-        timestamp_field = "arrival_utc" if outbound else "departure_utc"
-        flight_timestamp = arrival_utc if outbound else departure_utc
-        ids = []
+    def add_options(self, flights: list[FlightOption]) -> list[str]:
         for flight in flights:
-            flight_id = _option_id(flight, outbound=outbound)
-            ids.append(flight_id)
+            flight_id = flight.identity
+            current = self._flights.get(flight_id)
+            if current is not None:
+                [flight] = one_offer_per_flight((current, flight))
+                if flight is current:
+                    continue
             self._flights[flight_id] = flight
             url = None
             try:
@@ -225,9 +223,10 @@ class OutboundProjection:
             self.options[flight_id] = {
                 **_option_payload(flight, self.stale),
                 "booking_url": url,
-                timestamp_field: flight_timestamp(flight),
+                "arrival_utc": arrival_utc(flight),
+                "departure_utc": departure_utc(flight),
             }
-        return ids
+        return [flight.identity for flight in flights]
 
     def add_outbound_group(self, group: dict, return_groups: list[str]) -> None:
         self.outbound_groups.append(group)
@@ -349,7 +348,7 @@ def project_outbound_choices(
             return_ids[return_key] = group_id
             projection.return_groups[group_id] = {
                 "date": ret.isoformat(),
-                "options": projection.add_options(inbound, outbound=False),
+                "options": projection.add_options(inbound),
             }
         if out_key not in return_groups_by_out:
             group = {
@@ -357,7 +356,7 @@ def project_outbound_choices(
                 "city": city.display,
                 "country": city.country,
                 "date": depart.isoformat(),
-                "options": projection.add_options(outbound, outbound=True),
+                "options": projection.add_options(outbound),
             }
             return_groups_by_out[out_key] = []
             projection.add_outbound_group(group, return_groups_by_out[out_key])

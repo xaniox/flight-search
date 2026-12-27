@@ -27,7 +27,7 @@ from email.message import Message
 from typing import Any, Self
 from urllib.parse import parse_qs, urlsplit
 
-from fake_flights import flight_leg, flight_option
+from fake_flights import fixture_flight_number, flight_leg, flight_option
 
 from flight_search.store import Provider
 
@@ -272,7 +272,14 @@ class Paid:
         price = PAID_PRICE[self.name]
         return [
             flight_option(
-                [flight_leg(origins[0], code, datetime.combine(day, time(hour)))],
+                [
+                    flight_leg(
+                        origins[0],
+                        code,
+                        datetime.combine(day, time(hour)),
+                        number=fixture_flight_number(origins[0], code, hour),
+                    )
+                ],
                 price + more,
             )
             for code in destinations
