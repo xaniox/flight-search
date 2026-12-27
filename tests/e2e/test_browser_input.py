@@ -67,6 +67,7 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
     choose(page, "Origins", "BCN")
     unchoose(page, "Destinations", "Europe and neighbouring countries")
     choose(page, "Destinations", re.compile(r"^Italy"), "Italy")
+    combobox(page, "Destinations").press("Escape")
     choose(page, "Airlines", "LH", "LH")
     combobox(page, "Airlines").fill("LH")
     # Leaving the field closes the list and keeps the typed text unsent.

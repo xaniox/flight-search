@@ -9,7 +9,7 @@ const wholeNumber = 'Enter a whole number, 0 or more.';
 // The text of a control of `type` ('date', 'number' or 'time') with the
 // flags of `validity`; '' for a valid one. `beforeStart` marks an End date
 // below its `min`, the Start date, and reads like the error of the core.
-function validityText(type, validity) {
+function validityText({ name, type, min, max, validity }) {
   if (type === 'date') {
     if (validity.rangeUnderflow && validity.beforeStart)
       return 'End date is before the start date.';
@@ -17,6 +17,8 @@ function validityText(type, validity) {
     if (validity.valueMissing || validity.badInput) return chooseDate;
   }
   if (type === 'number') {
+    if (name === 'adults')
+      return `Adults must be a whole number from ${min} to ${max}.`;
     if (validity.badInput || validity.rangeUnderflow || validity.stepMismatch)
       return wholeNumber;
     if (validity.valueMissing) return 'Enter a number of nights.';
@@ -59,8 +61,9 @@ export function unknownChoices(name, values, unknown, messages) {
 // field shows its first finding.
 export function fieldErrors(invalid, answer) {
   const byField = {};
-  for (const { name, type, validity } of invalid) {
-    const text = validityText(type, validity);
+  for (const finding of invalid) {
+    const { name } = finding;
+    const text = validityText(finding);
     if (text && !(name in byField)) byField[name] = text;
   }
   if (invalid.length || !answer) return { byField, form: null };

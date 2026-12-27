@@ -10,7 +10,7 @@ import {
 // English, per ValidityState flag, instead of the validationMessage in the
 // language of the system (ADR 0012).
 
-for (const [type, flags, text] of [
+for (const [type, flags, text, field = {}] of [
   ['date', ['valueMissing'], 'Choose a date.'],
   // An incomplete date reads like a missing one.
   ['date', ['badInput'], 'Choose a date.'],
@@ -27,12 +27,19 @@ for (const [type, flags, text] of [
   // Text such as `e`.
   ['number', ['badInput'], 'Enter a whole number, 0 or more.'],
   ['time', ['badInput'], 'Complete the time or clear it.'],
+  [
+    'number',
+    ['rangeOverflow'],
+    'Adults must be a whole number from 1 to 9.',
+    { name: 'adults', min: '1', max: '9' },
+  ],
 ]) {
   test(`a ${type} field with ${flags.join(' and ')} says: ${text}`, () => {
     const validity = Object.fromEntries(flags.map((flag) => [flag, true]));
 
-    assert.deepEqual(fieldErrors([{ name: 'field', type, validity }], null), {
-      byField: { field: text },
+    const finding = { name: 'field', type, validity, ...field };
+    assert.deepEqual(fieldErrors([finding], null), {
+      byField: { [finding.name]: text },
       form: null,
     });
   });

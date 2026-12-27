@@ -52,7 +52,7 @@ from flight_search.destinations import (
 from flight_search.detail import add_roundtrip_comparison
 from flight_search.discover import DiscoveryAborted, plan_batches
 from flight_search.fallbacks import Fallbacks, label
-from flight_search.fli_api import BudgetExceeded
+from flight_search.fli_api import BudgetExceeded, normalize_stop_limit
 from flight_search.links import attach_links
 from flight_search.oneway import (
     OnewayAborted,
@@ -395,17 +395,20 @@ def _add_airline_and_market_options(parser: argparse.ArgumentParser) -> None:
             "the operating airline may differ."
         ),
     )
+    travel_defaults = SearchSettings()
     parser.add_argument(
         "--max-stops",
-        default="ANY",
+        default=travel_defaults.max_stops,
         help="ANY, 0/NON_STOP, 1/ONE_STOP or 2+ (default: %(default)s).",
     )
     parser.add_argument(
         "--cabin",
-        default="ECONOMY",
+        default=travel_defaults.cabin,
         help="ECONOMY, PREMIUM_ECONOMY, BUSINESS or FIRST.",
     )
-    parser.add_argument("--adults", type=int, default=1, help="Number of adults.")
+    parser.add_argument(
+        "--adults", type=int, default=travel_defaults.adults, help="Number of adults."
+    )
     parser.add_argument(
         "--currency", default=DEFAULT_CURRENCY, help="Currency of the prices."
     )
@@ -846,12 +849,9 @@ def _destination_query(args) -> dict:
 
 
 def _build_settings(args) -> SearchSettings:
-    max_stops = args.max_stops.upper()
     return SearchSettings(
         cabin=args.cabin.upper(),
-        # "2+" is the name the CLI offers for fli's "2"; one name keeps one
-        # cache entry and one request (ADR 0005).
-        max_stops="2" if max_stops == "2+" else max_stops,
+        max_stops=normalize_stop_limit(args.max_stops),
         adults=args.adults,
         currency=args.currency.upper(),
         country=args.country.upper() if args.country else None,

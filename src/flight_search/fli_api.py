@@ -183,6 +183,17 @@ def max_stop_count(settings: SearchSettings) -> int | None:
     return _STOP_COUNTS[parse_max_stops(settings.max_stops)]
 
 
+def normalize_stop_limit(value: str) -> str:
+    """One spelling per limit, so that all share a cache entry (ADR 0005)."""
+    # "2+" is the name the CLI offers for fli's "2".
+    stops = "2" if value == "2+" else value.upper()
+    try:
+        count = _STOP_COUNTS[parse_max_stops(stops)]
+    except ValueError:
+        return stops
+    return "ANY" if count is None else str(count)
+
+
 def _time_restrictions(bounds: HourBounds | None) -> TimeRestrictions | None:
     if bounds is None:
         return None

@@ -119,15 +119,26 @@ def test_a_round_trip_reaches_google_with_its_airports_days_windows_and_settings
     }
 
 
-def test_two_plus_stops_mean_two_or_fewer_and_share_the_cache(cache_dir, google):
-    """fli knows no ``2+``; both spellings of the option are one search."""
-    assert run_quiet(cache_dir, "--dest", "PMI", "--max-stops", "2+", base=WEEKEND) == 0
+@pytest.mark.parametrize(
+    ("spelling", "same", "limit"),
+    [
+        ("NON_STOP", "0", "NON_STOP"),
+        ("ONE_STOP", "1", "ONE_STOP_OR_FEWER"),
+        ("2+", "2", "TWO_OR_FEWER_STOPS"),
+    ],
+)
+def test_two_spellings_of_a_stop_limit_are_one_search_and_share_the_cache(
+    cache_dir, google, spelling, same, limit
+):
+    """fli knows no ``2+``, which means two or fewer."""
+    search = (cache_dir, "--dest", "PMI", "--max-stops")
+    assert run_quiet(*search, spelling, base=WEEKEND) == 0
 
     sent = [filters.stops.name for (filters,), _ in google.call_args_list]
-    assert set(sent) == {"TWO_OR_FEWER_STOPS"}
+    assert set(sent) == {limit}
 
     google.reset_mock()
-    assert run_quiet(cache_dir, "--dest", "PMI", "--max-stops", "2", base=WEEKEND) == 0
+    assert run_quiet(*search, same, base=WEEKEND) == 0
     google.assert_not_called()
 
 

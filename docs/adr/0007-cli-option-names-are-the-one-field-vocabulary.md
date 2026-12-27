@@ -23,6 +23,9 @@ flight-search, so old stored data has no users to protect.
   together (ADR 0016). A key that is no option is an error, except a few data tables
   such as the home coordinate, own regions and a paid provider's key with
   its option defaults ([Configuration](../behaviour.md#configuration)).
+- **Links carry the travel settings.** A link that omits `adults`,
+  `max_stops` or `cabin` uses the CLI's built-in defaults, independently of
+  the receiver's configuration.
 - **The browser's `dest` adds like `--add-dest`.** The browser has no
   replacing destination, so the shorter name sets nothing apart.
 - **The core keeps its own names, translated once at each adapter:**

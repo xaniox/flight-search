@@ -170,8 +170,9 @@ machines and other websites cannot spend your requests
   **Airports** adds airports like `--add-dest`, each fetched alone per day
   and direction.
 - The address bar mirrors the form as a link with the snake_case names of the
-  CLI options. An opened link fills the form but does not search; a field the
-  link leaves out opens empty, not with your configured default.
+  CLI options. An opened link fills the form but does not search. A field the
+  link leaves out does not take your configured default
+  ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md)).
 - Each mode keeps its own form across reloads and server restarts at the same
   address and port.
 - The form predicts the Google requests of the search, counting only what the

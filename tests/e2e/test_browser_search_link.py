@@ -5,7 +5,7 @@ be shared. The address follows every saved edit through
 ``history.replaceState``. An opened link fills the form, the
 search starts only by a click. Link and saved form
 share one query, with the names of the CLI options, lists separated by commas
-and empty fields left out; a missing field is empty.
+and empty fields left out.
 """
 
 import re

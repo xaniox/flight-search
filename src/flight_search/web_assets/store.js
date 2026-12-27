@@ -43,6 +43,7 @@ const timeNames = timeFields.map(({ name }) => name);
 // order of the link and of the destination picker.
 const destinationFields = ['region', 'countries', 'dest'];
 const pickerFields = ['origin', ...destinationFields, 'airlines'];
+const travelFields = ['adults', 'max_stops', 'cabin'];
 const textFields = ['start', 'end', 'min_nights', 'max_nights'];
 const commonFields = [
   ...pickerFields,
@@ -51,6 +52,7 @@ const commonFields = [
   'depart_after',
   'depart_before',
   'allow_codeshare',
+  ...travelFields,
 ];
 export const roundtripOnly = new Set([
   'return_days',
@@ -70,13 +72,15 @@ const fieldOrder = [
   'return_days',
   'min_nights',
   'max_nights',
+  ...travelFields,
   ...timeNames,
 ];
 
 export function emptyForm() {
   const form = { allow_codeshare: false };
   for (const name of fieldOrder) form[name] = [];
-  for (const name of [...textFields, ...timeNames]) form[name] = '';
+  for (const name of [...textFields, ...travelFields, ...timeNames])
+    form[name] = '';
   return form;
 }
 
@@ -124,9 +128,15 @@ function restoredForm(mode, defaults, choices, saved, source) {
         : saved.getAll(name).filter((value) => offered.has(value))
       : [...defaults[name]];
   }
-  // A field the saved entries leave out is empty.
+  // Omitted text and time fields are empty. Travel settings use the CLI defaults (ADR 0007).
   for (const name of textFields)
     form[name] = text(saved ? saved.get(name) : defaults[name]);
+  for (const name of travelFields)
+    form[name] = text(
+      saved
+        ? (saved.get(name) ?? defaults.linkSettings?.[name])
+        : defaults[name],
+    );
   for (const name of timeNames)
     form[name] = timeValue(saved ? saved.get(name) : defaults[name]);
   for (const name of ['depart_days', 'return_days'])
@@ -189,8 +199,8 @@ export function saveForm(store) {
 
 // The saved form and the shareable link share one query (ADR 0007):
 // `mode` and the fields under the names of the CLI
-// options in snake_case, lists separated by commas, empty fields left out. A
-// field the query leaves out is empty, not the default.
+// options in snake_case and lists separated by commas. An absent travel
+// setting uses the CLI default. An explicit blank stays invalid (ADR 0007).
 
 // The query of `form` in `mode` as a link, `?mode=…&origin=…`. Commas and
 // colons stay unescaped, so that the address reads like the CLI.
@@ -198,8 +208,13 @@ export function formLink(form, mode) {
   const params = [['mode', mode]];
   for (const name of fieldOrder) {
     if (mode === 'oneway' && roundtripOnly.has(name)) continue;
-    const values = [form[name]].flat().map(String).filter(Boolean);
-    if (values.length) params.push([name, values.join(',')]);
+    const values = [form[name]].flat().filter((value) => value != null);
+    if (travelFields.includes(name)) {
+      if (values.length) params.push([name, values[0]]);
+    } else {
+      const field = values.map(String).filter(Boolean).join(',');
+      if (field) params.push([name, field]);
+    }
   }
   // Codeshares are `allow_codeshare=true` while allowed.
   if (form.allow_codeshare) params.push(['allow_codeshare', 'true']);
@@ -216,6 +231,12 @@ export function linkedForm(search) {
   if (!Object.hasOwn(formKeys, mode)) return null;
   const entries = new URLSearchParams();
   for (const name of fieldOrder) {
+    if (travelFields.includes(name)) {
+      const value = params.get(name);
+      // Upper-cased, as server and CLI read them.
+      if (value !== null) entries.set(name, value.trim().toUpperCase());
+      continue;
+    }
     const values = params.getAll(name).flatMap((list) => list.split(','));
     for (const value of values.map((value) => value.trim()))
       if (value) entries.append(name, value);
@@ -293,6 +314,7 @@ export function searchFields(form, mode = 'roundtrip') {
     fields.min_nights = form.min_nights === '' ? null : Number(form.min_nights);
     fields.max_nights = form.max_nights === '' ? null : Number(form.max_nights);
   }
+  for (const name of travelFields) fields[name] = form[name];
   for (const name of destinationFields) fields[name] = [...form[name]];
   for (const name of timeNames) {
     if (mode === 'roundtrip' || !roundtripOnly.has(name))

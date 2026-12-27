@@ -79,13 +79,13 @@ def checked_settings(
 ) -> SearchSettings:
     """The request settings, checked as the transport will check them.
 
-    An invalid one is raised as ``error`` without a field, as the form shows
-    none of them.
+    The transport names the invalid setting for the browser form.
     """
     try:
         fli_api.validate_settings(settings)
     except ValueError as exc:
-        raise error(str(exc)) from exc
+        field, _, _ = str(exc).partition(":")
+        raise error(str(exc), field=field) from exc
     return settings
 
 

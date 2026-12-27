@@ -38,7 +38,7 @@ from flight_search.deep_search import (
 )
 from flight_search.destinations import resolve_regions, unknown_code_message
 from flight_search.fallbacks import PAID_CLIENTS, Fallbacks, label
-from flight_search.fli_api import RequestBudget
+from flight_search.fli_api import RequestBudget, normalize_stop_limit
 from flight_search.leg_options import SearchCancelled
 from flight_search.oneway import (
     OnewayPlan,
@@ -577,6 +577,14 @@ def _input_error(exc: ValueError) -> dict[str, str]:
     return answer
 
 
+def _travel_defaults(settings: SearchSettings) -> dict[str, int | str]:
+    return {
+        "adults": settings.adults,
+        "max_stops": settings.max_stops,
+        "cabin": settings.cabin,
+    }
+
+
 def _json_defaults(defaults: RoundtripQuery) -> dict:
     """The form defaults under the names of the request body."""
     fields = {
@@ -594,6 +602,7 @@ def _json_defaults(defaults: RoundtripQuery) -> dict:
     choice = defaults.destination
     return {
         **fields,
+        **_travel_defaults(defaults.settings),
         "region": list(choice.regions),
         "countries": sorted(choice.countries),
         "dest": list(dict.fromkeys(code.upper() for code in choice.codes)),
@@ -608,6 +617,7 @@ def _parse_fields(
     mode: str,
 ) -> RoundtripQuery:
     changes = {}
+    travel = {}
     for name, value in fields.items():
         if mode == "oneway" and name in _ROUNDTRIP_FIELDS:
             raise ValueError(f"Unknown search field: {name}.")
@@ -629,6 +639,20 @@ def _parse_fields(
             if type(value) is not int or value < 0:
                 raise ValueError(f"{name} must be a non-negative integer.")
             changes[name] = value
+        elif name == "adults":
+            try:
+                travel[name] = _adults_field(value, defaults.settings.adults)
+            except ValueError as exc:
+                raise search_setup.SearchInputError(str(exc), field=name) from exc
+        elif name in {"max_stops", "cabin"}:
+            if not isinstance(value, str) or not value.strip():
+                raise search_setup.SearchInputError(
+                    f"{name} must be a non-empty string.", field=name
+                )
+            code = value.strip()
+            travel[name] = (
+                normalize_stop_limit(code) if name == "max_stops" else code.upper()
+            )
         elif name == "allow_codeshare":
             if not isinstance(value, bool):
                 raise ValueError(f"{name} must be true or false.")
@@ -657,7 +681,7 @@ def _parse_fields(
                 choice, codes=tuple(dict.fromkeys(c.upper() for c in codes))
             )
         changes["destination"] = choice
-    return replace(defaults, **changes)
+    return replace(defaults, settings=replace(defaults.settings, **travel), **changes)
 
 
 def _oneway_query(query: RoundtripQuery) -> OnewayQuery:
@@ -834,6 +858,7 @@ def create_app(
                 "dest": unknown_code_message("destination", "{code}"),
                 "airlines": search_setup.unknown_airline_message("{code}"),
             },
+            link_defaults=_travel_defaults(SearchSettings()),
             defaults={
                 **default_fields,
                 "start": query_defaults.start,
