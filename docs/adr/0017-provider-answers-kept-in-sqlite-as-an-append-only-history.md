@@ -27,8 +27,9 @@ was lost: there was no price history to query. The market comparison
 5. **One rule decides what a search fetch still needs**, for run, lookups
    and estimate, so they agree; the estimate applies it without reading the
    stored flights, as the browser's live estimate runs on every form change.
-6. **The market comparison reads and writes only tables of its own**, so a
-   market answer never becomes a search hit. They serve to show the last
+6. **The market comparison writes only tables of its own**, so a market answer
+   never becomes a search hit. From the search tables it only looks up a flight
+   the CLI names by its ID. Its own tables serve to show the last
    comparison again and to analyse which markets often offer good prices.
 7. **The schema migrates in numbered steps**, so the history survives each
    change. An enabled but unusable cache stops a run, a

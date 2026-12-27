@@ -21,8 +21,8 @@ single page load can miss vendors that a reload reveals.
   search matches the exact physical itinerary in each market; the booking
   response is parsed where `fli` is wrapped (ADR 0018).
 - **Prices are fresh, never from the cache**, as that is the purpose. The
-  comparison names its cost and runs above `max_requests`, because the user
-  asked for it (ADR 0005).
+  comparison names its cost. Above `max_requests` the browser lets the user
+  start it anyway, the CLI refuses it (ADR 0005).
 - **Ask Google as little and as gently as possible.** The own market goes
   first, and a flight missing there ends the comparison. Booking pages open one
   by one at random intervals, slower while answers fail to come, and the

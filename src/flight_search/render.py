@@ -9,6 +9,7 @@ from typing import Any
 
 from rich.cells import cell_len
 from rich.console import Console
+from rich.markup import escape
 from rich.style import Style
 from rich.table import Table
 from rich.text import Text
@@ -577,3 +578,145 @@ def oneway_payload(
         "best_per_city": best,
         "failed": failed,
     }
+
+
+# --- Market comparison -------------------------------------------------------
+
+# The sections of ``comparison_payload`` a user can act on; the others say only
+# that booking there does not help.
+_DETAILED_SECTIONS = ("cheaper", "own")
+
+
+def market_comparison_payload(comparison: dict[str, Any]) -> dict[str, Any]:
+    """The JSON of a comparison: tickets only for the cheaper markets and the own one."""
+    if "markets" not in comparison:
+        return comparison
+    short = ("code", "name", "status", "section", "checked", "best_total")
+    return {
+        **comparison,
+        "markets": [
+            market
+            if market["section"] in _DETAILED_SECTIONS
+            else {name: market[name] for name in short}
+            for market in comparison["markets"]
+        ],
+    }
+
+
+def _ticket_price(ticket: dict[str, Any]) -> str:
+    """The vendors' price, else the marked price of the search (ADR 0015)."""
+    confirmed = ticket["confirmed"]
+    if confirmed and confirmed["offers"]:
+        price = fmt_money(confirmed["price"], confirmed["currency"])
+        return " · ".join([price, *(offer["vendor"] for offer in confirmed["offers"])])
+    # The search prices single flights only, never the round-trip ticket.
+    if "price" not in ticket:
+        return "No price found" if confirmed else "Not checked"
+    if ticket["status"] != "priced":
+        return "No price found"
+    return f"{fmt_money(ticket['price'], ticket['currency'])} · No vendor price"
+
+
+def _market_lines(
+    market: dict[str, Any], own: dict[str, Any] | None, currency: str
+) -> list[str]:
+    head = f"{market['name']} · {fmt_money(market['best_total'], currency)}"
+    if own is not None and own is not market:
+        saving = fmt_money(round(own["best_total"] - market["best_total"], 2), currency)
+        certain = market["checked"] and own["checked"]
+        head += (
+            f" · {'' if certain else 'Potentially '}{saving} less than {own['name']}"
+        )
+    lines = [head]
+    for name, ticket in (
+        ("Outbound" if market["return"] else "Flight", market["outbound"]),
+        ("Return", market["return"]),
+        ("Round trip", market["roundtrip"]),
+    ):
+        if ticket:
+            lines += [
+                f"  {name} · {_ticket_price(ticket)}",
+                f"  {ticket['booking_url']}",
+            ]
+    return lines
+
+
+def _trip_line(leg: dict[str, Any]) -> str:
+    departure = leg["flights"][0]["departure"]
+    arrival = leg["flights"][-1]["arrival"]
+    start, end = map(datetime.fromisoformat, (departure, arrival))
+    marker = _arrival_day_marker(departure, arrival, signed=True)
+    return f"{leg['route']} · {start:%a %d %b %Y} · {start:%H:%M} – {end:%H:%M}{marker}"
+
+
+def _comparison_gaps(comparison: dict[str, Any], own_name: str) -> list[str]:
+    """What the comparison could not do, so that it does not read as complete."""
+    gaps = []
+    if comparison["status"] == "cancelled":
+        gaps.append("Cancelled. The comparison is incomplete.")
+    if comparison["stopped"]:
+        gaps.append(
+            f"Flight missing in {own_name}. The other markets were not checked; "
+            "use --all-markets to check them."
+        )
+    if comparison["vendor_error"]:
+        gaps.append(f"Vendor prices incomplete: {comparison['vendor_error']}.")
+    if comparison["shopping_error"]:
+        gaps.append(
+            f"Market check incomplete: {comparison['shopping_error']}. "
+            "The other markets were not checked."
+        )
+    if comparison.get("history_save_failed"):
+        gaps.append("Not saved to history.")
+    return gaps
+
+
+def render_market_comparison(comparison: dict[str, Any], console: Console) -> None:
+    """Print what helps to book, in the order and sections of the comparison."""
+    # A comparison that broke while its result was built has only its error.
+    if "markets" not in comparison:
+        return
+    markets, currency = comparison["markets"], comparison["currency"]
+    target = comparison["target"]
+    lines = [_trip_line(leg) for leg in (target["outbound"], target["return"]) if leg]
+    if stored_at := comparison.get("stored_at"):
+        ended = datetime.fromisoformat(stored_at).astimezone()
+        adults = target["adults"]
+        lines.append(
+            f"From {ended:%a %d %b %Y, %H:%M} · {len(markets)} markets · "
+            f"{adults} {'adult' if adults == 1 else 'adults'}"
+        )
+
+    sections = {
+        name: [market for market in markets if market["section"] == name]
+        for name in ("own", "cheaper", "same", "more", "unchecked")
+    }
+    own_name = next((m["name"] for m in sections["own"]), comparison["current"])
+    own = next((m for m in sections["own"] if m["best_total"] is not None), None)
+    cheaper = sections["cheaper"]
+    if comparison["status"] == "done" and not comparison["stopped"]:
+        # Markets that were not asked could still have a price or a lower one.
+        all_asked = not comparison["shopping_error"]
+        if own is None and cheaper:
+            lines.append(f"No price for {own_name}. Savings are unavailable.")
+        elif own is None and all_asked:
+            lines.append("No market has a price for these flights.")
+        elif not cheaper and all_asked:
+            lines.append("No cheaper market found")
+    lines += _comparison_gaps(comparison, own_name)
+    for market in [*cheaper, *([own] if own is not None else [])]:
+        lines += _market_lines(market, own, currency)
+    counts = [
+        f"{len(sections[name])} {text}"
+        for name, text in (
+            ("same", "at the same price"),
+            ("more", "costs more" if len(sections["more"]) == 1 else "cost more"),
+            ("unchecked", "not fully checked"),
+        )
+        if sections[name]
+    ]
+    if counts:
+        lines.append(" · ".join(counts))
+    for line in lines:
+        # A wrapped link could not be opened.
+        console.print(escape(line), soft_wrap=True)

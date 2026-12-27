@@ -5,6 +5,7 @@ import {
   cancelSearch,
   deepSearchChoices,
   estimateSearch,
+  json,
   marketCompareEstimate,
   pollSearch,
   pollWhile,
@@ -257,12 +258,40 @@ export const mirrored = { formLink: 'mirrored' };
 const LINK_RETRY_MS = 1000;
 const linkRetries = new WeakMap();
 
+function linkedFlight(dialog) {
+  return (
+    dialog?.flight ??
+    (dialog?.kind === 'combination'
+      ? [dialog.outbound, dialog.return].join(',')
+      : dialog?.row)
+  );
+}
+
 function showLink(store) {
   const form = store.forms[store.mode];
   // Without history, as in tests, there is no address to mirror.
   if (!form || typeof history === 'undefined') return;
   try {
-    history.replaceState(mirrored, '', formLink(form, store.mode));
+    const dialog = store.marketDialog;
+    const comparisonForm = dialog?.submitted ?? form;
+    const search =
+      dialog?.standaloneQuery ??
+      formLink(comparisonForm, dialog?.mode ?? store.mode);
+    const closed = store.closedComparison;
+    const flight =
+      linkedFlight(dialog) ??
+      (closed?.search === search ? closed.flight : undefined);
+    let query = search;
+    if (flight && !dialog?.standaloneQuery) {
+      query += `&flight=${encodeURIComponent(flight)}`;
+      if (dialog) {
+        query += '&compare=true';
+        if (dialog.adults !== Number(comparisonForm.adults)) {
+          query += `&compare_adults=${encodeURIComponent(dialog.adults)}`;
+        }
+      }
+    }
+    history.replaceState(mirrored, '', query);
   } catch {
     if (linkRetries.has(store)) return;
     const retry = () => {
@@ -376,6 +405,8 @@ export function createStore() {
     dialog: null,
     // The open market-comparison dialog: { mode, url, kind, ... }.
     marketDialog: null,
+    // The flight of the last closed comparison and the link of its search.
+    closedComparison: null,
     switchingSearch: false,
     // Counts the ends the store sets on runs, deep searches, refreshes and
     // market comparisons; the menu asks the status again on each
@@ -559,6 +590,7 @@ const activeSearches = new WeakMap();
 export async function submitSearch(store, fields, confirmCancellation) {
   const mode = store.mode;
   // After Search flights the address holds the search.
+  store.closedComparison = null;
   showLink(store);
   const previous = activeSearches.get(store);
   if (store.switchingSearch || previous?.mode === mode) return;
@@ -1068,10 +1100,35 @@ export async function setMarketCompareAdults(store, value) {
   // changing.
   if (dialog.adults === adults || dialog.starting) return;
   dialog.adults = adults;
+  showLink(store);
   // The old estimate belongs to the old count; drop it so no total or
   // start button stands for the wrong party size while the new one loads.
   dialog.estimate = null;
   await refreshMarketEstimate(store, dialog);
+}
+
+export async function openLinkedMarketComparison(store, search) {
+  const params = new URLSearchParams(search);
+  const flight = params.get('flight')?.replaceAll(' ', '+');
+  if (params.get('compare') !== 'true' || !flight) return;
+  const adults = params.get('compare_adults') ?? params.get('adults');
+  const cabin = params.get('cabin');
+  const fields = new URLSearchParams({ flight });
+  if (adults !== null) fields.set('adults', adults);
+  if (cabin !== null) fields.set('cabin', cabin);
+  params.set('flight', flight);
+  store.marketDialog = {
+    standaloneQuery: `?${params}`,
+    flight,
+    adults: Number(adults ?? 1),
+  };
+  const dialog = store.marketDialog;
+  try {
+    const stored = await json(`/api/market-comparison?${fields}`);
+    if (store.marketDialog === dialog) dialog.estimate = { stored };
+  } catch (error) {
+    if (store.marketDialog === dialog) dialog.error = error.message;
+  }
 }
 
 export async function openMarketCompare(store, fields) {
@@ -1092,6 +1149,7 @@ export async function openMarketCompare(store, fields) {
   store.marketDialog = {
     mode,
     url: run.url,
+    submitted: run.submitted ? JSON.parse(run.submitted) : null,
     kind: fields.kind,
     row: fields.row,
     outbound: fields.outbound,
@@ -1105,6 +1163,7 @@ export async function openMarketCompare(store, fields) {
     target: null,
   };
   const dialog = store.marketDialog;
+  showLink(store);
   // The itinerary does not depend on the adult count. Keep its summary so the
   // header and route stay while a new count loads; a comparison for this row
   // can supply it before the first estimate arrives.
@@ -1118,7 +1177,16 @@ export async function openMarketCompare(store, fields) {
 }
 
 export function closeMarketCompare(store) {
+  const dialog = store.marketDialog;
+  // A dialog opened by a link alone belongs to no search.
+  store.closedComparison = dialog?.submitted
+    ? {
+        flight: linkedFlight(dialog),
+        search: formLink(dialog.submitted, dialog.mode),
+      }
+    : null;
   store.marketDialog = null;
+  showLink(store);
 }
 
 export async function setMarketCompareThorough(store, value) {

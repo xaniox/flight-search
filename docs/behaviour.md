@@ -207,6 +207,13 @@ It first finds the exact flights in each market's shopping results, then opens
 each eligible market's booking page in an offscreen **headful** Chrome and
 reads the OTA/vendor prices of each flight as a separate ticket ([ADR 0015](adr/0015-browser-ota-vendor-prices.md)).
 
+- **Share.** Copy the browser's address with the comparison open. A standalone
+  link opens a stored comparison without running a search. It is read-only.
+- **CLI.** `flight-search compare-markets FLIGHT [RETURN]` uses the flight IDs
+  in the search JSON and looks them up in the cache. Use `--stored` to read a
+  saved comparison offline or `--dry-run` to estimate a new one. Only one
+  comparison runs for each cache, even across the browser and CLI. Text and
+  JSON give tickets and links only for the cheaper markets and your own.
 - **Stored comparison.** With the cache on, **Compare markets** first shows
   the last stored comparison of the same flights for as many adults, when it
   checked all markets. It names the vendors without their links; **Compare
@@ -227,7 +234,7 @@ reads the OTA/vendor prices of each flight as a separate ticket ([ADR 0015](adr/
   from your IP; Google may block that address for a while, which also affects
   normal Google use. When failures pile up the comparison stops and opens no
   further booking pages.
-- One comparison runs at a time; cancel or failure keeps the finished rows.
+- Cancel or failure keeps the finished rows.
   A flight marked **No vendor price** counts with the price of the market's
   search. With the cache on, a comparison is added to the history.
 
@@ -262,7 +269,7 @@ This section is the one place for the config file and its keys.
 
 The config file `~/.config/flight-search/config.toml` (or
 `$XDG_CONFIG_HOME/flight-search/config.toml`) sets defaults for `roundtrip`,
-`oneway`, `airports` and the browser server (`web`).
+`oneway`, `airports`, `compare-markets` and the browser server (`web`).
 
 - The keys are the option names with `_` instead of `-`; the exception is
   `home_airports` for `--origin` of `roundtrip`. Lists become comma-separated
@@ -280,6 +287,8 @@ The config file `~/.config/flight-search/config.toml` (or
   `cache_dir`, `cache_ttl`, `stale_after` and `cache`, and the market keys
   `currency`, `country` and `language`, plus the file's regions and `home`;
   `home_airports` does not apply.
+- `compare-markets` takes every key named like one of its options, among them
+  `adults` and `cabin`.
 - The browser server takes the defaults of its form from the keys of
   `roundtrip`, and `debug` for its own diagnostics.
 - `home = { lat = …, lon = … }` is the centre of `within_km` and of the km

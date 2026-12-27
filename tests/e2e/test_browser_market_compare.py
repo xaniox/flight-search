@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta
 from threading import Event
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 
 import pytest
 from cache_failures import failing_write
+from fake_flights import flight_leg, flight_option
 from google_rows import CLICK_URL
 from market_compare_page import (
     AMERICA,
@@ -24,8 +26,10 @@ from market_compare_page import (
     use_markets,
     vendor_name,
 )
-from page_helpers import open_app, submit_button
+from page_helpers import open_app, submit_button, watch_search_requests
+from picker_controls import combobox, option
 from playwright.sync_api import Page, expect
+from recorded_searches import recording
 from results_page import search
 
 pytestmark = pytest.mark.parametrize("app_url", [{"per_city": 1}], indirect=True)
@@ -305,3 +309,82 @@ def test_a_chosen_combination_opens_the_comparison_of_both_flights(
     expect(dialog).to_contain_text("3 markets")
     fold(dialog, "How the comparison works").click()
     expect(dialog).to_contain_text("≈ 6 search requests")
+
+
+def test_a_shared_market_comparison_reopens_from_history_without_searching(
+    page: Page, app_url: str, monkeypatch
+):
+    """The address follows the dialog and a standalone link restores its party."""
+
+    def connecting_flight(origins, destinations, day, *args, **kwargs):
+        if "FRA" not in origins or "LIS" not in destinations:
+            return []
+        first = datetime.combine(day, datetime.min.time()).replace(hour=8)
+        return [
+            flight_option(
+                [
+                    flight_leg("FRA", "BCN", first, number="401"),
+                    flight_leg("BCN", "LIS", first + timedelta(hours=4), number="402"),
+                ]
+            )
+        ]
+
+    provider = recording(monkeypatch, connecting_flight)
+    search(page, app_url, oneway=True)
+    card = page.locator("#oneway").get_by_role("article").first
+    expect(card).to_be_visible(timeout=15_000)
+    cabin = combobox(page, "Cabin")
+    cabin.click()
+    expect(option(page, "Cabin", "Economy")).to_have_attribute("aria-selected", "true")
+    option(page, "Cabin", "Business").click()
+    dialog = open_comparison(card)
+    dialog.get_by_label("Adults").select_option("2")
+    start_comparison(dialog)
+    expect(dialog).to_contain_text(
+        ended("Finished", "3 markets · 2 adults"), timeout=15_000
+    )
+
+    expect(page).to_have_url(re.compile(r"[?&]compare=true(?:&|$)"), timeout=3_000)
+    written = page.url
+    query = urlsplit(written).query
+    params = parse_qs(query)
+    [flight] = params["flight"]
+    assert re.fullmatch(r"LH401@\d{4}-\d{2}-\d{2}\+LH402", flight)
+    assert "%2B" in query
+    assert params["compare_adults"] == ["2"]
+    assert params["cabin"] == ["ECONOMY"]
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(dialog).to_be_hidden()
+    closed = parse_qs(urlsplit(page.url).query)
+    assert "compare" not in closed
+    assert closed["cabin"] == ["BUSINESS"]
+    cabin.click()
+    expect(option(page, "Cabin", "Business")).to_have_attribute("aria-selected", "true")
+    cabin.press("Escape")
+
+    # No search is attached. The old literal + and the URL-encoded spelling
+    # must both resolve to the history record for two adults in Economy.
+    standalone = urlencode(
+        {"flight": flight, "compare": "true", "adults": "2", "cabin": "ECONOMY"}
+    ).replace("%2B", "+")
+    linked = page.context.new_page()
+    try:
+        requests = watch_search_requests(linked)
+        provider.calls.clear()
+        stored = linked.get_by_role("dialog", name="Market prices")
+        linked.goto(written)
+        expect(stored).to_contain_text(vendor_name(2, thorough=False), timeout=10_000)
+        linked.goto(f"{app_url}/?{standalone}")
+        expect(stored).to_contain_text(vendor_name(2, thorough=False), timeout=10_000)
+        expect(stored.get_by_role("button", name="Compare again")).to_have_count(0)
+        linked.reload()
+        expect(stored).to_contain_text(vendor_name(2, thorough=False), timeout=10_000)
+        missing = standalone.replace("LH401", "LH999")
+        linked.goto(f"{app_url}/?{missing}")
+        expect(stored).to_contain_text(
+            re.compile(r"no (?:stored|saved).*comparison", re.IGNORECASE)
+        )
+        assert requests == []
+        assert provider.calls == []
+    finally:
+        linked.close()

@@ -37,7 +37,7 @@ Terms used in code, UI and documents. How things are built: [architecture](archi
 | Round trip | The round-trip CLI command and browser mode **Round trip**. | `roundtrip` |
 | One-way | The one-way CLI command, for onward and any other one-way flights; browser mode **One-way**. | `oneway` |
 | Market | One Google Flights market, identified by the two-letter `gl` code (usually a country) and selected through `SearchSettings.country`. Distinct from the destination countries of a search. | `markets.csv`, `markets.Market` |
-| Market comparison | An explicitly started browser job that prices one exact itinerary in every Google Flights market for the chosen adults and ranks the cheapest vendor/OTA total, of separate tickets or of one round-trip ticket; the adult count: [Market comparison](behaviour.md#market-comparison). | `market_compare.py`, `booking_browser.py` |
+| Market comparison | An explicitly started job, in the browser or the CLI, that prices one exact itinerary in every Google Flights market for the chosen adults and ranks the cheapest vendor/OTA total, of separate tickets or of one round-trip ticket; the adult count: [Market comparison](behaviour.md#market-comparison). | `market_compare.py`, `booking_browser.py` |
 | Vendor price | A bookable OTA or airline-direct price read from Google's booking page; a flight without one shows **No vendor price** and counts with the price of the market's search. | `fli_api.parse_booking_offers` |
 | Thorough | The market-comparison option that always loads every eligible booking page a second time and merges both vendor lists. | `BookingBrowser(thorough=True)` |
 

@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import argparse
 import logging
+import signal
 import sys
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from copy import copy
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from threading import Event
 from time import monotonic
 from typing import ClassVar
 
@@ -26,7 +28,7 @@ from rich.progress import (
 from rich.table import Table
 from rich.text import Text
 
-from flight_search import store
+from flight_search import market_compare, market_history, store
 from flight_search.airports import (
     AirportDataError,
     build_city_groups,
@@ -52,8 +54,21 @@ from flight_search.destinations import (
 from flight_search.detail import add_roundtrip_comparison
 from flight_search.discover import DiscoveryAborted, plan_batches
 from flight_search.fallbacks import Fallbacks, label
-from flight_search.fli_api import BudgetExceeded, normalize_stop_limit
+from flight_search.fli_api import (
+    BudgetExceeded,
+    normalize_stop_limit,
+    validate_settings,
+)
+from flight_search.flight_id import normalize_flight_id
 from flight_search.links import attach_links
+from flight_search.market_comparison import (
+    ComparisonBusy,
+    comparison_slot,
+    run_market_comparison,
+)
+from flight_search.market_comparison import (
+    estimated_seconds as comparison_seconds,
+)
 from flight_search.oneway import (
     OnewayAborted,
     OnewayError,
@@ -66,8 +81,10 @@ from flight_search.oneway import uncached_requests as oneway_uncached_requests
 from flight_search.render import (
     dump_json,
     format_window_line,
+    market_comparison_payload,
     oneway_payload,
     render_best_per_city,
+    render_market_comparison,
     render_oneway,
     render_results,
     results_payload,
@@ -195,6 +212,14 @@ def _date_label(value: date) -> str:
     return value.strftime("%a %d %b %Y")
 
 
+# The terms of the browser's dialog for the phases of ``MarketComparisonJob``.
+_COMPARISON_PHASES = {
+    "searching": "Checking markets",
+    "vendors": "Checking vendor prices",
+    "roundtrip": "Checking round-trip prices",
+}
+
+
 @dataclass(slots=True)
 class Reporter:
     console: Console
@@ -227,6 +252,20 @@ class Reporter:
                 self.console.print(f"{description}: {done}/{total}", highlight=False)
 
         return update
+
+    def on_phase(self) -> Callable[[str, int, int], None]:
+        """Show the phases of a market comparison one after the other."""
+        update = None
+
+        def report(phase: str, done: int, total: int) -> None:
+            nonlocal update
+            if not done or update is None:
+                self.stop()
+                update = self.start(_COMPARISON_PHASES[phase], total)
+            if done:
+                update(done)
+
+        return report
 
     def stop(self) -> None:
         if self.progress is not None:
@@ -302,6 +341,17 @@ class _StoreGiven(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         setattr(namespace, self.dest, values)
         namespace.given = namespace.given | {self.dest}
+
+
+class _ReadOnlyComparison(argparse.BooleanOptionalAction):
+    """``--dry-run`` or ``--stored``: the one named last turns the other off,
+    so the command line also wins over the file's (ADR 0007)."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        super().__call__(parser, namespace, values, option_string)
+        if getattr(namespace, self.dest):
+            other = "stored" if self.dest == "dry_run" else "dry_run"
+            setattr(namespace, other, False)
 
 
 # The config keys of the destination options, one per option (ADR 0016).
@@ -395,12 +445,16 @@ def _add_airline_and_market_options(parser: argparse.ArgumentParser) -> None:
             "the operating airline may differ."
         ),
     )
-    travel_defaults = SearchSettings()
     parser.add_argument(
         "--max-stops",
-        default=travel_defaults.max_stops,
+        default=SearchSettings().max_stops,
         help="ANY, 0/NON_STOP, 1/ONE_STOP or 2+ (default: %(default)s).",
     )
+    _add_travel_and_market_options(parser)
+
+
+def _add_travel_and_market_options(parser: argparse.ArgumentParser) -> None:
+    travel_defaults = SearchSettings()
     parser.add_argument(
         "--cabin",
         default=travel_defaults.cabin,
@@ -425,7 +479,7 @@ def _add_airline_and_market_options(parser: argparse.ArgumentParser) -> None:
 
 
 def _add_output_and_cache_options(
-    parser: argparse.ArgumentParser, settings: Settings
+    parser: argparse.ArgumentParser, settings: Settings, *, marks_stale: bool = True
 ) -> None:
     parser.add_argument(
         "--format",
@@ -462,12 +516,13 @@ def _add_output_and_cache_options(
             " to disable (default: %(default)s)."
         ),
     )
-    parser.add_argument(
-        "--stale-after",
-        default=DEFAULT_STALE_AFTER,
-        metavar="AGE",
-        help="Mark prices older than this as stale, e.g. 6h or 2d (default: %(default)s).",
-    )
+    if marks_stale:
+        parser.add_argument(
+            "--stale-after",
+            default=DEFAULT_STALE_AFTER,
+            metavar="AGE",
+            help="Mark prices older than this as stale, e.g. 6h or 2d (default: %(default)s).",
+        )
     parser.add_argument(
         "--cache",
         action=argparse.BooleanOptionalAction,
@@ -555,6 +610,10 @@ def _add_run_options(parser: argparse.ArgumentParser, *, verbose_help: str) -> N
         default=False,
         help="Log all search phases, cache activity and transport diagnostics to stderr.",
     )
+    _add_quiet_option(parser)
+
+
+def _add_quiet_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--quiet",
         action=argparse.BooleanOptionalAction,
@@ -745,6 +804,54 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
 
     oneway = _add_oneway_parser(subparsers, _oneway_settings(settings))
 
+    compare = subparsers.add_parser(
+        "compare-markets",
+        help="Compare the prices of one found flight or pair in all markets.",
+        formatter_class=_DefaultsHelpFormatter,
+    )
+    compare.add_argument(
+        "outbound",
+        metavar="FLIGHT",
+        help=(
+            "Flight ID of an earlier search, `flight` in its JSON: LH400@2027-03-05,"
+            " with a connection LH1752@2027-03-05+OA60."
+        ),
+    )
+    compare.add_argument(
+        "returning",
+        nargs="?",
+        metavar="RETURN",
+        help="Flight ID of the return flight, for a pair.",
+    )
+    compare.set_defaults(max_stops=SearchSettings().max_stops)
+    _add_travel_and_market_options(compare)
+    compare.add_argument(
+        "--thorough",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Check each market twice.",
+    )
+    compare.add_argument(
+        "--all-markets",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Check all markets even when the own market has no flight.",
+    )
+    compare.add_argument(
+        "--dry-run",
+        action=_ReadOnlyComparison,
+        default=False,
+        help="Estimate the comparison without sending requests.",
+    )
+    compare.add_argument(
+        "--stored",
+        action=_ReadOnlyComparison,
+        default=False,
+        help="Show the last complete stored comparison without sending requests.",
+    )
+    _add_output_and_cache_options(compare, settings, marks_stale=False)
+    _add_quiet_option(compare)
+
     airports = subparsers.add_parser(
         "airports",
         help="List the airport dataset.",
@@ -767,7 +874,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         help="Log search phases and transport diagnostics to stderr (default: %(default)s).",
     )
 
-    for subparser in (roundtrip, oneway, airports):
+    for subparser in (roundtrip, oneway, airports, compare):
         subparser.set_defaults(
             center=settings.home,
             regions=settings.regions,
@@ -776,7 +883,10 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
             # A usage error shows the usage of the command.
             usage_error=subparser.error,
         )
-    apply_defaults(settings, {"roundtrip": roundtrip, "airports": airports})
+    apply_defaults(
+        settings,
+        {"roundtrip": roundtrip, "airports": airports, "compare-markets": compare},
+    )
     return parser
 
 
@@ -1606,7 +1716,7 @@ def _run_airports(args) -> int:
     return 0
 
 
-CONFIGURED_COMMANDS = (*DESTINATION_COMMANDS, "web")
+CONFIGURED_COMMANDS = (*DESTINATION_COMMANDS, "web", "compare-markets")
 
 
 def _run_web(
@@ -1683,6 +1793,143 @@ def _check_destination(args) -> None:
         args.usage_error(_region_error(args, exc))
 
 
+@contextmanager
+def _comparison_interrupts(cancel: Event) -> Generator[None]:
+    def interrupt(_signum, _frame):
+        cancel.set()
+
+    handlers = (signal.SIGINT, signal.SIGTERM)
+    previous = {handler: signal.signal(handler, interrupt) for handler in handlers}
+    try:
+        yield
+    finally:
+        for handler, original in previous.items():
+            signal.signal(handler, original)
+
+
+def _show_market_comparison(payload: dict, args, *, stderr: Console) -> int:
+    summary = market_comparison_payload(payload)
+    if args.output and not _write_output(summary, args.output, stderr):
+        return 2
+    console = Console()
+    if args.format == "json":
+        dump_json(summary, console)
+    else:
+        render_market_comparison(payload, console)
+        if error := payload.get("error"):
+            stderr.print(escape(error))
+    status = payload.get("status")
+    return 130 if status == "cancelled" else 2 if status == "error" else 0
+
+
+def _run_market_comparison(args) -> int:
+    stderr = Console(stderr=True)
+    settings = _build_settings(args)
+    try:
+        validate_settings(settings)
+        outbound_id = normalize_flight_id(args.outbound)
+        return_id = normalize_flight_id(args.returning) if args.returning else None
+        if args.concurrency < 1 or args.max_requests < 0:
+            raise ValueError(
+                "Choose a positive concurrency and a non-negative --max-requests."
+            )
+        history, _ = create_search_resources(
+            cache_dir=args.cache_dir,
+            cache_ttl=args.cache_ttl,
+            cache_enabled=args.cache,
+            request_limit=args.max_requests,
+        )
+    except (ValueError, StoreError, OverflowError) as exc:
+        stderr.print(escape(str(exc)))
+        return 2
+    try:
+        if args.stored:
+            stored = market_history.stored_comparison_by_id(
+                history, outbound_id, return_id, settings
+            )
+            if stored is None:
+                stderr.print("No stored comparison for these flights.")
+                return 1
+            return _show_market_comparison(stored, args, stderr=stderr)
+        outbound = market_history.cached_flight(history, outbound_id, settings)
+        returning = (
+            market_history.cached_flight(history, return_id, settings)
+            if return_id
+            else None
+        )
+        if outbound is None or (return_id and returning is None):
+            missing = outbound_id if outbound is None else return_id
+            stderr.print(
+                escape(
+                    f"Flight {missing} is not in the cache. Search for its route first."
+                )
+            )
+            return 1
+        target = market_compare.target_for_flights(
+            outbound,
+            returning,
+            adults=settings.adults,
+        )
+        plan = market_compare.plan_market_comparison(
+            target,
+            market_compare.load_markets(),
+            thorough=args.thorough,
+        )
+        if args.dry_run:
+            seconds = comparison_seconds(plan.vendor_requests)
+            estimate = {
+                "requests": plan.requests,
+                "booking_pages": plan.vendor_requests,
+                "estimated_seconds": seconds,
+                "booking_pages_max": plan.vendor_requests_max,
+                "over_limit": plan.requests > args.max_requests,
+            }
+            if args.output and not _write_output(estimate, args.output, stderr):
+                return 2
+            if args.format == "json":
+                dump_json(estimate, Console())
+            else:
+                pages, duration = str(plan.vendor_requests), str(round(seconds / 60))
+                if (most := plan.vendor_requests_max) > plan.vendor_requests:
+                    pages += f" to {most}"
+                    duration += f" to {round(comparison_seconds(most) / 60)}"
+                Console().print(
+                    f"Up to {plan.requests} search requests and {pages} booking pages. "
+                    f"Estimated duration: {duration} minutes."
+                )
+            return 0
+        if plan.requests > args.max_requests:
+            stderr.print(
+                f"Comparison needs {plan.requests} search requests, above --max-requests {args.max_requests}."
+            )
+            return 2
+        cancel = Event()
+        reporter = Reporter(console=stderr, quiet=args.quiet)
+        with comparison_slot(history), _comparison_interrupts(cancel):
+            try:
+                outcome = run_market_comparison(
+                    plan,
+                    settings,
+                    history=history,
+                    started_at=datetime.now(UTC),
+                    concurrency=args.concurrency,
+                    thorough=args.thorough,
+                    all_markets=args.all_markets,
+                    cancel=cancel,
+                    on_phase=reporter.on_phase(),
+                    settle=cancel.is_set,
+                    vendor_forms=False,
+                )
+            finally:
+                reporter.stop()
+        return _show_market_comparison(outcome.payload, args, stderr=stderr)
+    except (StoreError, ComparisonBusy) as exc:
+        stderr.print(escape(str(exc)))
+        return 2
+    finally:
+        history.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     # The subcommand is the first word that is not an option; the config file
@@ -1714,6 +1961,8 @@ def main(argv: list[str] | None = None) -> int:
             return _run_oneway(args)
         with _debug_logging(args.debug) as error_console:
             return _run_oneway(args, error_console=error_console)
+    if args.command == "compare-markets":
+        return _run_market_comparison(args)
     if args.command == "airports":
         return _run_airports(args)
     parser.error(f"Unknown command {args.command!r}")

@@ -132,12 +132,14 @@ export default {
     const stored = computed(() => dialog.estimate?.stored ?? null);
     const comparison = computed(() => session.value ?? stored.value);
     const view = computed(() =>
-      dialogView({
-        comparison: session.value,
-        stored: stored.value,
-        choosing: choosing.value,
-        loading: !dialog.estimate && !dialog.error,
-      }),
+      dialog.standaloneQuery && dialog.error
+        ? 'unavailable'
+        : dialogView({
+            comparison: session.value,
+            stored: stored.value,
+            choosing: choosing.value,
+            loading: !dialog.estimate && !dialog.error,
+          }),
     );
     const inTheWay = computed(() => comparisonInTheWay(store.runs, dialog));
     const ended = computed(() => ['result', 'stored'].includes(view.value));
@@ -432,7 +434,10 @@ export default {
         <market-compare-result v-else-if="ended" :comparison="comparison" />
       </div>
 
-      <div v-if="view !== 'loading'" class="market-foot">
+      <div
+        v-if="view !== 'loading' && view !== 'unavailable'"
+        class="market-foot"
+      >
         <template v-if="view === 'options'">
           <button
             v-if="stored"
@@ -485,6 +490,7 @@ export default {
             If a vendor link expires, use Google to open the same flight.
           </p>
           <button
+            v-if="!dialog.standaloneQuery"
             type="button"
             class="outline market-action"
             @click="chooseAgain"

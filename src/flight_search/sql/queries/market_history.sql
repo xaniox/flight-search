@@ -74,3 +74,26 @@ FROM market_vendor_page
 LEFT JOIN market_vendor_offer USING (comparison_id, market, direction, page_no)
 WHERE comparison_id = :comparison_id
 ORDER BY market, direction, page_no, position;
+
+-- name: market_comparisons_on(out_day, ret_day, adults, cabin, country, currency, min_format)
+-- The ID is derived from the payload, so old rows need no migration.
+SELECT id, thorough, finished_at, target_out, target_ret, error, vendor_error
+FROM market_comparison
+WHERE out_day = :out_day AND ret_day IS :ret_day
+  AND settings ->> 'adults' = :adults AND settings ->> 'cabin' = :cabin
+  AND settings ->> 'country' IS :country AND settings ->> 'currency' = :currency
+  AND status = 'done' AND shopping_error IS NULL
+  AND option_format >= :min_format
+ORDER BY finished_at DESC, id DESC;
+
+-- name: flight_options_on(day, adults, cabin, country, currency, min_format)
+SELECT o.payload, f.fetched_at,
+       (q.settings ->> 'adults' = :adults AND q.settings ->> 'cabin' = :cabin
+        AND q.settings ->> 'country' IS :country
+        AND q.settings ->> 'currency' = :currency) AS preferred
+FROM flight_option o
+JOIN leg_fetch f ON f.id = o.fetch_id
+JOIN leg_query q ON q.id = f.query_id
+WHERE o.departure >= :day AND o.departure < date(:day, '+1 day')
+  AND f.option_format >= :min_format
+ORDER BY preferred DESC, f.fetched_at DESC, f.id DESC, o.position;

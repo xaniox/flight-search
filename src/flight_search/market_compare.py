@@ -1,4 +1,5 @@
-"""Resolve a selected browser row to the exact itinerary to compare."""
+"""Compare one exact itinerary across the Google Flights markets: resolve it, plan
+and run the requests, rank the markets and build the result."""
 
 from __future__ import annotations
 
@@ -268,6 +269,30 @@ class ComparisonTarget:
         return replace(base, adults=self.adults)
 
 
+def target_for_flights(
+    outbound: FlightOption, returning: FlightOption | None, *, adults: int
+) -> ComparisonTarget:
+    """Describe cached flights independently of a browser search."""
+    day = _departure_date(outbound)
+    return_day = _departure_date(returning) if returning is not None else None
+    return_id = returning.identity if returning is not None else None
+    return ComparisonTarget(
+        kind="pair" if returning is not None else "oneway",
+        id=combination_id(outbound.identity, return_id)
+        if return_id
+        else outbound.identity,
+        label=_label(outbound, day, return_day),
+        currency=outbound.currency,
+        outbound=outbound,
+        return_option=returning,
+        outbound_date=day,
+        return_date=return_day,
+        outbound_id=outbound.identity,
+        return_id=return_id,
+        adults=adults,
+    )
+
+
 def _leg_summary(option: FlightOption, day: date) -> dict:
     return {
         "route": f"{option.origin} → {option.destination}",
@@ -278,8 +303,6 @@ def _leg_summary(option: FlightOption, day: date) -> dict:
             {"airport": airport, "minutes": minutes}
             for airport, minutes in option.layovers
         ],
-        "price": round(option.price, 2),
-        "currency": option.currency,
     }
 
 
@@ -390,19 +413,7 @@ def _oneway_target(result: OnewayResult, row: str) -> ComparisonTarget:
     if not matching:
         raise UnknownTarget(f"unknown one-way row {row!r}.")
     [outbound] = matching
-    day = _departure_date(outbound)
-    return ComparisonTarget(
-        kind="oneway",
-        id=row,
-        label=_label(outbound, day),
-        currency=outbound.currency,
-        outbound=outbound,
-        return_option=None,
-        outbound_date=day,
-        return_date=None,
-        outbound_id=row,
-        return_id=None,
-    )
+    return target_for_flights(outbound, None, adults=SearchSettings().adults)
 
 
 def _as_datetime(value: Any) -> datetime:
@@ -707,9 +718,9 @@ class MarketComparisonJob:
         The own market (``settings.country``) goes first and alone. When it
         does not list a flight, the run ends there with
         ``stopped_at_own_market``, unless ``all_markets`` asks for the rest.
-        A cancel takes effect when the next running fetch ends; the others are not
-        awaited and queued ones dropped. A shopping abort drains the requests
-        already in flight, keeps their rows, and skips the browser phase. A browser
+        Cancellation drops queued work and waits for started requests to finish
+        before the shared comparison slot can be released. A shopping abort
+        keeps the results it collected and skips the browser phase. A browser
         failure is recorded on ``vendor_error`` and never raised; after one no
         round trip is priced.
         """
@@ -781,13 +792,12 @@ class MarketComparisonJob:
                 while len(pending) < self.workers and submit_next():
                     pass
             if cancel.is_set() or stop.is_set():
-                for future in pending:
-                    future.cancel()
-                for future in pending:
-                    if future.done() and not future.cancelled():
-                        result = future.result()
-                        if result is not None:
-                            results[owners[future]] = result
+                # Google was asked already, so the answers of started requests count.
+                started = [future for future in pending if not future.cancel()]
+                for future in started:
+                    result = future.result()
+                    if result is not None:
+                        results[owners[future]] = result
             if stop.is_set() and not cancel.is_set() and not self.stopped_at_own_market:
                 self.shopping_error = (
                     f"shopping phase aborted after {failed} of "
@@ -795,7 +805,7 @@ class MarketComparisonJob:
                 )
         finally:
             executor.shutdown(
-                wait=False, cancel_futures=cancel.is_set() or stop.is_set()
+                wait=True, cancel_futures=cancel.is_set() or stop.is_set()
             )
         if not cancel.is_set() and not stop.is_set():
             self._price_vendors(cancel, on_phase)
@@ -1007,13 +1017,17 @@ def market_payload(
     target: ComparisonTarget,
     settings: SearchSettings,
     section: str,
+    *,
+    vendor_forms: bool = True,
 ) -> dict:
     """Serialize one market's comparison result for the browser dialog.
 
     A form that opens a vendor is about 6 KB, so only the own market and the
     cheaper ones carry them.
     """
-    clickable = section == "cheaper" or (section == "own" and result.ranked)
+    clickable = vendor_forms and (
+        section == "cheaper" or (section == "own" and result.ranked)
+    )
     market_settings = replace(target.settings(settings), country=result.code)
     outbound = _leg_payload(
         result.outbound,
@@ -1073,6 +1087,7 @@ def comparison_payload(
     vendor_error: str | None = None,
     shopping_error: str | None = None,
     stopped: bool = False,
+    vendor_forms: bool = True,
 ) -> dict:
     """The final comparison object, of a run or from the history: the
     markets in their order and sections."""
@@ -1080,7 +1095,9 @@ def comparison_payload(
     results = sorted(results, key=_market_order)
     sections = _sections(results, settings.country)
     markets = [
-        market_payload(result, target, settings, sections[result.code])
+        market_payload(
+            result, target, settings, sections[result.code], vendor_forms=vendor_forms
+        )
         for result in results
     ]
 

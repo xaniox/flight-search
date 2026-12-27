@@ -27,7 +27,6 @@ from flight_search import (
 )
 from flight_search import store as flight_store
 from flight_search.airports import AirportDataError, load_airports
-from flight_search.booking_browser import MEAN_PAUSE_SECONDS
 from flight_search.combine import StaleCheck
 from flight_search.config import Region, SearchSettings
 from flight_search.deep_search import (
@@ -39,8 +38,16 @@ from flight_search.deep_search import (
 from flight_search.destinations import resolve_regions, unknown_code_message
 from flight_search.fallbacks import PAID_CLIENTS, Fallbacks, label
 from flight_search.fli_api import RequestBudget, normalize_stop_limit
+from flight_search.flight_id import normalize_flight_id
 from flight_search.leg_options import SearchCancelled
-from flight_search.market_comparison import run_market_comparison
+from flight_search.market_comparison import (
+    ComparisonBusy,
+    comparison_slot,
+    run_market_comparison,
+)
+from flight_search.market_comparison import (
+    estimated_seconds as comparison_seconds,
+)
 from flight_search.oneway import (
     OnewayPlan,
     OnewayQuery,
@@ -520,11 +527,6 @@ _PHASE_PROGRESS = {
     "vendors": "vendors",
     "roundtrip": "roundtrips",
 }
-
-
-def _estimated_seconds(vendor_requests: int) -> int:
-    """A minute for the shopping requests, then the pauses between the pages."""
-    return 60 + round(vendor_requests * MEAN_PAUSE_SECONDS)
 
 
 def _plan_concurrency(plan: RoundtripPlan | OnewayPlan) -> int:
@@ -1236,11 +1238,54 @@ def create_app(
             over_limit=plan.requests > run.max_requests,
             vendor_requests=vendor_requests,
             vendor_requests_max=plan.vendor_requests_max,
-            estimated_seconds=_estimated_seconds(vendor_requests),
+            estimated_seconds=comparison_seconds(vendor_requests),
             passes=plan.passes,
             thorough=thorough,
             stored=stored_comparison(target, settings),
         )
+
+    @app.get("/api/market-comparison")
+    def linked_market_comparison():
+        try:
+            values = request.args.get("flight", "").replace(" ", "+").split(",")
+            if len(values) not in (1, 2):
+                raise ValueError("Invalid flight ID.")
+            flights = [normalize_flight_id(value) for value in values]
+            fields = {
+                name: request.args[name]
+                for name in ("adults", "cabin")
+                if name in request.args
+            }
+            # What a link leaves out is the CLI's default, not the config's (ADR 0007).
+            built_in = SearchSettings()
+            link_defaults = replace(
+                defaults.settings, adults=built_in.adults, cabin=built_in.cabin
+            )
+            settings = _parse_fields(
+                fields,
+                replace(defaults, settings=link_defaults),
+                known_regions,
+                mode="oneway",
+            ).settings
+            fli_api.validate_settings(settings)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        try:
+            history, _ = open_resources()
+            try:
+                payload = market_history.stored_comparison_by_id(
+                    history,
+                    flights[0],
+                    flights[1] if len(flights) == 2 else None,
+                    settings,
+                )
+            finally:
+                _close_store(history)
+        except StoreError as exc:
+            return jsonify(error=str(exc)), 500
+        if payload is None:
+            return jsonify(error="No stored comparison for this flight."), 404
+        return jsonify(payload)
 
     @app.post("/api/searches/<search_id>/market-comparison")
     def start_market_comparison(search_id: str):
@@ -1264,7 +1309,7 @@ def create_app(
         all_markets = _flag(fields.get("all_markets"))
         plan = market_compare.plan_market_comparison(target, markets, thorough=thorough)
         vendor_requests = plan.vendor_requests
-        estimated_seconds = _estimated_seconds(vendor_requests)
+        estimated_seconds = comparison_seconds(vendor_requests)
         with comparison_lock:
             if comparison_owner is not None:
                 return jsonify(error="A market comparison is already running."), 409
@@ -1283,6 +1328,15 @@ def create_app(
         except StoreError as exc:
             release_slot()
             return jsonify(error=str(exc)), 500
+        slot = comparison_slot(history)
+        try:
+            slot.__enter__()
+        except (ComparisonBusy, StoreError) as exc:
+            _close_store(history)
+            release_slot()
+            return jsonify(error=str(exc)), 409 if isinstance(
+                exc, ComparisonBusy
+            ) else 500
         cancel = run.begin_comparison(
             target.summary(),
             len(markets),
@@ -1296,7 +1350,7 @@ def create_app(
 
         def execute() -> None:
             try:
-                payload = run_market_comparison(
+                outcome = run_market_comparison(
                     plan,
                     settings,
                     history=history,
@@ -1313,10 +1367,11 @@ def create_app(
                 # is only logged: the browser keeps the status of the stored
                 # head.
                 _close_store(history)
-                run.comparison_finish(payload)
+                run.comparison_finish(outcome.payload)
             finally:
                 # Closed already unless the job broke off before its end.
                 _close_store(history)
+                slot.__exit__(None, None, None)
                 release_slot()
 
         try:
@@ -1338,6 +1393,7 @@ def create_app(
                     "current": settings.country,
                 }
             )
+            slot.__exit__(None, None, None)
             release_slot()
             return jsonify(error="The market comparison could not start."), 500
         return jsonify(

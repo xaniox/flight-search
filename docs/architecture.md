@@ -115,12 +115,18 @@ Fetches the stale prices of a finished browser result again. It sends only queri
 
 ### Market comparison
 
-An explicitly started, process-wide job on a finished result (ADR 0015).
+An explicitly started job comparing exact flights (ADR 0015). The CLI takes
+the readable IDs and looks up the flights in the shared history.
+`market_comparison.comparison_slot` holds `market-comparison.lock` to reserve
+one comparison per cache across the CLI and browser. Started requests finish
+before the slot is released.
 `market_compare.resolve_target` turns the browser's IDs into the exact
 `FlightOption`s; a pair uses `web_results.confirmed_pairs`, a combination uses
 the run's `OutboundProjection`. `ComparisonTarget.adults` is the count the
 comparison prices; `ComparisonTarget.settings` derives its search settings once.
 
+- **Stored link** `GET /api/market-comparison`: looks up the shared flight ID
+  and travel settings in history without starting a search.
 - **Estimate** `GET …/market-comparison`: resolves the ID fields and the
   optional whole-number `adults` (absent means the search's count), returns the
   markets, shopping and vendor pages, passes, time and `over_limit`, and as

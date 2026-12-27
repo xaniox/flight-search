@@ -3,15 +3,63 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from threading import Event
+from typing import Any, Literal
+
+from filelock import FileLock, Timeout
 
 from flight_search import market_compare, market_history
+from flight_search.booking_browser import MEAN_PAUSE_SECONDS
 from flight_search.config import SearchSettings
-from flight_search.store import FlightStore
+from flight_search.store import FlightStore, StoreError
 
 logger = logging.getLogger(__name__)
+
+
+class ComparisonBusy(RuntimeError):
+    """The cache already has an active market comparison."""
+
+
+@contextmanager
+def comparison_slot(history: FlightStore) -> Generator[None]:
+    """Allow one comparison per cache at a time, across the CLI and the browser."""
+    if not history.active:
+        yield
+        return
+    lock = FileLock(
+        history.path.with_name("market-comparison.lock"),
+        blocking=False,
+        # The browser server releases the slot in the thread of the job.
+        thread_local=False,
+    )
+    try:
+        lock.acquire()
+    except Timeout as exc:
+        raise ComparisonBusy("A market comparison is already running.") from exc
+    except OSError as exc:
+        raise StoreError(f"Could not lock market comparison: {exc}") from exc
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+def estimated_seconds(vendor_requests: int) -> int:
+    """A minute for shopping, followed by the pauses between vendor pages."""
+    return 60 + round(vendor_requests * MEAN_PAUSE_SECONDS)
+
+
+@dataclass(frozen=True, slots=True)
+class ComparisonOutcome:
+    """Completed market data and the selected adapter's checked projection."""
+
+    status: Literal["done", "cancelled", "error"]
+    results: tuple[market_compare.MarketResult, ...]
+    payload: dict[str, Any]
 
 
 def run_market_comparison(
@@ -26,14 +74,15 @@ def run_market_comparison(
     cancel: Event,
     on_phase: Callable[[str, int, int], None],
     settle: Callable[[], bool],
-) -> dict:
+    vendor_forms: bool = True,
+) -> ComparisonOutcome:
     """Finish a job and record its available prices before returning its result.
 
     The caller owns the store and the comparison slot. Its ``settle`` closes the
     cancellation window and says whether cancellation arrived before that close.
     """
     target = plan.target
-    status = "done"
+    status: Literal["done", "cancelled", "error"] = "done"
     error = None
     stopped = False
     job: market_compare.MarketComparisonJob | None = None
@@ -77,6 +126,7 @@ def run_market_comparison(
             vendor_error=vendor_error,
             shopping_error=shopping_error,
             stopped=stopped,
+            vendor_forms=vendor_forms,
         )
     except Exception as exc:
         logger.exception("Market comparison finalisation failed")
@@ -120,4 +170,4 @@ def run_market_comparison(
             except Exception:
                 logger.exception("Market comparison not saved to history")
                 payload["history_save_failed"] = True
-    return payload
+    return ComparisonOutcome(status, tuple(results), payload)

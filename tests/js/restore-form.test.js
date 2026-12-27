@@ -14,7 +14,7 @@ import {
   searchFields,
   submitSearch,
 } from '../../src/flight_search/web_assets/store.js';
-import { held } from './fakes.js';
+import { held, writtenAddress } from './fakes.js';
 
 // The form as a link, in storage, in the address and in the request. The
 // shareable link and the saved form share one query, `?mode=<mode>&` plus the
@@ -267,15 +267,7 @@ test('a linked or saved time is completed, and an invalid one dropped', () => {
 for (const refused of [false, true]) {
   test(`Search flights writes the address anew${refused ? ' once the browser takes the refused update' : ''}`, (t) => {
     let refusing = refused;
-    let address = '?mode=roundtrip&start=2020-01-01';
-    // Node has no `history` a mock could replace.
-    globalThis.history = {
-      replaceState(state, title, url) {
-        if (refusing) throw new Error('SecurityError: too many calls');
-        address = url;
-      },
-    };
-    t.after(() => delete globalThis.history);
+    const address = writtenAddress(t, () => refusing);
     t.mock.method(globalThis, 'fetch', () => held().response);
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const store = createStore();
@@ -286,7 +278,8 @@ for (const refused of [false, true]) {
     refusing = false;
     t.mock.timers.tick(refused ? 10_000 : 0);
 
-    assert.equal(address, formLink(store.forms.roundtrip, 'roundtrip'));
+    const link = formLink(store.forms.roundtrip, 'roundtrip');
+    assert.deepEqual(address(), new URLSearchParams(link));
   });
 }
 

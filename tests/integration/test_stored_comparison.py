@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from threading import Event
 
 import pytest
@@ -18,7 +18,7 @@ from cache_failures import (
     held_close,
     set_aside,
 )
-from fake_flights import fake_detail_results, use_provider
+from fake_flights import fake_detail_results, flight_option, use_provider
 from fake_markets import (
     MARKET_DE,
     NO_PRICE,
@@ -36,10 +36,11 @@ from fake_markets import (
 )
 from google_rows import CLICK_URL
 from recorded_searches import Recorder
-from web_client import start_comparison, wait_for_comparison
+from web_client import start_comparison, wait_for_comparison, web_client
 
 from flight_search import fli_api, market_compare
 from flight_search.booking_browser import PagesUnanswered
+from flight_search.config import SearchSettings
 from flight_search.markets import Market
 
 # --- The history of a run ----------------------------------------------------
@@ -250,7 +251,11 @@ def test_a_stored_comparison_shows_what_the_finished_one_did(
     mode, choose, monkeypatch, tmp_path
 ):
     """Also after a restart of the server: the prices, vendors and reasons of all
-    markets in their order. Only the forms of the vendors are not kept."""
+    markets in their order. Only the forms of the vendors are not kept.
+
+    A link without travellers shows it too, whatever the server's config says
+    (ADR 0007).
+    """
     markets = tuple(
         Market(code, code) for code in ("CH", "DE", "ES", "FR", "GB", "PT", "US")
     )
@@ -311,6 +316,11 @@ def test_a_stored_comparison_shows_what_the_finished_one_did(
     assert datetime.fromisoformat(stored["stored_at"]).timestamp() == ended
     assert stored["checked_at"] == stored["stored_at"]
 
+    configured = SearchSettings(adults=2, cabin="BUSINESS")
+    other = web_client(query={"settings": configured}, cache_dir=tmp_path)
+    linked = other.get("/api/market-comparison", query_string={"flight": card["row"]})
+    assert linked.get_json() == stored
+
 
 def another_return(result) -> dict[str, str]:
     """Combines the outbound flight of the first round trip with another return."""
@@ -326,16 +336,40 @@ def only_germany_answers(market, options):
     return options
 
 
+def rescheduled(options):
+    def later(moment):
+        return (datetime.fromisoformat(moment) + timedelta(minutes=10)).isoformat()
+
+    return [
+        flight_option(
+            [
+                replace(leg, departure=later(leg.departure), arrival=later(leg.arrival))
+                for leg in option.legs
+            ],
+            price=option.price,
+        )
+        for option in options
+    ]
+
+
 @pytest.mark.parametrize(
     ("later", "shown"),
     [
         ({}, "Later"),
+        ({"schedule": rescheduled}, "Later"),
         ({"choose": another_return}, "First"),
         ({"fields": {"adults": 2}}, "First"),
         ({"status": "cancelled"}, "First"),
         ({"answer": only_germany_answers}, "First"),
     ],
-    ids=["same", "other-flights", "other-adults", "cancelled", "incomplete"],
+    ids=[
+        "same",
+        "rescheduled",
+        "other-flights",
+        "other-adults",
+        "cancelled",
+        "incomplete",
+    ],
 )
 def test_the_last_complete_comparison_of_the_same_flights_and_travellers_is_stored(
     later, shown, monkeypatch, tmp_path
@@ -346,7 +380,7 @@ def test_the_last_complete_comparison_of_the_same_flights_and_travellers_is_stor
     # As many failures in a row as end a comparison.
     failing = range(market_compare.MIN_CONSECUTIVE_FAILURES)
     markets = (MARKET_DE, *(Market(f"X{number}", "X") for number in failing))
-    options = {"markets": markets, "cache_dir": tmp_path}
+    options = {"markets": markets, "cache_dir": tmp_path, "cache_ttl": "1d"}
     client, path, result = searched_client(monkeypatch, **options)
     card = pair_card(result)
     opened_browsers(monkeypatch, lambda item, booking: booked(offer("First", 80.0)))
@@ -354,9 +388,16 @@ def test_the_last_complete_comparison_of_the_same_flights_and_travellers_is_stor
 
     # The search after this one asks Google again.
     age(tmp_path)
+    schedule = later.get("schedule")
+
+    def changed(market, found):
+        if schedule is not None:
+            found = schedule(found)
+        return dearer(found, 5.0)
+
     other, other_path, found = searched_client(
         monkeypatch,
-        provider=google(lambda market, found: dearer(found, 5.0)),
+        provider=google(changed),
         **options,
     )
     status = later.get("status", "done")

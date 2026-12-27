@@ -423,15 +423,13 @@ def test_the_comparison_targets_the_flights_of_the_chosen_card(
     assert response.get_json()["vendor_requests"] == pages
     shown = [leg for leg in (target["outbound"], target["return"]) if leg is not None]
     assert [
-        {name: leg[name] for name in ("date", "route", "flights", "price")}
-        for leg in shown
+        {name: leg[name] for name in ("date", "route", "flights")} for leg in shown
     ] == [
         {
             "date": day,
             "route": f"{flight['legs'][0]['origin']}"
             f" → {flight['legs'][-1]['destination']}",
             "flights": flight["legs"],
-            "price": flight["price"],
         }
         for day, flight in legs
     ]
