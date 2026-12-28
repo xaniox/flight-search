@@ -337,6 +337,10 @@ class FlightStore:
         return self._enabled and self._ttl.total_seconds() > 0
 
     @property
+    def ttl(self) -> timedelta:
+        return self._ttl
+
+    @property
     def path(self) -> Path:
         return self._directory / CACHE_FILE
 

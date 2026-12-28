@@ -76,6 +76,13 @@ links per direction and leg. A result whose price is
 [stale](#requests-failures-and-diagnostics) says `stale price`; a round trip
 counts the older fetch of its two flights.
 
+With [`web_url`](#browser) set, both search commands print a browser link
+even when the search finds no flights. JSON includes a `web_url` for the
+search and for each flight or pair. If the browser cannot reproduce the
+search, the search-level `web_url` is null, `web_url_reason` explains why and
+the flights have no link. Saved market comparisons can also be opened from
+their CLI output.
+
 ## One-way search
 
 `oneway` searches one-way flights from any airports, for example onward
@@ -291,8 +298,8 @@ The config file `~/.config/flight-search/config.toml` (or
   `add_dest`, `exclude`, `exclude_countries` and `include_small`, and
   `airlines`, `allow_codeshare`, `max_requests`, the cache keys
   `cache_dir`, `cache_ttl`, `stale_after` and `cache`, and the market keys
-  `currency`, `country` and `language`, plus the file's regions and `home`;
-  `home_airports` does not apply.
+  `currency`, `country` and `language`. It also takes `web_url`, the file's
+  regions and `home`. `home_airports` does not apply.
 - `compare-markets` takes every key named like one of its options, among them
   `adults` and `cabin`.
 - The browser server takes the defaults of its form from the keys of

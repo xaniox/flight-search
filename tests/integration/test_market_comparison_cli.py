@@ -7,7 +7,7 @@ import signal
 from dataclasses import replace
 from datetime import datetime, timedelta
 from threading import Event
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from cache_db import NOW, Clock, clocked_store, query
@@ -526,3 +526,38 @@ def test_interrupted_cli_comparison_keeps_completed_prices(
     assert vendor_prices == [("DE", 80.0)]
     assert heads(cache_dir) == ["cancelled"]
     assert signal.getsignal(interruption) == before
+
+
+def test_a_saved_market_comparison_prints_its_browser_link(
+    cache_dir, capsys, monkeypatch, transport, xdg_config_home
+):
+    """A saved comparison can be opened for the party and cabin it priced."""
+    address = "http://flightbox.example.org:8765"
+    write_config(xdg_config_home, f'web_url = "{address}"\ncache_dir = "{cache_dir}"\n')
+    settings = replace(SETTINGS, adults=2, cabin="BUSINESS")
+    flight = option()
+    with clocked_store(cache_dir, Clock()) as history:
+        put_flight(history, flight, settings)
+    transport.answer = timetable(flight)
+    opened_browsers(monkeypatch)
+    args = (OUT, "--adults", "2", "--cabin", "BUSINESS", "--quiet")
+
+    code, stdout, err = compare(capsys, cache_dir, *args, "--format", "json")
+
+    assert code == 0, err
+    assert heads(cache_dir) == ["done"]
+    link = json.loads(stdout)["web_url"]
+    parts = urlsplit(link)
+    assert f"{parts.scheme}://{parts.netloc}" == address
+    assert parse_qs(parts.query) == {
+        "flight": [OUT],
+        "compare": ["true"],
+        "adults": ["2"],
+        "cabin": ["BUSINESS"],
+    }
+
+    transport.calls.clear()
+    code, stdout, err = compare(capsys, cache_dir, *args, "--stored")
+    assert code == 0, err
+    assert link in stdout
+    assert transport.calls == []
