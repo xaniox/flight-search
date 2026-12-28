@@ -46,8 +46,11 @@ export function estimateSearch(fields, signal) {
   );
 }
 
-export async function startSearch(fields) {
-  const { id } = await postFields('/api/searches', fields);
+export async function startSearch(fields, cacheOnly = false) {
+  const { id } = await postFields(
+    cacheOnly ? '/api/searches/from-cache' : '/api/searches',
+    fields,
+  );
   return `/api/searches/${encodeURIComponent(id)}`;
 }
 

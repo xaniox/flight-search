@@ -33,6 +33,7 @@ from results_page import (
     ONE_PER_CITY,
     PRICE,
     area,
+    checked,
     choices,
     city_group,
     clean,
@@ -45,6 +46,7 @@ from results_page import (
     run_data,
     search,
     show_one_card_per_city,
+    shown,
     shown_pair,
     sort_by,
 )
@@ -81,20 +83,14 @@ def combinations_of(data: dict, outbound_id: str, return_id: str) -> list[dict]:
     ]
 
 
-def pressed(card: Locator) -> Locator:
-    return combinations_list(card).locator("button[aria-pressed=true]")
-
-
-def unpressed(card: Locator) -> list[Locator]:
-    """The combinations of a card not chosen now, each pinned by its place, so
-    it stays the same button after a click."""
+def not_shown(card: Locator) -> list[Locator]:
+    """The combinations the card does not show now, each pinned by its place,
+    so it stays the same button after a click."""
     buttons = choices(card)
     states = buttons.evaluate_all(
-        "nodes => nodes.map(node => node.getAttribute('aria-pressed'))"
+        "nodes => nodes.map(node => node.getAttribute('aria-current'))"
     )
-    return [
-        buttons.nth(index) for index, state in enumerate(states) if state == "false"
-    ]
+    return [buttons.nth(index) for index, state in enumerate(states) if state != "true"]
 
 
 def matrix_heads(table: Locator) -> Locator:
@@ -164,9 +160,8 @@ def test_choosing_a_cell_shows_its_combination_in_the_card(page: Page, app_url: 
     expect(table).to_be_visible()
     cells = table.locator("button[aria-pressed]")
     expect(cells).to_have_count(4)
-    expect(pressed(card)).to_have_count(1)
     minimum = min(total(cell) for cell in cells.all())
-    near_the_bottom, *_, cell = unpressed(card)
+    near_the_bottom, *_, cell = not_shown(card)
     price = total(cell)
 
     click_at_edge(page, near_the_bottom, "bottom")
@@ -174,7 +169,7 @@ def test_choosing_a_cell_shows_its_combination_in_the_card(page: Page, app_url: 
     click_at_edge(page, cell, "top")
 
     expect(cell).to_have_attribute("aria-pressed", "true")
-    expect(pressed(card)).to_have_count(1)
+    expect(checked(card)).to_have_count(1)
     outbound, back = shown_pair(card)
     assert (outbound, back) != before
     options = data["options"]
@@ -215,7 +210,7 @@ def test_a_cell_and_the_announcement_name_the_flights_of_a_combination(
     live = card.locator("[aria-live=polite]")
     expect(live).to_have_count(1)
     expect(live).to_have_text("")
-    cell = unpressed(card)[-1]
+    cell = not_shown(card)[-1]
 
     cell.click()
 
@@ -293,7 +288,7 @@ def test_a_chosen_combination_stays_across_sorts_folds_and_tabs(
     card = card_of(page, "Lisbon")
     dates = attribute(card, "aria-label")
     open_combinations(card)
-    choice = unpressed(card)[-1]
+    choice = not_shown(card)[-1]
     choice.click()
     expect(choice).to_have_attribute("aria-pressed", "true")
     chosen = shown_pair(card)
@@ -316,7 +311,7 @@ def test_a_chosen_combination_stays_across_sorts_folds_and_tabs(
     expect(again).to_be_visible(timeout=2000)
     assert shown_pair(again) == chosen
     expect(combinations_list(again)).to_have_attribute("open", "")
-    expect(pressed(again)).to_have_count(1)
+    expect(checked(again)).to_have_count(1)
 
 
 @ONE_PER_CITY
@@ -324,6 +319,8 @@ def test_a_chosen_combination_stays_across_sorts_folds_and_tabs(
 def test_up_to_820_px_the_combinations_form_a_list(
     page: Page, app_url: str, width: int, layout: Literal["list", "table"]
 ):
+    """In both forms the card shows a combination from the start, which gets its
+    check only when the user chooses it."""
     page.set_viewport_size({"width": width, "height": 900})
     search(page, app_url)
     card = card_of(page, "Lisbon")
@@ -333,6 +330,10 @@ def test_up_to_820_px_the_combinations_form_a_list(
     expect(combinations_list(card).get_by_role(layout)).to_be_visible()
     expect(combinations_list(card).get_by_role(other)).to_have_count(0)
     expect(choices(card)).to_have_count(4)
+    expect(shown(card)).to_have_count(1)
+    expect(checked(card)).to_have_count(0)
+    shown(card).click()
+    expect(checked(card).and_(shown(card))).to_have_count(1)
 
 
 def with_a_stop_on_the_evening_outbound(route) -> None:
@@ -384,7 +385,7 @@ def test_a_clicked_cell_stays_in_place_when_the_card_above_it_grows(
     before_lines = lines.count()
     cell = next(
         cell
-        for cell in unpressed(card)
+        for cell in not_shown(card)
         if re.findall(TIME, attribute(cell, "aria-label"))[0]
         == data["options"][evening]["departure"][11:16]
     )
@@ -422,8 +423,11 @@ def test_the_chosen_matrix_cell_stands_out_also_under_the_pointer(
     card = card_of(page, "Lisbon")
     open_combinations(card)
     expect(combinations_list(card).get_by_role("table")).to_be_visible()
-    cell = unpressed(card)[-1]
+    cell = not_shown(card)[-1]
     resting = look(cell)
+    name = attribute(shown(card), "aria-label")
+    preselected = card.get_by_role("button", name=name, exact=True)
+    framed = look(preselected)
     cell.hover()
     hovered = look(cell)
 
@@ -433,6 +437,7 @@ def test_the_chosen_matrix_cell_stands_out_also_under_the_pointer(
     assert look(cell) != hovered
     page.mouse.move(0, 0)
     assert look(cell) != resting
+    assert look(preselected) != framed
 
 
 @ONE_PER_CITY

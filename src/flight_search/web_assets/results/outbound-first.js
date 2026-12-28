@@ -1,5 +1,12 @@
 import { computed, watch } from '../vendor/vue.esm-browser.prod.js';
-import { bookingLink, currentRun, useStore } from '../store.js';
+import {
+  bookingLink,
+  chooseFlight,
+  currentRun,
+  isChecked,
+  linkedParty,
+  useStore,
+} from '../store.js';
 import {
   cheapestByCity,
   datePairId,
@@ -14,9 +21,9 @@ import FlightOption from './flight-option.js';
 import ReturnChoice from './return-choice.js';
 import { keepInPlace, useNarrow } from './viewport.js';
 
-// The tab `Outbound first`: outbound flights by city, and the return flights
-// of the chosen one with the chosen combination, beside them or, on a narrow
-// window, right after the chosen outbound flight.
+// The tab `Outbound first`: outbound flights by city, and the shown
+// combination with the return flights of its outbound flight, beside them or,
+// on a narrow window, right after that outbound flight.
 export default {
   name: 'OutboundFirst',
   components: { CityGroup, FlightOption, ReturnChoice },
@@ -43,8 +50,8 @@ export default {
     const returns = computed(() =>
       selected.value ? returnEntries(selected.value, store.view.sort) : null,
     );
-    // The chosen return flight stays while the outbound flight offers it,
-    // else the first of the sort is chosen.
+    // The shown return flight stays while the outbound flight offers it,
+    // else the first of the sort is shown.
     watch(
       () => returns.value?.entries,
       (entries) => {
@@ -109,6 +116,8 @@ export default {
       chosen,
       bookingUrl,
       context,
+      pressed: ({ id }) => isChecked(store, id),
+      party: (row) => linkedParty(store, row.id),
       announcement,
       refresh: ({ cityKey, date, tripReturn }) =>
         cardTarget(
@@ -121,10 +130,16 @@ export default {
       select(row, event) {
         return keepInPlace(event?.currentTarget, () => {
           store.view.selectedOutbound = row.id;
+          chooseFlight(store, row.id);
         });
       },
-      choose(entry) {
-        store.view.selectedReturn = entry.id;
+      // Also here the combination above the clicked return flight changes;
+      // beside the outbound flights the list scrolls on its own.
+      choose(entry, event) {
+        return keepInPlace(narrow.value ? event.currentTarget : null, () => {
+          store.view.selectedReturn = entry.id;
+          chooseFlight(store, [selected.value.id, entry.id].join(','));
+        });
       },
     };
   },
@@ -154,6 +169,7 @@ export default {
         >
           <template #row="{ row }">
             <flight-option
+              :id="'result-flight-' + row.id"
               :option="row.outbound"
               :day="row.date"
               :total="row.price"
@@ -165,7 +181,9 @@ export default {
               :fetched-at="row.fetched_at"
               :refresh="refresh(row)"
               :was="row.was"
-              :pressed="row.id === store.view.selectedOutbound"
+              :pressed="pressed(row)"
+              :shown="row.id === store.view.selectedOutbound"
+              :party="party(row)"
               @select="select(row, $event)"
             />
             <div
@@ -202,7 +220,6 @@ export default {
       class="list-panel returns-col"
       aria-labelledby="return-heading"
     >
-      <h3 id="return-heading">Return flights</h3>
       <return-choice
         v-if="returns"
         :row="selected"
@@ -212,7 +229,9 @@ export default {
         :booking-url="bookingUrl"
         :context="context"
         @choose="choose"
-      />
+      >
+        <h3 id="return-heading">Return flights</h3>
+      </return-choice>
     </section>
   `,
 };

@@ -25,6 +25,7 @@ from flight_search.combine import (
     filter_return_legs,
 )
 from flight_search.config import SearchSettings
+from flight_search.coverage import CacheCoverage
 from flight_search.fallbacks import Fallbacks, read_only
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import (
@@ -161,6 +162,7 @@ def run_discovery(
     city_airports: Collection[tuple[str, ...]] = (),
     cancel: Event | None = None,
     transport: LegTransport | None = None,
+    coverage: CacheCoverage | None = None,
 ) -> DiscoveryResult:
     """Price all destination airports for every distinct departure/return date.
 
@@ -239,6 +241,7 @@ def run_discovery(
                 cancel=cancel,
                 before_acquire=charge,
                 before_request=send,
+                coverage=coverage,
             )
             options = resolution.options
             received = len(options)
@@ -246,7 +249,7 @@ def run_discovery(
             # search asks the airport again (docs/behaviour.md, Paid
             # fallbacks).
             reusable = alone or frozenset(batch) in confirmed_together
-            if reusable and not resolution.fallback_pending:
+            if reusable and not (resolution.rest or resolution.fallback_pending):
                 unfiltered = tuple(options)
             if direction == "out":
                 options = filter_departures(options, depart_window)

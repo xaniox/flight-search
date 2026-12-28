@@ -1414,7 +1414,7 @@ input[aria-invalid='true'] {
 
 .combination {
   flex: none;
-  margin-top: 10px;
+  margin-bottom: 14px;
   border: 2px solid var(--selected-border);
 }
 
@@ -1428,7 +1428,7 @@ input[aria-invalid='true'] {
 }
 
 /* Beside the outbound flights the return column sticks in view; its list
-   scrolls inside, so the combination below it stays visible. The
+   scrolls inside, so the combination above it stays visible. The
    width matches the one-column rule of .split and NARROW in
    results/viewport.js. */
 @media (width > 820px) {
@@ -1460,7 +1460,7 @@ input[aria-invalid='true'] {
   display: none;
 }
 
-/* On a narrow window the return flights hang below the chosen outbound. */
+/* On a narrow window the return flights hang below the shown outbound. */
 .nest {
   display: grid;
   gap: 6px;
@@ -1475,7 +1475,7 @@ input[aria-invalid='true'] {
 }
 
 .nest .combination {
-  margin-top: 2px;
+  margin-bottom: 4px;
 }
 
 .results-controls {
@@ -1760,6 +1760,83 @@ label.check input:checked::before,
   display: grid;
   gap: 8px;
   min-width: 0;
+}
+
+.oneway-choice {
+  display: grid;
+  grid-template:
+    'options detail' auto
+    / minmax(0, 1fr) minmax(0, 1.27fr);
+  align-items: start;
+  gap: 13px;
+}
+
+.oneway-options {
+  grid-area: options;
+}
+
+.oneway-detail {
+  grid-area: detail;
+  border-color: var(--selected-border);
+}
+
+@media (width <= 820px) {
+  .oneway-choice {
+    grid-template:
+      'detail' auto
+      'options' auto
+      / minmax(0, 1fr);
+  }
+}
+
+.search-summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 14px 18px 0;
+  border: 1px solid transparent;
+}
+
+.search-summary.folded {
+  justify-content: space-between;
+  padding-bottom: 14px;
+  background: var(--surface);
+  border-color: var(--line);
+  border-radius: 12px;
+}
+
+/* Beside the trip type the open form leaves room for the action, so it stays
+   where the card of one line had it. */
+@media (width >= 920px) {
+  .search-summary {
+    box-sizing: border-box;
+    align-items: center;
+    min-height: 79px;
+    padding-bottom: 14px;
+  }
+
+  .search-summary:not(.folded) {
+    margin-bottom: -79px;
+  }
+
+  .search-toggle {
+    position: relative;
+  }
+}
+
+.search-toggle {
+  white-space: nowrap;
+}
+
+.search-route {
+  font-size: 1.2rem;
+}
+
+.search-details {
+  margin: 2px 0 0;
+  font-size: 0.9rem;
 }
 
 .more {
@@ -2418,8 +2495,12 @@ label.check input:checked::before,
 }
 
 /* The whole cell is the button: its overlay covers the
-   cell, carries the frame of the chosen cell above everything and lets the
+   cell, carries the frame of a checked or shown cell above everything and lets the
    cell itself show the pointer. */
+.combo-matrix td:has(> .combo-cell[aria-current='true']) {
+  background: var(--raised);
+}
+
 .combo-matrix td:has(> .combo-cell:hover) {
   background: var(--hover);
 }
@@ -2465,6 +2546,10 @@ label.check input:checked::before,
   inset: 0;
 }
 
+.combo-cell[aria-current='true']::after {
+  box-shadow: inset 0 0 0 1px var(--selected-border);
+}
+
 .combo-cell[aria-pressed='true']::after {
   box-shadow: inset 0 0 0 2px var(--selected-border);
 }
@@ -2491,7 +2576,15 @@ label.check input:checked::before,
   list-style: none;
 }
 
-/* The chosen flight card and the chosen combination row look alike; after
+/* The flight or combination shown, but not named by the address: a frame
+   without a check. */
+.option[aria-current='true'],
+.combo-row[aria-current='true'] {
+  background: var(--raised);
+  border-color: var(--selected-border);
+}
+
+/* The checked flight card and the checked combination row look alike; after
    their hover rules, so the choice keeps its look under the pointer. */
 .option[aria-pressed='true'],
 .combo-row[aria-pressed='true'] {
@@ -2598,6 +2691,7 @@ label.check input:checked::before,
   margin-right: auto;
 }
 
+.search-toggle,
 .market-foot > .link {
   padding: 0;
   border: 0;

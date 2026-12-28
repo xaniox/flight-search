@@ -11,8 +11,7 @@ import {
 
 // The menu of the header: a modal panel from the right with the paid
 // fallbacks, the read-only settings and the version from `GET /api/status`
-// (docs/architecture.md, Status). The page asks the status on load and again
-// through `refreshStatus` after every job end.
+// (docs/architecture.md, Status).
 
 const button = document.querySelector('.menu-button');
 const dot = button.querySelector('.menu-dot');
@@ -101,6 +100,7 @@ function focusable() {
 }
 
 button.addEventListener('click', () => {
+  if (!asked) refreshStatus();
   dialog.showModal();
   button.setAttribute('aria-expanded', 'true');
 });
@@ -125,5 +125,3 @@ dialog.addEventListener('keydown', (event) => {
   event.preventDefault();
   nodes[(index + step + nodes.length) % nodes.length].focus();
 });
-
-refreshStatus();

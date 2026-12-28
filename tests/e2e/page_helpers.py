@@ -110,6 +110,15 @@ def submit_button(page: Page) -> Locator:
     return page.get_by_role("button", name="Search flights")
 
 
+def edit_search(page: Page) -> None:
+    """Open the form again, which folds away after a search with results."""
+    edit = page.get_by_role("button", name="Edit search", exact=True)
+    expect(edit.or_(submit_button(page))).to_be_visible()
+    if edit.is_visible():
+        edit.click()
+    expect(submit_button(page)).to_be_visible()
+
+
 def open_form(page: Page, url: str) -> None:
     """Open the app and wait for the first estimate of its form; every search
     gets a stub answer, none runs."""
@@ -150,6 +159,15 @@ def watch_search_requests(page: Page) -> list[Request]:
         ),
     )
     return requests
+
+
+def live_searches(requests: list[Request]) -> list[Request]:
+    """The started searches that may ask a provider, without cache restores."""
+    return [
+        request
+        for request in requests
+        if request.method == "POST" and request.url.endswith("/api/searches")
+    ]
 
 
 def watch_states(page: Page) -> list[Response]:

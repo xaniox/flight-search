@@ -1,21 +1,13 @@
-"""The address mirrors the search form as a shareable link.
-
-After searching, the address carries the search so it can
-be shared. The address follows every saved edit through
-``history.replaceState``. An opened link fills the form, the
-search starts only by a click. Link and saved form
-share one query, with the names of the CLI options, lists separated by commas
-and empty fields left out.
-"""
+"""The address mirrors the search form and a shared link opens its cached results."""
 
 import re
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from page_helpers import (
     filters_summary,
+    live_searches,
     open_app,
     open_form,
-    request_estimate,
     submit_button,
     watch_search_requests,
 )
@@ -60,7 +52,7 @@ def test_address_follows_the_form_without_new_history_entries(page: Page, app_ur
     assert query(page)["max_nights"] == ["3"]
 
 
-def test_opened_link_fills_the_form_without_searching(
+def test_opened_link_fills_the_form_and_restores_only_from_cache(
     page: Page, browser: Browser, app_url: str
 ):
     open_form(page, app_url)
@@ -75,15 +67,15 @@ def test_opened_link_fills_the_form_without_searching(
     try:
         receiver = other.new_page()
         searches = watch_search_requests(receiver)
-        open_form(receiver, link)
+        with receiver.expect_request("**/api/searches/from-cache"):
+            open_app(receiver, link)
 
         expect(chips(receiver, "Origins")).to_have_text(["FRA", "BCN"])
         expect(receiver.get_by_label("Max. nights")).to_have_value("3")
         expect(receiver.get_by_label("Outbound after", exact=True)).to_have_value(
             "09:00"
         )
-        expect(request_estimate(receiver)).to_have_text(re.compile(r"≈ \d+ requests"))
-        assert not searches
+        assert live_searches(searches) == []
     finally:
         other.close()
 
@@ -120,11 +112,9 @@ def test_link_opens_its_mode_and_wins_over_the_saved_form(page: Page, app_url: s
     expect(chips(page, "Destinations")).to_have_text(["Italy"])
 
 
-def test_reload_keeps_the_mode_of_the_address_and_the_saved_entries(
+def test_reload_restores_the_cache_for_the_mode_and_entries_of_the_address(
     page: Page, app_url: str
 ):
-    """A reload of the mirrored address takes its mode from
-    the address; the entries still come from storage."""
     searches = watch_search_requests(page)
     open_form(page, app_url)
     page.get_by_role("button", name="One-way").click()
@@ -132,7 +122,8 @@ def test_reload_keeps_the_mode_of_the_address_and_the_saved_entries(
     choose(page, "Origins", "BCN", "BCN")
     expect(page).to_have_url(re.compile(rf"[?&]origin=FRA{COMMA}BCN(&|$)"))
 
-    page.reload()
+    with page.expect_request("**/api/searches/from-cache"):
+        page.reload()
     expect(submit_button(page)).to_be_enabled()
 
     expect(page.get_by_role("button", name="One-way")).to_have_attribute(
@@ -140,4 +131,4 @@ def test_reload_keeps_the_mode_of_the_address_and_the_saved_entries(
     )
     expect(page).to_have_url(re.compile(r"[?&]mode=oneway(&|$)"))
     expect(chips(page, "Origins")).to_have_text(["FRA", "BCN"])
-    assert not searches
+    assert live_searches(searches) == []

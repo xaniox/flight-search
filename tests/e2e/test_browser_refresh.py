@@ -176,7 +176,7 @@ def test_a_card_is_refreshed_from_its_age_mark_and_keeps_its_combination(
     price = card.get_by_test_id("price").first
     cheapest = money(price.inner_text())
     open_combinations(card)
-    combinations_list(card).get_by_role("button", pressed=False).first.click()
+    combinations_list(card).locator("button:not([aria-current=true])").first.click()
     expect(price).not_to_have_text(f"€{cheapest:.0f}")
     chosen, chosen_price = shown_pair(card), money(price.inner_text())
     asked: list[date] = []

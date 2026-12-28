@@ -15,11 +15,18 @@ import {
   startRefresh as startRefreshRequest,
   startSearch,
 } from './api.js';
-import { weekdays } from './format.js';
+import { cabinLabel, countLabel, weekdays } from './format.js';
 import { ADULT_COUNTS } from './market-compare.js';
 import { staleCities } from './refresh-marks.js';
-import { hasResults } from './view-model.js';
-import { inject, reactive } from './vendor/vue.esm-browser.prod.js';
+import {
+  cityGroups,
+  datePairRows,
+  hasResults,
+  onewayRows,
+  outboundRows,
+  shownPerCity,
+} from './view-model.js';
+import { computed, inject, reactive } from './vendor/vue.esm-browser.prod.js';
 
 // The search form of each mode, kept in localStorage under its own key as the
 // query of its link (see formLink).
@@ -249,12 +256,9 @@ export function linkedForm(search) {
 }
 
 // Mirror the current form in the address without a new history entry.
-// The entry is marked as mirrored, so that a reload, which
-// keeps it, opens no link: it takes the mode from the address and the entries
-// from the saved forms.
+// The entry keeps the tab for a reload.
 // Safari refuses more than 100 calls in 10 s; a refused call is repeated with
 // the form of then until the address holds it.
-export const mirrored = { formLink: 'mirrored' };
 const LINK_RETRY_MS = 1000;
 const linkRetries = new WeakMap();
 
@@ -267,31 +271,45 @@ function linkedFlight(dialog) {
   );
 }
 
-function showLink(store) {
+// The query of the address and the flight it names, if any.
+function addressOf(store) {
   const form = store.forms[store.mode];
-  // Without history, as in tests, there is no address to mirror.
-  if (!form || typeof history === 'undefined') return;
-  try {
-    const dialog = store.marketDialog;
-    const comparisonForm = dialog?.submitted ?? form;
-    const search =
-      dialog?.standaloneQuery ??
-      formLink(comparisonForm, dialog?.mode ?? store.mode);
-    const closed = store.closedComparison;
-    const flight =
-      linkedFlight(dialog) ??
-      (closed?.search === search ? closed.flight : undefined);
-    let query = search;
-    if (flight && !dialog?.standaloneQuery) {
-      query += `&flight=${encodeURIComponent(flight)}`;
-      if (dialog) {
-        query += '&compare=true';
-        if (dialog.adults !== Number(comparisonForm.adults)) {
-          query += `&compare_adults=${encodeURIComponent(dialog.adults)}`;
-        }
+  if (!form) return null;
+  const dialog = store.marketDialog;
+  const comparisonForm = dialog?.submitted ?? form;
+  const search =
+    dialog?.standaloneQuery ??
+    formLink(comparisonForm, dialog?.mode ?? store.mode);
+  const selected = store.selectedFlight;
+  const flight =
+    linkedFlight(dialog) ??
+    (selected?.search === search ? selected.flight : undefined);
+  let query = search;
+  if (flight && !dialog?.standaloneQuery) {
+    query += `&flight=${encodeURIComponent(flight)}`;
+    if (dialog) {
+      query += '&compare=true';
+      if (dialog.adults !== Number(comparisonForm.adults)) {
+        query += `&compare_adults=${encodeURIComponent(dialog.adults)}`;
       }
     }
-    history.replaceState(mirrored, '', query);
+  }
+  return { query, flight };
+}
+
+// Whether the address names `id`, a flight or a combination; exactly these
+// have a check. A combination names both of its flights.
+export function isChecked(store, id) {
+  const flight = store.address?.flight;
+  return flight === id || Boolean(flight?.split(',').includes(id));
+}
+
+function showLink(store) {
+  // Without history, as in tests, there is no address to mirror.
+  if (!store.forms[store.mode] || typeof history === 'undefined') return;
+  try {
+    const { query } = addressOf(store);
+    history.replaceState({ tab: store.view.tab }, '', query);
   } catch {
     if (linkRetries.has(store)) return;
     const retry = () => {
@@ -363,12 +381,12 @@ function defaultView() {
     sort: { key: 'price', ascending: true },
     tab: 'pairs',
     selectedOutbound: null,
-    // The id of the return flight chosen for the chosen outbound flight.
+    // The id of the return flight shown with the shown outbound flight.
     selectedReturn: null,
     // Open `n more` folds per panel, by city key.
     folds: { pairs: {}, outbound: {} },
-    // The chosen combination and the open list of combinations per date
-    // pair: `{ open, chosen }` by the id of its row.
+    // The flight shown in a one-way city, or the shown combination and open
+    // list of a round-trip date pair, by the id of its row.
     combinations: {},
     revealed: {},
     matrix: {
@@ -386,7 +404,7 @@ const hiddenStatus = { shown: false, progress: null };
 const estimatesOnly = 'Only phase-1 estimates, see the price matrix.';
 
 export function createStore() {
-  return reactive({
+  const store = reactive({
     mode: 'roundtrip',
     forms: { oneway: null, roundtrip: null },
     runs: { oneway: null, roundtrip: null },
@@ -405,8 +423,9 @@ export function createStore() {
     dialog: null,
     // The open market-comparison dialog: { mode, url, kind, ... }.
     marketDialog: null,
-    // The flight of the last closed comparison and the link of its search.
-    closedComparison: null,
+    // An explicit choice and the search it belongs to; the address names it
+    // only while it holds that search.
+    selectedFlight: null,
     switchingSearch: false,
     // Counts the ends the store sets on runs, deep searches, refreshes and
     // market comparisons; the menu asks the status again on each
@@ -417,7 +436,10 @@ export function createStore() {
     get view() {
       return this.views[this.mode];
     },
+    // Cached, as every shown flight asks for it.
+    address: computed(() => addressOf(store)),
   });
+  return store;
 }
 
 export const storeKey = Symbol('search store');
@@ -493,6 +515,13 @@ export function currentRun(store) {
   return store.runs[store.mode];
 }
 
+export function linkedParty(store, rowId) {
+  const run = currentRun(store);
+  if (run?.linkedCard !== rowId) return '';
+  const { adults, cabin } = JSON.parse(run.submitted);
+  return `${countLabel(Number(adults), 'adult', 'adults')} · ${cabinLabel(cabin)}`;
+}
+
 // The link that books a combination of the run as one round trip.
 export function bookingLink(runUrl, outboundId, returnId) {
   const query = new URLSearchParams({ outbound: outboundId, return: returnId });
@@ -563,7 +592,9 @@ export function setStatus(
 // of its search until the next search of its mode starts.
 function showEndStatus(store, mode) {
   const { data, warnings } = store.runs[mode];
-  if (!hasResults(mode, data)) {
+  if (data.cache_coverage === 'empty' || data.cache_coverage === 'partial') {
+    store.statuses[mode] = { ...hiddenStatus };
+  } else if (!hasResults(mode, data)) {
     if (mode === 'oneway') {
       setStatus(store, mode, 'No one-way flights found', warnings);
     } else {
@@ -587,11 +618,9 @@ function showEndStatus(store, mode) {
 
 const activeSearches = new WeakMap();
 
-export async function submitSearch(store, fields, confirmCancellation) {
+export async function submitSearch(store, fields, confirmCancellation, link) {
   const mode = store.mode;
-  // After Search flights the address holds the search.
-  store.closedComparison = null;
-  showLink(store);
+  const cacheOnly = link !== undefined;
   const previous = activeSearches.get(store);
   if (store.switchingSearch || previous?.mode === mode) return;
   if (previous) {
@@ -613,9 +642,13 @@ export async function submitSearch(store, fields, confirmCancellation) {
     }
   }
 
+  if (!cacheOnly) {
+    store.selectedFlight = null;
+    showLink(store);
+  }
   if (store.runs[mode]) store.runs[mode].warnings = null;
   const controller = new AbortController();
-  const started = startSearch({ mode, ...fields });
+  const started = startSearch({ mode, ...fields }, cacheOnly);
   const job = { mode, controller, started };
   activeSearches.set(store, job);
   store.active = { mode };
@@ -638,7 +671,7 @@ export async function submitSearch(store, fields, confirmCancellation) {
       controller.signal,
     );
     if (controller.signal.aborted) return;
-    store.endedJobs += 1;
+    if (!cacheOnly) store.endedJobs += 1;
     if (activeSearches.get(store) !== job) return;
     if (state.status === 'cancelled') {
       setStatus(store, mode, 'Search cancelled');
@@ -646,12 +679,22 @@ export async function submitSearch(store, fields, confirmCancellation) {
     }
     const { result } = state;
     showRun(store, url, result, mode, JSON.stringify(fields));
-    store.runs[mode].warnings = state.warnings.join(' ');
+    const run = store.runs[mode];
+    run.warnings = state.warnings.join(' ');
+    run.formCollapsed = hasResults(mode, result);
     showEndStatus(store, mode);
+    if (
+      cacheOnly &&
+      mode === store.mode &&
+      JSON.stringify(searchFields(store.forms[mode], mode)) === run.submitted
+    )
+      restoreLinkedFlight(store, mode, link);
   } catch (error) {
     if (controller.signal.aborted) return;
     // A rejected start is no job; a failed poll ends the started one.
-    if (url) store.endedJobs += 1;
+    if (url && !cacheOnly) store.endedJobs += 1;
+    // The error stands in the form, so a folded one opens.
+    if (store.runs[mode]) store.runs[mode].formCollapsed = false;
     // Invalid input stands at its field; the status keeps runtime failures.
     // A late rejection of fields the form no longer holds marks nothing.
     if (error.status === 400) {
@@ -1107,9 +1150,102 @@ export async function setMarketCompareAdults(store, value) {
   await refreshMarketEstimate(store, dialog);
 }
 
+const linkedFlightId = (params) => params.get('flight')?.replaceAll(' ', '+');
+
+export function chooseFlight(store, flight) {
+  const run = currentRun(store);
+  if (!run?.submitted) return;
+  const search = formLink(JSON.parse(run.submitted), store.mode);
+  store.selectedFlight = { search, flight };
+  showLink(store);
+}
+
+export function showTab(store, tab) {
+  store.view.tab = tab;
+  showLink(store);
+}
+
+export const combinationFlightId = (combination) =>
+  combination.pair?.id ??
+  [combination.outboundId, combination.returnId].join(',');
+
+// What a market comparison of the combination asks for.
+export const comparisonTarget = ({ pair, outboundId, returnId }) =>
+  pair
+    ? { kind: 'pair', row: pair.id }
+    : { kind: 'combination', outbound: outboundId, return: returnId };
+
+// `tab` is the one a reload left, if any.
+function restoreLinkedFlight(store, mode, { search, tab }) {
+  if (tab) showTab(store, tab);
+  const params = new URLSearchParams(search);
+  const flight = linkedFlightId(params);
+  if (!flight) return;
+  const run = store.runs[mode];
+  const view = store.views[mode];
+  let target;
+  if (mode === 'oneway') {
+    const options = onewayRows(run.data);
+    const row = options.find((row) => row.id === flight);
+    if (row) {
+      view.combinations[row.cityKey] = { chosen: row.id };
+      const { rows } = cityGroups(options, view.sort).find(
+        (city) => city.key === row.cityKey,
+      );
+      const index = rows.findIndex((entry) => entry.id === flight);
+      view.revealed[row.cityKey] = Math.max(
+        0,
+        index + 1 - shownPerCity(run.data),
+      );
+      run.linkedCard = row.id;
+      target = { kind: 'oneway', row: row.id };
+    }
+  } else {
+    for (const row of datePairRows(
+      run.data.pairs,
+      run.data.outbound_choices,
+      view.sort,
+    )) {
+      const combination = row.combinations.find(
+        (each) => combinationFlightId(each) === flight,
+      );
+      if (!combination) continue;
+      view.combinations[row.id] = { chosen: combination.id, open: true };
+      view.folds.pairs[row.cityKey] = true;
+      run.linkedCard = row.id;
+      target = comparisonTarget(combination);
+      break;
+    }
+    const [outboundId, returnId] = flight.split(',');
+    if (!returnId || (target && tab === 'outbound')) {
+      const row = outboundRows(run.data.outbound_choices).find(
+        (row) => row.id === outboundId,
+      );
+      if (row) {
+        if (!tab) view.tab = 'outbound';
+        view.selectedOutbound = row.id;
+        if (returnId) view.selectedReturn = returnId;
+        view.folds.outbound[row.cityKey] = true;
+        run.linkedCard = row.id;
+      }
+    }
+  }
+  chooseFlight(store, flight);
+  if (!run.linkedCard) {
+    // An empty cache says so itself and tells nothing about one flight.
+    run.linkedFlightMissing = run.data.cache_coverage !== 'empty';
+    return;
+  }
+  if (!target || params.get('compare') !== 'true') return;
+  const adults = params.has('compare_adults')
+    ? Number(params.get('compare_adults'))
+    : undefined;
+  openMarketCompare(store, { ...target, adults, mode });
+}
+
 export async function openLinkedMarketComparison(store, search) {
   const params = new URLSearchParams(search);
-  const flight = params.get('flight')?.replaceAll(' ', '+');
+  const flight = linkedFlightId(params);
   if (params.get('compare') !== 'true' || !flight) return;
   const adults = params.get('compare_adults') ?? params.get('adults');
   const cabin = params.get('cabin');
@@ -1178,13 +1314,11 @@ export async function openMarketCompare(store, fields) {
 
 export function closeMarketCompare(store) {
   const dialog = store.marketDialog;
-  // A dialog opened by a link alone belongs to no search.
-  store.closedComparison = dialog?.submitted
-    ? {
-        flight: linkedFlight(dialog),
-        search: formLink(dialog.submitted, dialog.mode),
-      }
-    : null;
+  if (dialog?.submitted && dialog.mode === store.mode)
+    store.selectedFlight = {
+      flight: linkedFlight(dialog),
+      search: formLink(dialog.submitted, dialog.mode),
+    };
   store.marketDialog = null;
   showLink(store);
 }

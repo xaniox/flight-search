@@ -9,7 +9,7 @@ from datetime import date, timedelta
 
 import pytest
 from fake_flights import use_provider
-from page_helpers import open_app, submit_button
+from page_helpers import edit_search, open_app, submit_button
 from picker_controls import pick_single
 from playwright.sync_api import Locator, Page, expect
 from results_page import (
@@ -257,6 +257,7 @@ def test_a_deep_search_of_the_hidden_mode_keeps_its_toast_and_leads_back(
     fetch = flight_gates.block_next("LIS")
     start_all_days(page, lisbon)
 
+    edit_search(page)
     page.get_by_text("One-way", exact=True).click()
 
     notice = deep_search_notice(page, "Lisbon")
@@ -291,6 +292,7 @@ def test_a_new_search_cancels_the_running_deep_searches_of_the_replaced_run(
     notice = deep_search_notice(page, "Rome", "One-way")
     expect(notice).to_be_visible()
 
+    edit_search(page)
     with deep_search_cancelled(page, started.value) as cancelled:
         submit.click()
     assert cancelled.value.status == 202

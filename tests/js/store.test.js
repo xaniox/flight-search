@@ -573,3 +573,21 @@ test('the end of a city deep search fetches its estimate ahead again', async (t)
 
   assert.equal(lisbonSearched(store), true);
 });
+
+test('a declined cancellation of the other search keeps the chosen flight', async (t) => {
+  const start = held();
+  t.mock.method(globalThis, 'fetch', () => start.response);
+  const store = createStore();
+  store.mode = 'oneway';
+  const running = submitSearch(store, {}, () => true);
+  store.mode = 'roundtrip';
+  const chosen = { search: '?mode=roundtrip', flight: 'LH1@2027-01-15' };
+  store.selectedFlight = chosen;
+
+  await submitSearch(store, {}, () => false);
+
+  assert.deepEqual(store.selectedFlight, chosen);
+  start.release(answer({ error: 'Stopped.' }, 400));
+  store.forms.oneway = emptyForm();
+  await running;
+});

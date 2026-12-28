@@ -31,6 +31,7 @@ from flight_search.config import (
     Coordinate,
     SearchSettings,
 )
+from flight_search.coverage import CacheCoverage
 from flight_search.dates import parse_date, parse_weekdays
 from flight_search.destinations import (
     DestinationChoice,
@@ -314,11 +315,14 @@ class OnewayOutcome:
     skipped: bool = False
     # An active paid provider was not asked yet for the one airport (ADR 0018).
     fallback_pending: bool = False
+    cache_missing: bool = False
 
     @property
     def done_alone(self) -> bool:
         """Whether this fetch of one airport left nothing to fetch for it."""
-        return self.failure is None and not self.skipped and not self.fallback_pending
+        return not (
+            self.failure or self.skipped or self.fallback_pending or self.cache_missing
+        )
 
 
 @dataclass(slots=True)
@@ -375,6 +379,7 @@ def fetch_oneway(
     fallbacks: Fallbacks | None = None,
     transport: LegTransport | None = None,
     cancel: threading.Event | None = None,
+    coverage: CacheCoverage | None = None,
 ) -> OnewayOutcome:
     """Fetch one day and destination set; a failure is recorded, not raised.
 
@@ -398,6 +403,7 @@ def fetch_oneway(
             transport=transport,
             cancel=cancel,
             before_request=sent,
+            coverage=coverage,
         )
     except SearchCancelled:
         outcome.skipped = True
@@ -415,6 +421,7 @@ def fetch_oneway(
         return outcome
     outcome.flights = _flights(plan, day, destinations, resolution.options)
     outcome.fallback_pending = resolution.fallback_pending
+    outcome.cache_missing = bool(resolution.rest)
     return outcome
 
 
@@ -470,6 +477,7 @@ def run_oneway(
     progress: SearchProgress | None = None,
     cancel: threading.Event | None = None,
     transport: LegTransport | None = None,
+    coverage: CacheCoverage | None = None,
 ) -> OnewayResult:
     """Fetch every planned day and destination set and group the flights by city.
 
@@ -499,6 +507,7 @@ def run_oneway(
                 fallbacks=(fallbacks if plan.may_buy(codes) else read_only(fallbacks)),
                 transport=transport,
                 cancel=cancel,
+                coverage=coverage,
             )
         except StoreError:
             # A failing cache ends the run: no further fetch starts (ADR 0017).

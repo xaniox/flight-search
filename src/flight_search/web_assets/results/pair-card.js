@@ -1,7 +1,12 @@
 import { computed, ref } from '../vendor/vue.esm-browser.prod.js';
 import {
   bookingLink,
+  chooseFlight,
+  combinationFlightId,
+  comparisonTarget,
   currentRun,
+  isChecked,
+  linkedParty,
   openMarketCompare,
   useStore,
 } from '../store.js';
@@ -24,7 +29,7 @@ import {
 import { PriceBox } from './trip-parts.js';
 import { keepInPlace, useNarrow } from './viewport.js';
 
-// The card of one date pair of `Complete pairs`: the chosen combination, at
+// The card of one date pair of `Complete pairs`: the shown combination, at
 // first the first of the sort, and below it every combination of the date
 // pair as a matrix or a list.
 export default {
@@ -110,21 +115,15 @@ export default {
         ...(cheapest > 1 ? [`${cheapest} cheapest`] : []),
       ].join(' · ');
     });
-    const compare = () => {
-      const combination = chosen.value;
-      if (combination.pair)
-        openMarketCompare(store, { kind: 'pair', row: combination.pair.id });
-      else
-        openMarketCompare(store, {
-          kind: 'combination',
-          outbound: combination.outboundId,
-          return: combination.returnId,
-        });
-    };
+    const compare = () =>
+      openMarketCompare(store, comparisonTarget(chosen.value));
     return {
       announcement,
       compare,
       card,
+      party: () => linkedParty(store, props.row.id),
+      pressed: (combination) =>
+        isChecked(store, combinationFlightId(combination)),
       choosable: computed(() => combinations.value.length > 1),
       chosen,
       grid,
@@ -142,14 +141,16 @@ export default {
       choose(combination, event) {
         const { outbound, inbound } = sides.value;
         announcement.value = `Showing outbound ${departure(combination.outbound, outbound)} · return ${departure(combination.inbound, inbound)} · ${money(combination.keys.price, props.currency)}`;
-        return keepInPlace(event?.currentTarget, () =>
-          remember({ chosen: combination.id }),
-        );
+        return keepInPlace(event?.currentTarget, () => {
+          remember({ chosen: combination.id });
+          chooseFlight(store, combinationFlightId(combination));
+        });
       },
     };
   },
   template: /* HTML */ `
     <flight-card
+      :id="'result-flight-' + row.id"
       :aria-label="card.dates"
       :outbound="chosen.outbound"
       :inbound="chosen.inbound"
@@ -160,6 +161,7 @@ export default {
       <template #heading>
         <strong>{{ card.dates }}</strong>
         <small>{{ card.facts }}</small>
+        <small v-if="party()">{{ party() }}</small>
         <price-box
           :total="chosen.keys.price"
           :surcharge="chosen.keys.price - minimum"
@@ -188,7 +190,8 @@ export default {
           v-if="layout === 'matrix'"
           :grid="grid"
           :sides="sides"
-          :chosen="chosen"
+          :shown="chosen"
+          :pressed="pressed"
           :currency="currency"
           :label="label"
           @choose="choose"
@@ -198,7 +201,8 @@ export default {
           :combinations="row.combinations"
           :sides="sides"
           :minimum="minimum"
-          :chosen="chosen"
+          :shown="chosen"
+          :pressed="pressed"
           :currency="currency"
           :label="label"
           @choose="choose"

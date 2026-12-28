@@ -61,10 +61,11 @@ export default {
       () => !searching.value && cityFullySearched(run.value, props.cityKey),
     );
 
+    const cheapest = computed(() => lowestPrice(props.rows));
     // null for a city that shows only placeholders.
     const price = computed(() => {
       if (props.rows.length)
-        return `from ${money(lowestPrice(props.rows), currency.value)}`;
+        return `from ${money(cheapest.value, currency.value)}`;
       return pending.value
         ? `estimated from ${money(pending.value.low, currency.value)}`
         : null;
@@ -94,6 +95,7 @@ export default {
         () => `Show ${Math.min(perCity.value, rest.value.length)} more`,
       ),
       price,
+      cheapest,
       summary,
       deepSearch: () => openDeepSearch(store, props.cityKey, props.city),
       reveal() {
@@ -119,9 +121,11 @@ export default {
         </button>
       </div>
       <div v-if="rows.length" class="group-list">
-        <template v-for="row in rows.slice(0, limit)" :key="row.id">
-          <slot name="row" :row="row" />
-        </template>
+        <slot name="list" :rows="rows.slice(0, limit)" :cheapest="cheapest">
+          <template v-for="row in rows.slice(0, limit)" :key="row.id">
+            <slot name="row" :row="row" />
+          </template>
+        </slot>
       </div>
       <gone-price
         v-for="price in gone.slice(0, perCity)"

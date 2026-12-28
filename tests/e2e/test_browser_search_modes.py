@@ -1,9 +1,10 @@
 """Browser wiring of the independent round-trip and one-way forms and runs."""
 
+import re
 from datetime import date, timedelta
 
 import pytest
-from page_helpers import filters_summary, open_app, submit_button
+from page_helpers import bounds, edit_search, filters_summary, open_app, submit_button
 from playwright.sync_api import Page, expect
 from results_page import COMPLETE_PAIRS, area, flight_cards, search
 
@@ -51,6 +52,7 @@ def test_switching_modes_preserves_the_completed_roundtrip_without_searching_aga
             new_starts.append(request.url)
 
     page.on("request", record)
+    edit_search(page)
     page.get_by_text("One-way", exact=True).click()
     expect(roundtrip).to_be_hidden()
     page.get_by_text("Round trip", exact=True).click()
@@ -136,10 +138,28 @@ def test_submitting_in_the_other_mode_asks_before_stopping_the_active_search(
     assert dialogs == ["Cancel the running search?"]
 
 
+@pytest.mark.parametrize("oneway", [False, True], ids=["roundtrip", "oneway"])
 def test_editing_the_form_after_a_search_marks_the_visible_results(
-    page: Page, app_url: str
+    page: Page, app_url: str, oneway: bool
 ):
-    search(page, app_url)
+    """A search with results folds the form away; ``Edit search`` opens it."""
+    search(page, app_url, oneway=oneway)
+    expect(submit_button(page)).to_be_hidden()
+    toggle = page.get_by_role("button", name=re.compile("^(Edit|Hide) search$"))
+    summary = page.get_by_text(re.compile("^(Round trip|One-way) · "))
+    expect(summary).to_be_visible()
+    # The action keeps its place, also on a phone.
+    for width in (390, 1280):
+        page.set_viewport_size({"width": width, "height": 800})
+        folded = bounds(toggle)
+        toggle.click()
+        expect(summary).to_be_hidden()
+        opened = bounds(toggle)
+        assert (opened["x"] + opened["width"], opened["y"]) == pytest.approx(
+            (folded["x"] + folded["width"], folded["y"]), abs=1
+        )
+        toggle.click()
+    edit_search(page)
     hint = page.get_by_text("Form changed – search again", exact=True)
     expect(hint).to_be_hidden()
     end = page.locator("#search [name=end]")

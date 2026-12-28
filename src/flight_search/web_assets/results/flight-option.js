@@ -1,4 +1,5 @@
 import {
+  dateLabel,
   dayLabel,
   daysLater,
   flightNumbers,
@@ -8,9 +9,8 @@ import {
 import CardRefresh from './card-refresh.js';
 import { PriceAge, PriceAmount, PriceMark, RouteLine } from './trip-parts.js';
 
-// A selectable flight of `Outbound first`, the same in both columns: day and
-// times, the price with `cheapest` or its surcharge, the route with its
-// connections, and the price of the one-way ticket with the flight numbers.
+// A selectable flight with its day, times, price and connections. In a
+// round trip the one-way ticket price sits below the combined price.
 // The mark that refreshes a stale price is a button of its own beside that of
 // the flight, as a button cannot hold another one.
 export default {
@@ -24,9 +24,12 @@ export default {
     currency: String,
     // `from ` for an outbound flight, whose total is the cheapest round trip.
     prefix: { type: String, default: '' },
-    // `outbound` or `return`
+    // `outbound` or `return` when the price above includes both tickets.
     ticket: String,
+    // Whether the address names the flight, and whether the page shows it.
     pressed: Boolean,
+    shown: Boolean,
+    party: String,
     // The age of the round trip whose price `total` is, from the view model.
     stale: Boolean,
     fetchedAt: String,
@@ -37,11 +40,11 @@ export default {
   emits: ['select'],
   setup(props) {
     return {
-      dayLabel,
+      shownDay: () => (props.ticket ? dayLabel : dateLabel)(props.day),
       localTime,
       later: () => daysLater(props.option.departure, props.option.arrival),
-      single: () =>
-        `${money(props.option.price, props.option.currency)} ${props.ticket} · ${flightNumbers(props.option)}`,
+      numbers: () => flightNumbers(props.option),
+      ticketPrice: () => money(props.option.price, props.option.currency),
     };
   },
   template: /* HTML */ `
@@ -50,12 +53,13 @@ export default {
         class="option"
         type="button"
         :aria-pressed="String(pressed)"
+        :aria-current="String(shown)"
         @click="$emit('select', $event)"
       >
         <span class="check-box" aria-hidden="true"></span>
         <span class="top">
           <strong class="when"
-            >{{ dayLabel(day) }} ·
+            >{{ shownDay() }} ·
             <span class="clock"
               >{{ localTime(option.departure) }} – {{ localTime(option.arrival)
               }}<sup v-if="later()" class="days">+{{ later() }}</sup></span
@@ -75,7 +79,11 @@ export default {
             :fetched-at="fetchedAt"
         /></span>
         <route-line :option="option" />
-        <small>{{ single() }}</small>
+        <small
+          ><template v-if="ticket">{{ ticketPrice() }} {{ ticket }} · </template
+          >{{ numbers() }}</small
+        >
+        <small v-if="party">{{ party }}</small>
       </button>
       <card-refresh
         v-if="stale && refresh"

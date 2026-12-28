@@ -1,8 +1,9 @@
-import { computed, nextTick } from '../vendor/vue.esm-browser.prod.js';
+import { computed, nextTick, watch } from '../vendor/vue.esm-browser.prod.js';
 import {
   currentRun,
   reopenMarketCompare,
   searchFields,
+  showTab,
   switchMode,
   useStore,
 } from '../store.js';
@@ -24,7 +25,7 @@ import DeepSearchDialog from './deep-search-dialog.js';
 import MarketCompareDialog from './market-compare-dialog.js';
 import MarketCompareToasts from './market-compare-toasts.js';
 import { countLabel } from '../format.js';
-import OnewayCard from './oneway-card.js';
+import OnewayChoice from './oneway-choice.js';
 import OutboundFirst from './outbound-first.js';
 import PairCard from './pair-card.js';
 import PriceMatrix from './price-matrix.js';
@@ -49,7 +50,7 @@ export default {
     DeepSearchDialog,
     MarketCompareDialog,
     MarketCompareToasts,
-    OnewayCard,
+    OnewayChoice,
     OutboundFirst,
     PairCard,
     PriceMatrix,
@@ -74,6 +75,16 @@ export default {
           JSON.stringify(searchFields(store.forms[store.mode], store.mode)),
     );
     const data = computed(() => run.value.data);
+    watch(
+      () => run.value?.linkedCard,
+      (id) => {
+        if (id)
+          document
+            .getElementById(`result-flight-${id}`)
+            ?.scrollIntoView({ block: 'center' });
+      },
+      { flush: 'post' },
+    );
     const currency = computed(() => currencyOf(data.value));
     const flights = computed(() => onewayRows(data.value));
     const flightGroups = computed(() => {
@@ -146,13 +157,14 @@ export default {
       const next = moves[event.key];
       if (!next) return;
       event.preventDefault();
-      store.view.tab = next.key;
+      showTab(store, next.key);
       await nextTick();
       buttons[next.key].focus();
     }
 
     return {
       store,
+      showTab,
       run,
       oneway,
       flightGroups,
@@ -201,7 +213,7 @@ export default {
                 :aria-selected="String(store.view.tab === tab.key)"
                 :aria-controls="tab.panel"
                 :tabindex="store.view.tab === tab.key ? 0 : -1"
-                @click="store.view.tab = tab.key"
+                @click="showTab(store, tab.key)"
                 @keydown="onTabKey($event, tab)"
               >
                 {{ tab.label }}
@@ -226,7 +238,13 @@ export default {
             :rows="group.rows"
             panel="oneway"
           >
-            <template #row="{ row }"><oneway-card :row="row" /></template>
+            <template #list="{ rows, cheapest }">
+              <oneway-choice
+                :city-key="group.key"
+                :rows="rows"
+                :cheapest="cheapest"
+              />
+            </template>
           </city-group>
         </div>
         <template v-else>

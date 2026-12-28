@@ -670,13 +670,15 @@ def open_store(
     enabled: bool = True,
     clock: Callable[[], datetime] = _current_time,
     busy_timeout: timedelta = BUSY_TIMEOUT,
+    read_only: bool = False,
 ) -> FlightStore:
     """Open, migrate and check the cache of one job.
 
     Off (``enabled=False`` or TTL 0) it opens nothing and creates no file.
     A file that is corrupt, locked longer than ``busy_timeout``, unreadable,
     unwritable or newer than this code raises ``StoreUnavailable``; the file is
-    never renamed, replaced or deleted.
+    never renamed, replaced or deleted. A read-only open leaves creation and
+    migration to a writable open and treats a missing file as empty.
     """
     directory = Path(directory)
     store = FlightStore(
@@ -690,20 +692,36 @@ def open_store(
         # The history holds the user's routes and is never deleted
         # (docs/architecture.md, Data): what the store creates only its user
         # reads; SQLite gives its sidecars the mode of the file.
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        try:
-            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-        except FileExistsError:
-            pass
+        if read_only:
+            try:
+                path.stat()
+            except FileNotFoundError:
+                return store
+            database = f"{path.absolute().as_uri()}?mode=ro"
+        else:
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            try:
+                os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            except FileExistsError:
+                pass
+            database = str(path)
         connection = sqlite3.connect(
-            path,
+            database,
+            uri=read_only,
             timeout=busy_timeout.total_seconds(),
             check_same_thread=False,
             autocommit=True,
         )
         connection.row_factory = sqlite3.Row
-        QUERIES.configure_connection(connection)
-        _migrate(connection, path)
+        if read_only:
+            version = _user_version(connection)
+            if version != len(MIGRATIONS):
+                raise _unavailable(
+                    path, f"cache schema {version}, expected {len(MIGRATIONS)}"
+                )
+        else:
+            QUERIES.configure_connection(connection)
+            _migrate(connection, path)
     except (sqlite3.Error, OSError, StoreUnavailable) as exc:
         if connection is not None:
             connection.close()

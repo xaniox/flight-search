@@ -1,7 +1,7 @@
 """Reading the tab ``Outbound first`` in browser tests.
 
 Both columns show the same selectable card, a button with ``aria-pressed``.
-The chosen return flight and the chosen outbound flight form the
+The shown return flight and the shown outbound flight form the
 combination; its ``Round trip`` link names the pair as
 ``outbound=<id>&return=<id>``. On a narrow screen the return flights stand
 inside ``#outbounds``, right after the chosen outbound flight, so the outbound
