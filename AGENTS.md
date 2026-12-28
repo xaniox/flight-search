@@ -3,8 +3,8 @@
 ## Goal and limits
 
 flight-search finds flights for its users' own trips, from the command line or
-from a browser on the same machine. It is a private tool, not a product run by
-a company.
+from a browser on the same machine or in their private network. It is a private
+tool, not a product run by a company.
 
 The bar is private use: results you can trust, fast feedback and little upkeep.
 A rare case gets a test only if it would really hurt in use.
@@ -69,8 +69,8 @@ and "a deviation is a defect" does not apply to it.
   `docs/glossary.md` (ADR 0012).
 - Browser code follows
   [`src/flight_search/web_assets/AGENTS.md`](src/flight_search/web_assets/AGENTS.md).
-- Keep the browser server's local-only boundary (loopback, trusted hosts,
-  Origin check; ADR 0009).
+- Keep the browser server bound to loopback and enforce trusted hosts and the
+  same-origin check (ADR 0009).
 - Before adding a dependency, compare the realistic options against primary
   sources; record the choice in an ADR when it shapes the architecture.
   Network access or a new tool is no reason against a dev tool or check;

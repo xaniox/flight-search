@@ -158,11 +158,14 @@ at one credit per search; SerpApi charges an empty answer too
 ## Browser
 
 `flight-search web` serves the app on a local port (`--port`). It uses the
-defaults, configuration and cache of the command line. The server listens on
-`127.0.0.1` only, answers only the host names `localhost` and `127.0.0.1`,
-and refuses to start or cancel a job for a page of another origin, so other
-machines and other websites cannot spend your requests
-([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
+defaults, configuration and cache of the command line. It listens on
+`127.0.0.1` and refuses to start or cancel a job from a page at another origin.
+By default it answers the host names `localhost` and `127.0.0.1`.
+Set `--web-url` or `web_url` in the configuration to also accept the exact
+host of a private forwarder such as Tailscale Serve. Use an HTTP address
+with a DNS name or IPv4 address and an optional port. A trailing slash is
+allowed. The forwarder's port is independent of `--port`.
+See [ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md).
 
 ### Form and link
 

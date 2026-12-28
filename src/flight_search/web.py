@@ -784,6 +784,7 @@ def create_app(
     rolling_dates: bool = False,
     providers: Mapping[str, ProviderSettings] | None = None,
     config_file: Path | None = None,
+    web_host: str | None = None,
 ) -> Flask:
     """Create the loopback application and its in-process search registry.
 
@@ -825,9 +826,10 @@ def create_app(
         return flight_store.stale_check(stale_age)
 
     app = Flask(__name__, static_folder="web_assets", static_url_path="/assets")
-    app.config.update(
-        MAX_CONTENT_LENGTH=16 * 1024, TRUSTED_HOSTS=["localhost", "127.0.0.1"]
-    )
+    trusted_hosts = ["localhost", "127.0.0.1"]
+    if web_host is not None:
+        trusted_hosts.append(web_host)
+    app.config.update(MAX_CONTENT_LENGTH=16 * 1024, TRUSTED_HOSTS=trusted_hosts)
     known_regions = dict(known_regions)
     default_fields = _json_defaults(defaults)
     runs: dict[str, _SearchRun] = {}

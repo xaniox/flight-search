@@ -17,7 +17,7 @@ How the `flight-search` CLI and its local browser app are built: which module ow
 ```
 
 - **CLI** subcommands: [command line](../README.md#on-the-command-line).
-- **Browser app** `flight-search web`: a local single-user server; searches run as server-side jobs the page polls ([Browser](behaviour.md#browser), [ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
+- **Browser app** `flight-search web`: a server on loopback, which a private forwarder can open to a small group; searches run as server-side jobs the page polls ([Browser](behaviour.md#browser), [ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
 - **Google Flights** answers every search first. Searching goes through the pinned `fli` library behind `fli_api.py`; the vendor phase of a market comparison loads Google's booking page in the offscreen Chrome of `booking_browser.py` and parses its response in `fli_api.py`. The reasons are in [ADR 0018](adr/0018-flight-data-from-a-pinned-fli-with-paid-fallbacks-for-empty-single-fetches.md) and [ADR 0015](adr/0015-browser-ota-vendor-prices.md).
 - **Paid fallbacks** SerpApi and SearchApi return Google Flights data through a keyed HTTP API; they answer only a single fetch that `fli` left empty ([ADR 0018](adr/0018-flight-data-from-a-pinned-fli-with-paid-fallbacks-for-empty-single-fetches.md), [Paid fallbacks](behaviour.md#paid-fallbacks)).
 - **Cache** of provider answers in one SQLite database that keeps every fetch, shared by CLI, browser, deep search, estimates and the market comparison history ([ADR 0017](adr/0017-provider-answers-kept-in-sqlite-as-an-append-only-history.md)).
@@ -197,7 +197,7 @@ Search-domain validation errors derive from `search_setup.SearchInputError` and 
 | 2 | usage, input, config, airport data, unusable cache, abort and output errors, and errors of the search run itself, a failing cache included |
 | 130 | Ctrl-C, scope in [Cancellation and threads](#cancellation-and-threads) |
 
-Web statuses: 400 input, unknown deep-search or market-comparison kind, unknown refresh scope or untrusted host; 403 cross-origin POST; 404 unknown search, city, flight combination, card or comparison target; 409 search without a result, a deep search or refresh already running for the city, nothing stale to refresh, a refresh without the cache, no deep search or refresh to cancel, or a market comparison already running, none to cancel or one past its end status; 413 oversized body; 500 airport data, an unusable cache or booking link. Hosts are limited to `localhost`/`127.0.0.1` ([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
+Web statuses: 400 input, unknown deep-search or market-comparison kind, unknown refresh scope or untrusted host; 403 cross-origin POST; 404 unknown search, city, flight combination, card or comparison target; 409 search without a result, a deep search or refresh already running for the city, nothing stale to refresh, a refresh without the cache, no deep search or refresh to cancel, or a market comparison already running, none to cancel or one past its end status; 413 oversized body; 500 airport data, an unusable cache or booking link. See [ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md) for accepted hosts.
 
 ### Logging and diagnostics
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import signal
 import sys
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
@@ -15,6 +16,7 @@ from pathlib import Path
 from threading import Event
 from time import monotonic
 from typing import ClassVar
+from urllib.parse import urlsplit
 
 from rich.console import Console
 from rich.markup import escape
@@ -622,6 +624,44 @@ def _add_quiet_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class WebAddress:
+    """The configured browser address and its exact hostname (ADR 0009)."""
+
+    url: str
+    host: str
+
+
+_HOST = re.compile(r"[a-z0-9][a-z0-9.-]*")
+_WEB_URL_ERROR = (
+    "--web-url (web_url) must be an HTTP address with a host and optional port."
+)
+
+
+def _web_address(value: str) -> WebAddress:
+    try:
+        address = urlsplit(value)
+        host, port = (address.hostname or "").lower(), address.port
+    except ValueError:
+        raise ValueError(_WEB_URL_ERROR) from None
+    authority = host if port is None else f"{host}:{port}"
+    # Only host and port: Flask trusts every subdomain of a host that starts
+    # with a dot, and the browser link appends its own query.
+    if not _HOST.fullmatch(host) or value.lower().removesuffix("/") != (
+        url := f"http://{authority}"
+    ):
+        raise ValueError(_WEB_URL_ERROR)
+    return WebAddress(url, host)
+
+
+def _add_web_url_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--web-url",
+        metavar="URL",
+        help="Browser address under an additional host, such as a private forwarder.",
+    )
+
+
 # The file's destination keys apply wherever the destination options exist
 # (ADR 0016), so oneway takes them like roundtrip; of the other keys of
 # config.toml only these are its defaults (ADR 0007). Origins and every other
@@ -638,6 +678,7 @@ ONEWAY_CONFIG_KEYS = (
     "currency",
     "country",
     "language",
+    "web_url",
 )
 
 
@@ -698,6 +739,7 @@ def _add_oneway_parser(subparsers, settings: Settings) -> argparse.ArgumentParse
         oneway,
         verbose_help="Also print further flights of each city with full leg details.",
     )
+    _add_web_url_option(oneway)
     apply_defaults(settings, {"oneway": oneway})
     return oneway
 
@@ -874,6 +916,8 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         help="Log search phases and transport diagnostics to stderr (default: %(default)s).",
     )
 
+    for subparser in (roundtrip, compare, web):
+        _add_web_url_option(subparser)
     for subparser in (roundtrip, oneway, airports, compare):
         subparser.set_defaults(
             center=settings.home,
@@ -887,6 +931,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         settings,
         {"roundtrip": roundtrip, "airports": airports, "compare-markets": compare},
     )
+    web.set_defaults(web_url=roundtrip.get_default("web_url"), usage_error=web.error)
     return parser
 
 
@@ -1724,6 +1769,8 @@ def _run_web(
     port: int,
     providers: Mapping[str, ProviderSettings],
     config_file: Path | None,
+    *,
+    web_address: WebAddress | None,
 ) -> int:
     from waitress import serve
 
@@ -1766,12 +1813,16 @@ def _run_web(
             # Paid fallbacks).
             providers=providers,
             config_file=config_file,
+            web_host=web_address.host if web_address else None,
         )
     except DurationError as exc:
         # The message names the config key, the only way into the server.
         parser.error(str(exc))
-    Console().print(f"Open http://127.0.0.1:{port} in your browser.")
-    # Loopback only: a personal tool with the user's config and cache (ADR 0009).
+    console = Console()
+    console.print(f"Open http://127.0.0.1:{port} in your browser.")
+    if web_address is not None:
+        console.print(f"Configured browser address: {escape(web_address.url)}")
+    # A configured host only changes which requests the app answers (ADR 0009).
     # A page load fetches its modules one by one (ADR 0011) while /api/status
     # waits for the providers' balances; more threads than the browser's six
     # connections keep those requests from queueing.
@@ -1942,9 +1993,20 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as exc:
         _build_parser().error(str(exc))
     args = parser.parse_args(argv)
+    if getattr(args, "web_url", None) is not None:
+        try:
+            args.web_url = _web_address(args.web_url)
+        except ValueError as exc:
+            args.usage_error(str(exc))
     if args.command == "web":
         with _debug_logging(args.debug):
-            return _run_web(parser, args.port, settings.providers, settings.path)
+            return _run_web(
+                parser,
+                args.port,
+                settings.providers,
+                settings.path,
+                web_address=args.web_url,
+            )
     if args.command in DESTINATION_COMMANDS:
         _check_destination(args)
     if args.command in ("roundtrip", "oneway"):
