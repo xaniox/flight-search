@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 from flight_search.airports import CityGroup, build_city_groups
 from flight_search.combine import StaleCheck, never_stale
-from flight_search.coverage import cell_state
+from flight_search.coverage import CacheCoverage, cell_state
 from flight_search.dates import DatePair
 from flight_search.oneway import OnewayPlan, OnewayResult
 from flight_search.search import SearchResult
@@ -36,6 +36,7 @@ def build_oneway_view(
     plan: OnewayPlan,
     per_city: int,
     stale: StaleCheck = never_stale,
+    coverage: CacheCoverage | None = None,
 ) -> dict:
     """Combine the one-way list with prices and coverage by origin and day.
 
@@ -72,6 +73,8 @@ def build_oneway_view(
                     allowed=day in allowed,
                     price=price,
                     failed=(city.key, day) in failed_cells,
+                    missing=coverage is not None
+                    and any(coverage.missing(code, day, "out") for code in city.codes),
                 )
                 cells.append([state, price] if state == "found" else [state])
             rows[city.key] = cells
@@ -109,7 +112,9 @@ def _overview(row: dict[int, tuple]) -> tuple:
     if priced:
         best, *alternatives = priced
         return (*row[best], {"return": best, "alternatives": alternatives})
-    return ("failed",) if row else ("empty",)
+    if any(cell[0] == "failed" for cell in row.values()):
+        return ("failed",)
+    return ("uncached",) if row else ("empty",)
 
 
 def build_roundtrip_matrix(
@@ -118,6 +123,7 @@ def build_roundtrip_matrix(
     *,
     start: date,
     end: date,
+    coverage: CacheCoverage | None = None,
 ) -> dict:
     """Project checked and discovery prices per actual outbound airport."""
     request = result.request
@@ -155,7 +161,14 @@ def build_roundtrip_matrix(
             for direction in ("out", "ret")
             if (code, day, direction) in failures
         }
-        return inbound, failed
+        missing = {
+            (day, direction)
+            for code in city.codes
+            for day in days
+            for direction in ("out", "ret")
+            if coverage is not None and coverage.missing(code, day, direction)
+        }
+        return inbound, failed, missing
 
     city_data = {city.key: city_prices(city) for city in destinations}
     matrix = {}
@@ -170,7 +183,7 @@ def build_roundtrip_matrix(
     for origin in request.origins:
         overview, pairs = {}, {}
         for city in destinations:
-            inbound, failed = city_data[city.key]
+            inbound, failed, missing = city_data[city.key]
             grid = []
             summary = []
             for index, departure in enumerate(days):
@@ -206,6 +219,8 @@ def build_roundtrip_matrix(
                         estimate=estimate,
                         failed=(departure, "out") in failed
                         or (arrival, "ret") in failed,
+                        missing=(departure, "out") in missing
+                        or (arrival, "ret") in missing,
                     )
                     amount = price if price is not None else estimate
                     if state != "empty":

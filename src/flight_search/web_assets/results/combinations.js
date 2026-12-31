@@ -50,7 +50,9 @@ export const CombinationMatrix = {
     grid: Object,
     // See mixedSides.
     sides: Object,
-    chosen: Object,
+    // The combination the card shows, and whether the address names one.
+    shown: Object,
+    pressed: Function,
     currency: String,
     label: String,
   },
@@ -90,7 +92,8 @@ export const CombinationMatrix = {
                 v-if="cell[2]"
                 class="combo-cell"
                 type="button"
-                :aria-pressed="String(cell[2].id === chosen.id)"
+                :aria-pressed="String(pressed(cell[2]))"
+                :aria-current="String(cell[2].id === shown.id)"
                 :aria-label="name(cell[2])"
                 @click="$emit('choose', cell[2], $event)"
               >
@@ -123,7 +126,9 @@ export const CombinationList = {
     // See mixedSides.
     sides: Object,
     minimum: Number,
-    chosen: Object,
+    // The combination the card shows, and whether the address names one.
+    shown: Object,
+    pressed: Function,
     currency: String,
     label: String,
   },
@@ -142,7 +147,8 @@ export const CombinationList = {
         <button
           class="combo-row"
           type="button"
-          :aria-pressed="String(combination.id === chosen.id)"
+          :aria-pressed="String(pressed(combination))"
+          :aria-current="String(combination.id === shown.id)"
           @click="$emit('choose', combination, $event)"
         >
           <span class="check-box" aria-hidden="true"></span>

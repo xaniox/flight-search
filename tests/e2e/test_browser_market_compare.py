@@ -26,7 +26,13 @@ from market_compare_page import (
     use_markets,
     vendor_name,
 )
-from page_helpers import open_app, submit_button, watch_search_requests
+from page_helpers import (
+    edit_search,
+    live_searches,
+    open_app,
+    submit_button,
+    watch_search_requests,
+)
 from picker_controls import combobox, option
 from playwright.sync_api import Page, expect
 from recorded_searches import recording
@@ -311,7 +317,7 @@ def test_a_chosen_combination_opens_the_comparison_of_both_flights(
     expect(dialog).to_contain_text("≈ 6 search requests")
 
 
-def test_a_shared_market_comparison_reopens_from_history_without_searching(
+def test_a_shared_market_comparison_reopens_with_its_search_or_on_its_own(
     page: Page, app_url: str, monkeypatch
 ):
     """The address follows the dialog and a standalone link restores its party."""
@@ -333,6 +339,7 @@ def test_a_shared_market_comparison_reopens_from_history_without_searching(
     search(page, app_url, oneway=True)
     card = page.locator("#oneway").get_by_role("article").first
     expect(card).to_be_visible(timeout=15_000)
+    edit_search(page)
     cabin = combobox(page, "Cabin")
     cabin.click()
     expect(option(page, "Cabin", "Economy")).to_have_attribute("aria-selected", "true")
@@ -372,8 +379,12 @@ def test_a_shared_market_comparison_reopens_from_history_without_searching(
         requests = watch_search_requests(linked)
         provider.calls.clear()
         stored = linked.get_by_role("dialog", name="Market prices")
-        linked.goto(written)
+        with linked.expect_request("**/api/searches/from-cache"):
+            linked.goto(written)
         expect(stored).to_contain_text(vendor_name(2, thorough=False), timeout=10_000)
+        expect(stored.get_by_role("button", name="Compare again")).to_be_visible()
+        assert live_searches(requests) == []
+        requests.clear()
         linked.goto(f"{app_url}/?{standalone}")
         expect(stored).to_contain_text(vendor_name(2, thorough=False), timeout=10_000)
         expect(stored.get_by_role("button", name="Compare again")).to_have_count(0)

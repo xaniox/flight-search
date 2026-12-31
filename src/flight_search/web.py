@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from threading import Event, Lock, Thread
 from time import monotonic
@@ -29,6 +30,7 @@ from flight_search import store as flight_store
 from flight_search.airports import AirportDataError, load_airports
 from flight_search.combine import StaleCheck
 from flight_search.config import Region, SearchSettings
+from flight_search.coverage import CacheCoverage
 from flight_search.deep_search import (
     DeepSearchError,
     UnknownCity,
@@ -39,7 +41,7 @@ from flight_search.destinations import resolve_regions, unknown_code_message
 from flight_search.fallbacks import PAID_CLIENTS, Fallbacks, label
 from flight_search.fli_api import RequestBudget, normalize_stop_limit
 from flight_search.flight_id import normalize_flight_id
-from flight_search.leg_options import SearchCancelled
+from flight_search.leg_options import SearchCancelled, cache_gaps, resolve
 from flight_search.market_comparison import (
     ComparisonBusy,
     comparison_slot,
@@ -123,6 +125,7 @@ class _SearchRun:
         max_requests: int,
         refreshable: bool,
         stale_after_seconds: int,
+        coverage: CacheCoverage | None = None,
     ) -> None:
         self._lock = Lock()
         self.loading = Lock()
@@ -133,6 +136,7 @@ class _SearchRun:
         self.max_requests = max_requests
         self.refreshable = refreshable
         self.stale_after_seconds = stale_after_seconds
+        self.coverage = coverage
         # The jobs that change the flights of cities, by the field of the result
         # that shows them: deep searches by city, refreshes by an id.
         self._jobs: dict[JobKind, dict[str, dict]] = {"actions": {}, "refreshes": {}}
@@ -439,7 +443,10 @@ def _oneway_warnings(result: OnewayResult) -> tuple[str, ...]:
 
 
 def _result_payload(
-    result: SearchResult, plan: RoundtripPlan, stale: StaleCheck
+    result: SearchResult,
+    plan: RoundtripPlan,
+    stale: StaleCheck,
+    coverage: CacheCoverage | None = None,
 ) -> tuple[dict, OutboundProjection]:
     """The browser payload of a search result and its booking projection."""
     settings, per_city = plan.request.settings, plan.request.per_city
@@ -452,7 +459,9 @@ def _result_payload(
     payload["adults"] = settings.adults
     payload["pending"] = pending_by_city(result)
     payload.update(
-        build_roundtrip_matrix(result, pairs, start=plan.start, end=plan.end)
+        build_roundtrip_matrix(
+            result, pairs, start=plan.start, end=plan.end, coverage=coverage
+        )
     )
     return payload, outbound
 
@@ -467,6 +476,8 @@ def _payload(
     """The browser payload of a result of the run, also after a job's merge;
     ``refreshed`` names the cities a refresh changed."""
     payload, outbound = _unmarked_payload(run, result, stale)
+    if run.coverage is not None:
+        payload["cache_coverage"] = run.coverage.status
     if refreshed:
         run.marks = run.marks.after(run.snapshot()["result"], payload, refreshed)
     run.marks.annotate(payload)
@@ -480,11 +491,15 @@ def _unmarked_payload(
         # a one-way plan gives one-way results
         assert isinstance(result, OnewayResult)
         view = build_oneway_view(
-            result, plan=run.plan, per_city=run.per_city, stale=stale
+            result,
+            plan=run.plan,
+            per_city=run.per_city,
+            stale=stale,
+            coverage=run.coverage,
         )
         return view, None
     assert isinstance(result, SearchResult)
-    return _result_payload(result, run.plan, stale)
+    return _result_payload(result, run.plan, stale, run.coverage)
 
 
 def _city_name(payload: dict, city_key: str) -> str:
@@ -769,6 +784,7 @@ def create_app(
     rolling_dates: bool = False,
     providers: Mapping[str, ProviderSettings] | None = None,
     config_file: Path | None = None,
+    web_host: str | None = None,
 ) -> Flask:
     """Create the loopback application and its in-process search registry.
 
@@ -785,6 +801,17 @@ def create_app(
     # Each job's store is on only with a lifetime that keeps a price, as
     # FlightStore.active decides; the menu shows that state.
     cache_on = cache_enabled and cache_age > timedelta(0)
+    history_dir = cache_dir or flight_store.default_data_dir()
+    if cache_on and (history_dir / flight_store.CACHE_FILE).exists():
+        # Links open the current schema read-only. Let startup apply numbered
+        # migrations to existing history without creating a cache (ADR 0017).
+        try:
+            history = flight_store.open_store(history_dir, ttl=cache_age)
+        except StoreError as exc:
+            # The next request retries and reports an unusable cache at its entry point.
+            logger.warning("Cache could not be opened at startup: %s", exc)
+        else:
+            _close_store(history)
     # What the menu shows as settings holds from the server's start.
     server_settings = {
         "cache_enabled": cache_on,
@@ -799,9 +826,10 @@ def create_app(
         return flight_store.stale_check(stale_age)
 
     app = Flask(__name__, static_folder="web_assets", static_url_path="/assets")
-    app.config.update(
-        MAX_CONTENT_LENGTH=16 * 1024, TRUSTED_HOSTS=["localhost", "127.0.0.1"]
-    )
+    trusted_hosts = ["localhost", "127.0.0.1"]
+    if web_host is not None:
+        trusted_hosts.append(web_host)
+    app.config.update(MAX_CONTENT_LENGTH=16 * 1024, TRUSTED_HOSTS=trusted_hosts)
     known_regions = dict(known_regions)
     default_fields = _json_defaults(defaults)
     runs: dict[str, _SearchRun] = {}
@@ -887,6 +915,8 @@ def create_app(
 
     def open_resources(
         max_age: timedelta | None = None,
+        *,
+        read_only: bool = False,
     ) -> tuple[FlightStore, RequestBudget]:
         """The store and an unlimited budget of one job; each job opens its own."""
         return search_setup.create_search_resources(
@@ -895,11 +925,34 @@ def create_app(
             cache_enabled=cache_enabled,
             request_limit=None,
             max_age=max_age,
+            read_only=read_only,
         )
 
     def job_fallbacks(cache: FlightStore) -> Fallbacks | None:
         """The paid fallbacks of one job; each run and deep search its own."""
         return search_setup.build_fallbacks(providers, cache)
+
+    def reread_coverage(run: _SearchRun) -> None:
+        """What a job fetched into the cache is no longer missing in a result
+        restored from it."""
+        if run.coverage is None:
+            return
+        try:
+            history, _ = open_resources(read_only=True)
+        except StoreError as exc:
+            logger.warning("Cache coverage not updated: %s", exc)
+            return
+        try:
+            fallbacks = job_fallbacks(history)
+            run.coverage.reread(
+                lambda query: cache_gaps(
+                    query, resolve(query, history, fallbacks), fallbacks
+                )
+            )
+        except StoreError as exc:
+            logger.warning("Cache coverage not updated: %s", exc)
+        finally:
+            _close_store(history)
 
     @app.post("/api/estimate")
     def estimate_search():
@@ -909,7 +962,11 @@ def create_app(
     def start_search():
         return search_submission(estimate=False)
 
-    def search_submission(*, estimate: bool):
+    @app.post("/api/searches/from-cache")
+    def restore_search():
+        return search_submission(estimate=False, cache_only=True)
+
+    def search_submission(*, estimate: bool, cache_only: bool = False):
         if not same_origin():
             return jsonify(
                 error="Searches must start from the local flight-search page."
@@ -947,7 +1004,7 @@ def create_app(
                     airline_source="airlines",
                 )
             )
-            cache, budget = open_resources()
+            cache, budget = open_resources(read_only=cache_only)
             if estimate:
                 try:
                     requests = (
@@ -978,6 +1035,7 @@ def create_app(
             query.max_requests,
             cache_on,
             int(stale_age.total_seconds()),
+            coverage=CacheCoverage() if cache_only else None,
         )
         with runs_lock:
             runs[search_id] = run
@@ -1029,6 +1087,7 @@ def create_app(
                 fallbacks=fallbacks,
                 progress=run,
                 cancel=run.cancel,
+                coverage=run.coverage,
             )
             warnings = _oneway_warnings(result)
             logger.debug(
@@ -1066,7 +1125,12 @@ def create_app(
                 plan.max_requests,
                 "enabled" if cache.active else "disabled",
             )
-            result = search_runner(
+            runner = (
+                partial(search_runner, coverage=run.coverage)
+                if cache_only
+                else search_runner
+            )
+            result = runner(
                 search_request,
                 cache=cache,
                 budget=budget,
@@ -1204,7 +1268,7 @@ def create_app(
         """The last comparison in the history that answers this one; an unusable
         cache has none, as only the start needs it (ADR 0017)."""
         try:
-            history, _ = open_resources()
+            history, _ = open_resources(read_only=True)
         except StoreError as exc:
             logger.warning("No stored market comparison: %s", exc)
             return None
@@ -1271,7 +1335,7 @@ def create_app(
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
         try:
-            history, _ = open_resources()
+            history, _ = open_resources(read_only=True)
             try:
                 payload = market_history.stored_comparison_by_id(
                     history,
@@ -1509,6 +1573,7 @@ def create_app(
                     error = error or closing
                 with run.loading:
                     merged = job.merge(run.result, fetched)
+                    reread_coverage(run)
                     payload, outbound = _payload(run, merged, stale())
                     logger.debug(
                         "Deep search %s for %s loaded · requests: %d",
@@ -1554,7 +1619,11 @@ def create_app(
         )
 
     def planned_refresh(
-        search_id: str, fields: Mapping[str, Any], *, skip_busy: bool = False
+        search_id: str,
+        fields: Mapping[str, Any],
+        *,
+        skip_busy: bool = False,
+        read_only: bool = False,
     ):
         """The run, the planned refresh and its open store and budget, or the
         error answer; without an error the caller closes the store."""
@@ -1565,7 +1634,7 @@ def create_app(
             # A refresh reads its answers back from the cache.
             return None, (jsonify(error="Without the cache nothing is refreshed."), 409)
         try:
-            cache, budget = open_resources(max_age=stale_age)
+            cache, budget = open_resources(max_age=stale_age, read_only=read_only)
             try:
                 job = plan_refresh(
                     run.result,
@@ -1592,7 +1661,7 @@ def create_app(
 
     @app.get("/api/searches/<search_id>/refresh")
     def refresh_estimate(search_id: str):
-        planned, failure = planned_refresh(search_id, request.args)
+        planned, failure = planned_refresh(search_id, request.args, read_only=True)
         if failure:
             return failure
         run, job, cache, _ = planned
@@ -1688,6 +1757,7 @@ def create_app(
                 finally:
                     _close_store(readback)
                 cities = [city.key for city in job.cities]
+                reread_coverage(run)
                 payload, outbound = _payload(run, merged, stale(), refreshed=cities)
                 status = "cancelled" if fetched.cancelled else "done"
                 run.end_job(

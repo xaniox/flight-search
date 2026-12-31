@@ -6,6 +6,7 @@ from datetime import date, timedelta
 import pytest
 from page_helpers import (
     filters_summary,
+    live_searches,
     open_form,
     submit_button,
     watch_search_requests,
@@ -55,7 +56,7 @@ def test_unsent_edits_and_empty_selections_survive_reload(page: Page, app_url: s
     expect(page.get_by_label("Allow codeshares")).not_to_be_checked()
     expect(page.get_by_label("Min. nights")).to_have_value("1")
     expect(page.get_by_label("Max. nights")).to_have_value("4")
-    assert not searches
+    assert not live_searches(searches)
 
 
 def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
@@ -80,7 +81,7 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
     submit_button(page).click()
     # A 400 without a field stands below the form.
     expect(page.locator("#error-form")).to_have_text("Test answer")
-    assert len(searches) == 1
+    assert len(live_searches(searches)) == 1
 
     page.reload()
     expect(submit_button(page)).to_be_enabled()
@@ -91,12 +92,12 @@ def test_restored_picker_choices_are_sent_without_restoring_transient_ui(
     expect(page.locator("#status")).to_be_hidden()
     expect(page.locator("#results")).to_be_hidden()
     expect(combobox(page, "Airlines")).to_have_value("")
-    assert len(searches) == 1
+    assert len(live_searches(searches)) == 1
 
     submit_button(page).click()
     expect(page.locator("#error-form")).to_have_text("Test answer")
-    assert len(searches) == 2
-    body = searches[-1].post_data_json
+    assert len(live_searches(searches)) == 2
+    body = live_searches(searches)[-1].post_data_json
     assert body is not None
     assert body["origin"] == ["BCN"]
     assert body["airlines"] == ["LH"]

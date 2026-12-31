@@ -135,6 +135,16 @@ def city_group(page: Page, area_name: str, city: str) -> Locator:
     return area(page, area_name).get_by_role("group", name=city, exact=True)
 
 
+def checked(scope: Locator) -> Locator:
+    """The flights with a check: exactly those ``flight`` in the address names."""
+    return scope.locator("button[aria-pressed=true]")
+
+
+def shown(scope: Locator) -> Locator:
+    """The flights the page shows in detail, also those it chose itself."""
+    return scope.locator("button[aria-current=true]")
+
+
 def flight_cards(scope: Locator) -> Locator:
     """The shown flight cards of an area or a city."""
     return scope.get_by_role("article")

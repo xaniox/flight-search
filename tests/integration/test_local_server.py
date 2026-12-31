@@ -5,11 +5,12 @@ It listens on this machine only and takes requests only from its own page
 """
 
 import re
+from unittest.mock import Mock
 
 import pytest
-from cli_runs import write_config
+from cli_runs import run_printed, write_config
 from fake_flights import fake_detail_results, use_provider
-from web_client import finished_search, run_web, web_client
+from web_client import finished_search, run_web, wait_for_final_state, web_client
 
 
 @pytest.mark.parametrize(
@@ -79,3 +80,98 @@ def test_an_oversized_request_is_refused_with_a_reason():
 
     assert answer.status_code == 413
     assert answer.get_json()["error"]
+
+
+@pytest.mark.parametrize(
+    ("configured", "flags", "public_url"),
+    [
+        ("http://Flightbox.Example.ORG:8765/", [], "http://flightbox.example.org:8765"),
+        (
+            "http://old.example.org",
+            ["--web-url", "http://Flightbox.Example.ORG/"],
+            "http://flightbox.example.org",
+        ),
+    ],
+    ids=["config-with-port", "flag-override-without-port"],
+)
+def test_the_configured_web_address_adds_a_host_to_the_loopback_server(
+    monkeypatch, capsys, xdg_config_home, configured, flags, public_url
+):
+    """A same-origin search through the configured name reaches the local app."""
+    write_config(xdg_config_home, f'web_url = "{configured}"\n')
+    use_provider(monkeypatch, fake_detail_results)
+    serve = Mock()
+
+    run_web(monkeypatch, serve, "--port", "9876", *flags)
+
+    assert serve.call_count == 1
+    app = serve.call_args.args[0]
+    assert serve.call_args.kwargs["host"] == "127.0.0.1"
+    assert serve.call_args.kwargs["port"] == 9876
+    shown = capsys.readouterr().out
+    assert "http://127.0.0.1:9876" in shown
+    assert public_url in shown
+    assert "Flightbox.Example.ORG" not in shown
+    assert public_url + "/" not in shown
+    assert "old.example.org" not in shown
+
+    client = app.test_client()
+    assert client.get("/", base_url=public_url).status_code == 200
+    for local in ("http://localhost", "http://127.0.0.1"):
+        assert client.get("/", base_url=local).status_code == 200
+    assert (
+        client.get("/", base_url="http://other.flightbox.example.org").status_code
+        == 400
+    )
+    fields = {"region": ["europe"]}
+    assert (
+        client.post(
+            "/api/searches",
+            json=fields,
+            base_url=public_url,
+            headers={"Origin": "http://flightbox.example.org:1234"},
+        ).status_code
+        == 403
+    )
+    response = client.post(
+        "/api/searches",
+        json=fields,
+        base_url=public_url,
+        headers={"Origin": public_url},
+    )
+    assert response.status_code == 202, response.get_json()
+    state = wait_for_final_state(client, f"/api/searches/{response.get_json()['id']}")
+    assert state["status"] == "done", state
+
+
+@pytest.mark.parametrize(
+    ("address", "source"),
+    [
+        ("https://flightbox.example.org", "config"),
+        ("http://flightbox.example.org/search", "option"),
+        ("http://flightbox.example.org/?name=value", "option"),
+        ("http://flightbox.example.org/#flight", "option"),
+        ("http://user@flightbox.example.org", "option"),
+        ("http://flightbox.example.org:99999", "option"),
+        ("http://.example.org", "option"),
+    ],
+    ids=["scheme", "path", "query", "fragment", "userinfo", "port", "subdomains"],
+)
+def test_the_web_address_rejects_more_than_an_http_host_and_port(
+    monkeypatch, capsys, xdg_config_home, address, source
+):
+    serve = Mock()
+    monkeypatch.setattr("waitress.serve", serve)
+    flags = []
+    if source == "config":
+        write_config(xdg_config_home, f'web_url = "{address}"\n')
+    else:
+        flags = ["--web-url", address]
+
+    code, _, err = run_printed(capsys, "web", *flags)
+
+    assert code == 2, err
+    assert re.search(r"web[-_]url", err)
+    assert "unknown key" not in err
+    assert "unrecognized arguments" not in err
+    serve.assert_not_called()

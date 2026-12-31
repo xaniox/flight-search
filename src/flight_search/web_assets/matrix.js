@@ -18,7 +18,7 @@ function matrixRow(key, cells, city = null) {
   return { key, city, minimum, cells };
 }
 
-const symbols = { empty: '—', excluded: '×', failed: '!' };
+const symbols = { empty: '—', excluded: '×', failed: '!', uncached: '?' };
 
 // The text of a cell: its price, `≈` before an estimate, else the symbol of
 // its status.

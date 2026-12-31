@@ -20,3 +20,4 @@ def test_network_error_shows_english_fallback(page: Page, app_url: str):
     expect(status.locator("#status-title")).to_have_text("Search failed")
     expect(status).to_contain_text(FALLBACK)
     expect(status).not_to_contain_text("Failed to fetch")
+    expect(submit).to_be_visible()

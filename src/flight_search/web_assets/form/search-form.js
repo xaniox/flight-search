@@ -7,14 +7,15 @@ import {
   watch,
 } from '../vendor/vue.esm-browser.prod.js';
 import { json } from '../api.js';
+import { cabinLabel, cabinOptions, countLabel, dateRange } from '../format.js';
 import { ADULT_COUNTS } from '../market-compare.js';
 import {
   dayOptions,
   dayValues,
+  currentRun,
   destinationPick,
   emptyForm,
   linkedForm,
-  mirrored,
   pickedDestination,
   restoreForm,
   roundtripOnly,
@@ -27,6 +28,7 @@ import {
   updateEstimate,
   useStore,
 } from '../store.js';
+import { hasResults } from '../view-model.js';
 import PickerField from '../picker/picker-field.js';
 import { fromCatalogs, withChosen } from './catalog-options.js';
 import {
@@ -65,12 +67,6 @@ const nightFields = [
   { name: 'min_nights', label: 'Min. nights' },
   { name: 'max_nights', label: 'Max. nights' },
 ];
-const cabinOptions = [
-  ['ECONOMY', 'Economy'],
-  ['PREMIUM_ECONOMY', 'Premium Economy'],
-  ['BUSINESS', 'Business'],
-  ['FIRST', 'First'],
-].map(([value, label]) => ({ value, label }));
 const adultMin = ADULT_COUNTS[0];
 const adultMax = ADULT_COUNTS.at(-1);
 const stopOptions = [
@@ -79,6 +75,9 @@ const stopOptions = [
   ['1', 'Up to 1'],
   ['2', 'Up to 2'],
 ];
+// `Up to 1 stop`, also away from the legend `Max. stops`.
+const stopText = ([value, label]) =>
+  value === '0' ? label : `${label} ${value === '1' ? 'stop' : 'stops'}`;
 const stopAliases = new Map([
   ['NON_STOP', '0'],
   ['NONSTOP', '0'],
@@ -143,6 +142,11 @@ export default {
   components: { PickerField, RequestEstimate, TimeField },
   setup() {
     const store = useStore();
+    const opening = {
+      search: window.location.search,
+      tab: window.history.state?.tab,
+    };
+    let pendingLink = linkedForm(opening.search);
     // Keep edits before catalog setup outside the forms used for mode switching.
     const draft = ref(emptyForm());
     const form = computed(() => store.forms[store.mode] ?? draft.value);
@@ -212,7 +216,11 @@ export default {
         if (check === checked) return;
         checked = check;
         invalid.value = findings;
-        updateEstimate(store, request, findings.length > 0);
+        if (pendingLink) {
+          pendingLink = null;
+          if (!findings.length)
+            submitSearch(store, fields.value, () => false, opening);
+        } else updateEstimate(store, request, findings.length > 0);
       }),
     );
     onBeforeUnmount(() => updateEstimate(store));
@@ -253,11 +261,8 @@ export default {
 
       const stops = selectedStopLimit(form.value.max_stops);
       const option = stopOptions.find(([value]) => value === stops);
-      if (option && stops !== 'ANY' && !errors.value.byField.max_stops) {
-        const [, label] = option;
-        const unit = stops === '1' ? ' stop' : ' stops';
-        digest.push(stops === '0' ? label : label + unit);
-      }
+      if (option && stops !== 'ANY' && !errors.value.byField.max_stops)
+        digest.push(stopText(option));
       return digest;
     });
     // Browser findings, and an input error of the server until the answer to
@@ -298,20 +303,69 @@ export default {
     );
     const status = computed(() => store.statuses[store.mode]);
     const roundtrip = computed(() => store.mode === 'roundtrip');
+    const run = computed(() => currentRun(store));
+    const hasRunResults = computed(
+      () => run.value && hasResults(store.mode, run.value.data),
+    );
+    const collapsed = computed(() => Boolean(run.value?.formCollapsed));
+    const summary = computed(() => {
+      const {
+        origin,
+        start,
+        end,
+        adults,
+        cabin,
+        max_stops: stops,
+      } = form.value;
+      const destinations = groups.value.destination
+        ?.flatMap((group) => group.options)
+        .filter((option) => destination.value.includes(option.value))
+        .map((option) => option.label);
+      const dates = start && end ? dateRange(start, end) : start || end;
+      const limit = stopOptions.find(
+        ([value]) => value === selectedStopLimit(stops),
+      );
+      return {
+        route: [origin.join(', '), destinations?.join(', ')].join(' → '),
+        details: [
+          roundtrip.value ? 'Round trip' : 'One-way',
+          dates,
+          countLabel(Number(adults), 'adult', 'adults'),
+          cabinLabel(cabin),
+          limit && stopText(limit),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      };
+    });
+    // A link reads the cache without an estimate; the open form shows one
+    // before a search starts (ADR 0005).
+    watch(
+      () => busy.value || collapsed.value,
+      (held) => {
+        if (held || blocked.value || store.estimate || store.estimatePending)
+          return;
+        updateEstimate(store, { mode: store.mode, ...fields.value });
+      },
+    );
+    function toggleForm() {
+      run.value.formCollapsed = !collapsed.value;
+    }
+    const cacheNotice = computed(() => {
+      if (run.value?.data.cache_coverage === 'empty')
+        return 'No cached results. Search flights to get results.';
+      if (run.value?.data.cache_coverage === 'partial')
+        return 'Cached results are incomplete. Search flights for the missing results.';
+      return '';
+    });
     let catalogForm;
 
     async function initialize() {
       const data = await json('/api/catalogs');
       catalogForm = fromCatalogs(data);
       catalogGroups.value = catalogForm.groups;
-      // An opened link wins over the saved form of its mode and becomes the
-      // saved form; it fills the form, the search waits for a click. The
-      // address this page mirrored itself, kept by a reload, gives only its
-      // mode; the entries come from storage.
-      const link = linkedForm(window.location.search);
-      if (window.history.state?.formLink === mirrored.formLink) {
-        if (link) store.mode = link.mode;
-      } else if (link) {
+      const link = pendingLink;
+      if (link) {
         store.mode = link.mode;
         restoreForm(
           store,
@@ -379,6 +433,12 @@ export default {
       laterDate,
       ready,
       busy,
+      run,
+      hasRunResults,
+      collapsed,
+      summary,
+      cacheNotice,
+      toggleForm,
       status,
       roundtrip,
       directions: computed(() =>
@@ -400,7 +460,8 @@ export default {
       selectMode,
       submit() {
         if (blocked.value) {
-          showFirstError();
+          if (collapsed.value) toggleForm();
+          nextTick(showFirstError);
           return;
         }
         submitSearch(store, fields.value, () =>
@@ -410,6 +471,19 @@ export default {
     };
   },
   template: /* HTML */ `
+    <div
+      v-if="hasRunResults"
+      class="search-summary"
+      :class="{ folded: collapsed }"
+    >
+      <div v-if="collapsed">
+        <strong class="search-route">{{ summary.route }}</strong>
+        <p class="search-details muted">{{ summary.details }}</p>
+      </div>
+      <button class="search-toggle" type="button" @click="toggleForm">
+        {{ collapsed ? 'Edit search' : 'Hide search' }}
+      </button>
+    </div>
     <form
       v-if="form"
       id="search"
@@ -418,6 +492,7 @@ export default {
       ref="formElement"
       aria-label="Flight search"
       novalidate
+      :hidden="collapsed"
       @input="onEdit"
       @change="onEdit"
       @submit.prevent="submit"
@@ -667,6 +742,21 @@ export default {
         </p>
       </div>
     </form>
+    <div v-if="cacheNotice" class="status" role="status">
+      <p>{{ cacheNotice }}</p>
+      <button
+        v-if="collapsed"
+        class="outline"
+        type="button"
+        :disabled="busy"
+        @click="submit"
+      >
+        Search flights
+      </button>
+    </div>
+    <p v-if="run?.linkedFlightMissing" class="status" role="status">
+      The linked flight is not in the cached results.
+    </p>
     <div
       id="status"
       class="status"

@@ -1,5 +1,10 @@
 import { computed } from '../vendor/vue.esm-browser.prod.js';
-import { currentRun, openMarketCompare, useStore } from '../store.js';
+import {
+  currentRun,
+  isChecked,
+  openMarketCompare,
+  useStore,
+} from '../store.js';
 import { countLabel } from '../format.js';
 import { cardTarget } from '../refresh-marks.js';
 import { datePairId } from '../view-model.js';
@@ -7,21 +12,21 @@ import FlightCard from './flight-card.js';
 import FlightOption from './flight-option.js';
 import { PriceBox } from './trip-parts.js';
 
-// The return flights of the chosen outbound flight and the combination of
-// the chosen return flight with it, `#combination`.
+// The shown combination, `#combination`, and below it, under the heading in
+// the slot, the return flights of its outbound flight.
 export default {
   name: 'ReturnChoice',
   components: { FlightCard, FlightOption, PriceBox },
   props: {
-    // The row of the chosen outbound flight.
+    // The row of the shown outbound flight.
     row: Object,
     // `{ entries, cheapest }`, see returnEntries.
     returns: Object,
-    // The entry of the chosen return flight.
+    // The entry of the shown return flight.
     chosen: Object,
     currency: String,
     bookingUrl: String,
-    // The line naming the return flights and the chosen outbound flight.
+    // The line naming the return flights and the shown outbound flight.
     context: String,
   },
   emits: ['choose'],
@@ -35,6 +40,7 @@ export default {
     return {
       links,
       countLabel,
+      pressed: ({ id }) => isChecked(store, id),
       refresh: ({ date }) =>
         cardTarget(
           currentRun(store).data,
@@ -50,29 +56,6 @@ export default {
     };
   },
   template: /* HTML */ `
-    <p class="muted selected-context" id="selected-context">{{ context }}</p>
-    <p class="col-note">
-      Price: outbound and return together, as two one-way tickets · below: extra
-      over the cheapest return
-    </p>
-    <div id="returns" class="options">
-      <flight-option
-        v-for="entry in returns.entries"
-        :key="entry.id"
-        :option="entry.option"
-        :day="entry.date"
-        :total="entry.keys.price"
-        :surcharge="entry.option.price - returns.cheapest"
-        :currency="currency"
-        ticket="return"
-        :stale="entry.stale"
-        :fetched-at="entry.fetched_at"
-        :refresh="refresh(entry)"
-        :was="entry.was"
-        :pressed="entry.id === chosen?.id"
-        @select="$emit('choose', entry)"
-      />
-    </div>
     <flight-card
       v-if="chosen"
       id="combination"
@@ -102,5 +85,30 @@ export default {
         </button>
       </template>
     </flight-card>
+    <slot />
+    <p class="muted selected-context" id="selected-context">{{ context }}</p>
+    <p class="col-note">
+      Price: outbound and return together, as two one-way tickets · below: extra
+      over the cheapest return
+    </p>
+    <div id="returns" class="options">
+      <flight-option
+        v-for="entry in returns.entries"
+        :key="entry.id"
+        :option="entry.option"
+        :day="entry.date"
+        :total="entry.keys.price"
+        :surcharge="entry.option.price - returns.cheapest"
+        :currency="currency"
+        ticket="return"
+        :stale="entry.stale"
+        :fetched-at="entry.fetched_at"
+        :refresh="refresh(entry)"
+        :was="entry.was"
+        :pressed="pressed(entry)"
+        :shown="entry.id === chosen?.id"
+        @select="$emit('choose', entry, $event)"
+      />
+    </div>
   `,
 };

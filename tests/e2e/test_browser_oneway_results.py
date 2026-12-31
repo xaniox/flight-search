@@ -6,15 +6,18 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 from fake_flights import fake_option, flight_leg, flight_option, use_provider
-from page_helpers import open_app, submit_button, watch_search_requests
+from outbound_first_page import PHONE
+from page_helpers import bounds, open_app, submit_button, watch_search_requests
 from playwright.sync_api import Page, expect
 from results_page import (
     ONE_PER_CITY,
     SEARCH_RESULTS,
+    checked,
     city_group,
     city_groups,
     en_gb_date,
     flight_cards,
+    shown,
     sort_by,
 )
 
@@ -118,7 +121,31 @@ def test_oneway_sort_and_local_reveal_keep_the_city_minimum(
 
     requests = watch_search_requests(page)
     rome.get_by_role("button", name="Show 1 more").click()
-    expect(cards).to_have_count(2)
+    choices = rome.get_by_role("button", name=re.compile(r"€(?:41|88)")).and_(
+        rome.locator("button[aria-pressed]")
+    )
+    expect(choices).to_have_count(2)
+    expect(cards).to_have_count(1)
+    flights = page.locator("#oneway")
+    # Each city shows a flight, but only the one in the address has a check.
+    expect(shown(rome)).to_contain_text("€88")
+    expect(checked(flights)).to_have_count(0)
+    # On a phone the card above the list grows by the second segment; Safari
+    # has no scroll anchoring that would keep the clicked flight in place.
+    page.set_viewport_size(PHONE)
+    page.add_style_tag(content="* { overflow-anchor: none !important; }")
+    cheaper = choices.filter(has_text="€41")
+    cheaper.scroll_into_view_if_needed()
+    top = bounds(cheaper)["y"]
+    cheaper.click()
+    for selection in (checked(flights), shown(rome)):
+        expect(selection).to_contain_text("€41")
+    expect(cards.get_by_text("€41", exact=True)).to_be_visible()
+    assert abs(bounds(cheaper)["y"] - top) <= 2
+    shown(city_group(page, SEARCH_RESULTS, "Lisbon")).click()
+    expect(checked(flights)).to_contain_text("€55")
+    expect(shown(rome)).to_contain_text("€41")
+    expect(minimum).to_be_visible()
     assert requests == []
 
 
@@ -132,3 +159,4 @@ def test_empty_oneway_search_shows_a_status_and_hides_results(
 
     expect(page.get_by_role("status")).to_contain_text("No one-way flights found")
     expect(page.locator("#results")).to_be_hidden()
+    expect(submit_button(page)).to_be_visible()

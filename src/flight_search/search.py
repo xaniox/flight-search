@@ -21,6 +21,7 @@ from flight_search.airports import AirportInfo, CityGroup, build_city_groups
 from flight_search.candidates import Candidate, build_candidates, select_candidates
 from flight_search.combine import FlightOption, Itinerary
 from flight_search.config import SearchSettings
+from flight_search.coverage import CacheCoverage
 from flight_search.dates import DatePair, unique_dates
 from flight_search.detail import (
     OptionKey,
@@ -158,6 +159,7 @@ def run_search(
     progress: SearchProgress | None = None,
     cancel: Event | None = None,
     transport: LegTransport | None = None,
+    coverage: CacheCoverage | None = None,
 ) -> SearchResult:
     """Run discovery, select the shortlist and confirm it.
 
@@ -204,6 +206,7 @@ def run_search(
             city_airports=[city.codes for city in cities],
             cancel=cancel,
             transport=transport,
+            coverage=coverage,
         )
     finally:
         if progress:
@@ -245,6 +248,7 @@ def run_search(
                 singles=discovery.singles,
                 cancel=cancel,
                 transport=transport,
+                coverage=coverage,
             )
         finally:
             if progress:

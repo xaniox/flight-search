@@ -23,6 +23,7 @@ const labels = {
   empty: 'No flight',
   excluded: 'Excluded',
   failed: 'Request failed',
+  uncached: 'Not cached',
 };
 const variants = [
   { id: 'overview', label: 'Destinations × outbound' },

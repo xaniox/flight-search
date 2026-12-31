@@ -20,11 +20,13 @@ from flight_search.combine import (
     one_offer_per_flight,
 )
 from flight_search.config import SearchSettings
+from flight_search.coverage import CacheCoverage
 from flight_search.discover import SingleKey
 from flight_search.fallbacks import Fallbacks, read_only
 from flight_search.fli_api import RequestBudget
 from flight_search.leg_options import (
     Direction,
+    cache_gaps,
     cached_leg_options,
     check_cancelled,
     fetch_leg_options,
@@ -50,13 +52,15 @@ def fetch_options(
     fallbacks: Fallbacks | None = None,
     cancel: Event | None = None,
     transport: LegTransport | None = None,
+    coverage: CacheCoverage | None = None,
 ) -> list[FlightOption] | None:
     """The unfiltered options of ``airports``; a fetch of one airport buys
     from ``fallbacks`` when they may buy (ADR 0018).
 
     None while that airport's fallback stays open: Google answered it empty
     and no provider did, so a deep search asks it again (docs/behaviour.md,
-    Paid fallbacks).
+    Paid fallbacks). With ``coverage``, None while the cache leaves an airport
+    open.
     """
     started = monotonic()
     listed = ", ".join(airports)
@@ -75,8 +79,9 @@ def fetch_options(
         nonlocal source
         source = "Google"
 
+    query = LegQuery(origins, airports, day, direction, restrictions, settings)
     resolution = fetch_leg_options(
-        LegQuery(origins, airports, day, direction, restrictions, settings),
+        query,
         store=cache,
         budget=budget,
         fallbacks=fallbacks,
@@ -84,6 +89,7 @@ def fetch_options(
         cancel=cancel,
         before_acquire=announce,
         before_request=send,
+        coverage=coverage,
     )
     options = list(resolution.options)
     logger.debug(
@@ -95,8 +101,9 @@ def fetch_options(
         (monotonic() - started) * 1000,
         len(options),
     )
-    # Only a fetch that may buy stays open; the others never buy (ADR 0018).
-    if resolution.fallback_pending and fallbacks is not None and fallbacks.may_buy:
+    # A cache-only read stays open, and a fetch that may buy; the others never
+    # buy (ADR 0018).
+    if cache_gaps(query, resolution, fallbacks):
         return None
     return options
 
@@ -221,6 +228,7 @@ def confirm_options(
     singles: Mapping[SingleKey, Sequence[FlightOption]] | None = None,
     cancel: Event | None = None,
     transport: LegTransport | None = None,
+    coverage: CacheCoverage | None = None,
 ) -> dict[OptionKey, tuple[FlightOption, ...]]:
     """Fetch the complete, unfiltered options of every shortlisted candidate.
 
@@ -274,6 +282,7 @@ def confirm_options(
                     ),
                     cancel=cancel,
                     transport=transport,
+                    coverage=coverage,
                 )
                 if remaining
                 else []

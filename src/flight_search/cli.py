@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import signal
 import sys
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
@@ -15,6 +16,7 @@ from pathlib import Path
 from threading import Event
 from time import monotonic
 from typing import ClassVar
+from urllib.parse import urlsplit
 
 from rich.console import Console
 from rich.markup import escape
@@ -119,6 +121,13 @@ from flight_search.store import (
     parse_stale_after,
 )
 from flight_search.transport import ProviderError
+from flight_search.web_links import (
+    WebLink,
+    add_search_links,
+    comparison_url,
+    search_url,
+)
+from flight_search.windows import DepartureWindow, ReturnWindow
 
 logger = logging.getLogger(__name__)
 
@@ -622,6 +631,44 @@ def _add_quiet_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class WebAddress:
+    """The configured browser address and its exact hostname (ADR 0009)."""
+
+    url: str
+    host: str
+
+
+_HOST = re.compile(r"[a-z0-9][a-z0-9.-]*")
+_WEB_URL_ERROR = (
+    "--web-url (web_url) must be an HTTP address with a host and optional port."
+)
+
+
+def _web_address(value: str) -> WebAddress:
+    try:
+        address = urlsplit(value)
+        host, port = (address.hostname or "").lower(), address.port
+    except ValueError:
+        raise ValueError(_WEB_URL_ERROR) from None
+    authority = host if port is None else f"{host}:{port}"
+    # Only host and port: Flask trusts every subdomain of a host that starts
+    # with a dot, and the browser link appends its own query.
+    if not _HOST.fullmatch(host) or value.lower().removesuffix("/") != (
+        url := f"http://{authority}"
+    ):
+        raise ValueError(_WEB_URL_ERROR)
+    return WebAddress(url, host)
+
+
+def _add_web_url_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--web-url",
+        metavar="URL",
+        help="Address for opening results in the browser, including through a private forwarder.",
+    )
+
+
 # The file's destination keys apply wherever the destination options exist
 # (ADR 0016), so oneway takes them like roundtrip; of the other keys of
 # config.toml only these are its defaults (ADR 0007). Origins and every other
@@ -638,6 +685,7 @@ ONEWAY_CONFIG_KEYS = (
     "currency",
     "country",
     "language",
+    "web_url",
 )
 
 
@@ -698,6 +746,7 @@ def _add_oneway_parser(subparsers, settings: Settings) -> argparse.ArgumentParse
         oneway,
         verbose_help="Also print further flights of each city with full leg details.",
     )
+    _add_web_url_option(oneway)
     apply_defaults(settings, {"oneway": oneway})
     return oneway
 
@@ -874,6 +923,8 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         help="Log search phases and transport diagnostics to stderr (default: %(default)s).",
     )
 
+    for subparser in (roundtrip, compare, web):
+        _add_web_url_option(subparser)
     for subparser in (roundtrip, oneway, airports, compare):
         subparser.set_defaults(
             center=settings.home,
@@ -887,6 +938,7 @@ def _build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
         settings,
         {"roundtrip": roundtrip, "airports": airports, "compare-markets": compare},
     )
+    web.set_defaults(web_url=roundtrip.get_default("web_url"), usage_error=web.error)
     return parser
 
 
@@ -969,6 +1021,76 @@ def _build_settings(args) -> SearchSettings:
     )
 
 
+def _web_link_reason(
+    defaults: argparse.Namespace,
+    cache: FlightStore,
+    settings: SearchSettings,
+    *,
+    destination: DestinationChoice | None = None,
+) -> str | None:
+    """Whether the browser on this configuration can reproduce the CLI query."""
+    try:
+        browser_ttl = store.parse_cache_ttl(defaults.cache_ttl)
+    except DurationError:
+        return "The browser cache setting is invalid."
+    if not (cache.active and defaults.cache and browser_ttl):
+        return "The search and browser need an enabled cache."
+    browser_dir = defaults.cache_dir or store.default_data_dir()
+    if cache.path.parent.resolve() != browser_dir.resolve():
+        return "The browser uses a different cache directory."
+    browser_settings = _build_settings(defaults)
+    if settings.currency != browser_settings.currency:
+        return "The currency differs from the browser configuration."
+    if settings.country != browser_settings.country:
+        return "The market differs from the browser configuration."
+    if destination is None:
+        # A stored comparison is looked up by currency and market, not language.
+        return None
+    if cache.ttl > browser_ttl:
+        return "The browser reads answers of a shorter cache lifetime."
+    if settings.language != browser_settings.language:
+        return "The language differs from the browser configuration."
+    if destination.include_small != defaults.include_small:
+        return "The small-airport setting differs from the browser configuration."
+    if destination.exclude_codes != frozenset(_csv_tuple(defaults.exclude)):
+        return "The excluded airports differ from the browser configuration."
+    if destination.exclude_countries != frozenset(
+        _csv_tuple(defaults.exclude_countries)
+    ):
+        return "The excluded countries differ from the browser configuration."
+    return None
+
+
+def _search_web_link(
+    args,
+    cache: FlightStore,
+    settings: SearchSettings,
+    destination: DestinationChoice,
+    query: dict,
+    departure: DepartureWindow,
+    returning: ReturnWindow | None = None,
+) -> WebLink | None:
+    if args.web_url is None:
+        return None
+    reason = _web_link_reason(
+        args.browser_defaults, cache, settings, destination=destination
+    )
+    if reason is not None:
+        return WebLink(None, reason)
+    return WebLink(search_url(args.web_url.url, query, departure, returning))
+
+
+def _print_web_link(link: WebLink | None, console: Console) -> None:
+    if link is None:
+        return
+    if link.url is not None:
+        console.print(f"Open in browser: {escape(link.url)}", soft_wrap=True)
+    elif link.reason is not None:
+        console.print(
+            f"Browser link unavailable. {escape(link.reason)}", soft_wrap=True
+        )
+
+
 def _roundtrip_query(args) -> RoundtripQuery:
     return RoundtripQuery(
         start=args.start,
@@ -1048,10 +1170,10 @@ def _roundtrip_run(
     reporter = Reporter(console=error_console, quiet=args.quiet)
 
     airline_source = _airline_source(args)
-    query = _roundtrip_query(args)
+    query_spec = _roundtrip_query(args)
     try:
         plan = prepare_roundtrip(
-            query,
+            query_spec,
             today=date.today(),
             airport_loader=load_airports,
             warn_unknown_origins=True,
@@ -1206,7 +1328,8 @@ def _roundtrip_run(
             "Try a wider date range or region."
         )
         error_console.print(f"[bold red]No priced candidates.[/bold red] {explanation}")
-        return 1
+        if args.web_url is None:
+            return 1
 
     pool_size = max(args.top, 100) if args.best_per_city else args.top
     itineraries = result.itineraries()
@@ -1214,7 +1337,7 @@ def _roundtrip_run(
     logger.debug(
         "Ranked %d itineraries (kept %d for display)", len(itineraries), len(pool)
     )
-    if not pool:
+    if not pool and result.stats.candidates:
         explanation = (
             f"No detailed results matched the search with {airline_filter}. "
             "Try adjusting the airline filter or choosing another date range."
@@ -1224,11 +1347,12 @@ def _roundtrip_run(
         error_console.print(
             f"[bold red]No itineraries confirmed.[/bold red] {explanation}"
         )
-        return 1
+        if args.web_url is None:
+            return 1
 
     attach_links(pool, settings)
     displayed = pool[: args.top]
-    if args.compare_roundtrip:
+    if pool and args.compare_roundtrip:
         update = reporter.start("Pricing round-trips", len(displayed))
         try:
             add_roundtrip_comparison(
@@ -1306,13 +1430,24 @@ def _roundtrip_run(
         failed=failures,
         windows=windows,
     )
+    web_link = _search_web_link(
+        args,
+        cache,
+        settings,
+        query_spec.destination,
+        query,
+        depart_window,
+        return_window,
+    )
+    if web_link is not None:
+        add_search_links(payload, web_link)
 
     if args.output and not _write_output(payload, args.output, error_console):
         return 2
 
     if args.format == "json":
         dump_json(payload, console)
-    else:
+    elif pool:
         query_lines = [
             (
                 f"{len(destinations)} airports · {len(cities)} cities · "
@@ -1333,6 +1468,8 @@ def _roundtrip_run(
         )
         if args.best_per_city:
             render_best_per_city(pool, console=console)
+    if args.format == "text":
+        _print_web_link(web_link, console)
 
     logger.debug(
         "Finished in %.0f ms · results shown: %d · requests: %d · cache: %d hits, "
@@ -1345,7 +1482,7 @@ def _roundtrip_run(
         cache.stats.writes,
         len(failures),
     )
-    return 0
+    return 0 if pool else 1
 
 
 def _oneway_query(args) -> OnewayQuery:
@@ -1478,8 +1615,9 @@ def _oneway_run(
     reporter = Reporter(console=error_console, quiet=args.quiet)
 
     try:
+        query_spec = _oneway_query(args)
         plan = prepare_oneway(
-            _oneway_query(args),
+            query_spec,
             today=date.today(),
             airport_loader=load_airports,
             airline_source=_airline_source(args),
@@ -1602,7 +1740,8 @@ def _oneway_run(
         error_console.print(
             f"[bold red]No one-way flights found.[/bold red] {explanation}"
         )
-        return 1
+        if args.web_url is None:
+            return 1
 
     shown = list(result.cities[: args.top])
     cities = build_city_groups(plan.destinations)
@@ -1637,13 +1776,18 @@ def _oneway_run(
         failed=failed,
         windows={"departure": plan.window.label()},
     )
+    web_link = _search_web_link(
+        args, cache, plan.settings, query_spec.destination, query, plan.window
+    )
+    if web_link is not None:
+        add_search_links(payload, web_link)
 
     if args.output and not _write_output(payload, args.output, error_console):
         return 2
 
     if args.format == "json":
         dump_json(payload, console)
-    else:
+    elif shown:
         render_oneway(
             shown,
             settings=plan.settings,
@@ -1657,6 +1801,8 @@ def _oneway_run(
             stale=store.stale_check(stale_after),
             verbose=args.verbose,
         )
+    if args.format == "text":
+        _print_web_link(web_link, console)
 
     logger.debug(
         "Finished in %.0f ms · cities shown: %d · requests: %d · cache: %d hits, "
@@ -1669,7 +1815,7 @@ def _oneway_run(
         cache.stats.writes,
         len(failed),
     )
-    return 0
+    return 0 if shown else 1
 
 
 def _provider_settings(args, settings: Settings) -> dict[str, ProviderSettings]:
@@ -1719,24 +1865,11 @@ def _run_airports(args) -> int:
 CONFIGURED_COMMANDS = (*DESTINATION_COMMANDS, "web", "compare-markets")
 
 
-def _run_web(
-    parser: argparse.ArgumentParser,
-    port: int,
-    providers: Mapping[str, ProviderSettings],
-    config_file: Path | None,
-) -> int:
-    from waitress import serve
-
-    from flight_search.web import create_app
-
-    if not 1 <= port <= 65535:
-        parser.error("--port must be between 1 and 65535")
-
+def _browser_defaults(parser: argparse.ArgumentParser) -> argparse.Namespace:
+    # The browser takes the roundtrip defaults (ADR 0007). Its initial dates
+    # cover fourteen days and roll daily.
     today = date.today()
-    # The form's defaults come from parsing a synthetic roundtrip command, so
-    # config.toml and the CLI defaults apply exactly as on the command line
-    # (ADR 0007); the dates are today plus two weeks and roll daily.
-    defaults = parser.parse_args(
+    return parser.parse_args(
         [
             "roundtrip",
             "--start",
@@ -1745,6 +1878,24 @@ def _run_web(
             (today + timedelta(days=13)).isoformat(),
         ]
     )
+
+
+def _run_web(
+    parser: argparse.ArgumentParser,
+    port: int,
+    providers: Mapping[str, ProviderSettings],
+    config_file: Path | None,
+    *,
+    web_address: WebAddress | None,
+) -> int:
+    from waitress import serve
+
+    from flight_search.web import create_app
+
+    if not 1 <= port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+
+    defaults = _browser_defaults(parser)
     # The form may open without a destination, so only a conflict or an
     # unknown region stops the start.
     if _dest_conflict(defaults):
@@ -1766,12 +1917,16 @@ def _run_web(
             # Paid fallbacks).
             providers=providers,
             config_file=config_file,
+            web_host=web_address.host if web_address else None,
         )
     except DurationError as exc:
         # The message names the config key, the only way into the server.
         parser.error(str(exc))
-    Console().print(f"Open http://127.0.0.1:{port} in your browser.")
-    # Loopback only: a personal tool with the user's config and cache (ADR 0009).
+    console = Console()
+    console.print(f"Open http://127.0.0.1:{port} in your browser.")
+    if web_address is not None:
+        console.print(f"Configured browser address: {escape(web_address.url)}")
+    # A configured host only changes which requests the app answers (ADR 0009).
     # A page load fetches its modules one by one (ADR 0011) while /api/status
     # waits for the providers' balances; more threads than the browser's six
     # connections keep those requests from queueing.
@@ -1807,8 +1962,12 @@ def _comparison_interrupts(cancel: Event) -> Generator[None]:
             signal.signal(handler, original)
 
 
-def _show_market_comparison(payload: dict, args, *, stderr: Console) -> int:
+def _show_market_comparison(
+    payload: dict, args, *, stderr: Console, web_link: WebLink | None = None
+) -> int:
     summary = market_comparison_payload(payload)
+    if web_link is not None:
+        summary = {**summary, **web_link.fields()}
     if args.output and not _write_output(summary, args.output, stderr):
         return 2
     console = Console()
@@ -1816,6 +1975,7 @@ def _show_market_comparison(payload: dict, args, *, stderr: Console) -> int:
         dump_json(summary, console)
     else:
         render_market_comparison(payload, console)
+        _print_web_link(web_link, console)
         if error := payload.get("error"):
             stderr.print(escape(error))
     status = payload.get("status")
@@ -1842,6 +2002,17 @@ def _run_market_comparison(args) -> int:
     except (ValueError, StoreError, OverflowError) as exc:
         stderr.print(escape(str(exc)))
         return 2
+
+    def browser_link() -> WebLink | None:
+        if args.web_url is None:
+            return None
+        reason = _web_link_reason(args.browser_defaults, history, settings)
+        if reason is not None:
+            return WebLink(None, reason)
+        return WebLink(
+            comparison_url(args.web_url.url, outbound_id, return_id, settings)
+        )
+
     try:
         if args.stored:
             stored = market_history.stored_comparison_by_id(
@@ -1850,7 +2021,9 @@ def _run_market_comparison(args) -> int:
             if stored is None:
                 stderr.print("No stored comparison for these flights.")
                 return 1
-            return _show_market_comparison(stored, args, stderr=stderr)
+            return _show_market_comparison(
+                stored, args, stderr=stderr, web_link=browser_link()
+            )
         outbound = market_history.cached_flight(history, outbound_id, settings)
         returning = (
             market_history.cached_flight(history, return_id, settings)
@@ -1905,6 +2078,7 @@ def _run_market_comparison(args) -> int:
             return 2
         cancel = Event()
         reporter = Reporter(console=stderr, quiet=args.quiet)
+        web_link = None
         with comparison_slot(history), _comparison_interrupts(cancel):
             try:
                 outcome = run_market_comparison(
@@ -1922,7 +2096,15 @@ def _run_market_comparison(args) -> int:
                 )
             finally:
                 reporter.stop()
-        return _show_market_comparison(outcome.payload, args, stderr=stderr)
+            payload = outcome.payload
+            if (
+                outcome.status == "done"
+                and payload.get("winner")
+                and not payload.get("shopping_error")
+                and payload.get("history_save_failed") is False
+            ):
+                web_link = browser_link()
+        return _show_market_comparison(payload, args, stderr=stderr, web_link=web_link)
     except (StoreError, ComparisonBusy) as exc:
         stderr.print(escape(str(exc)))
         return 2
@@ -1942,9 +2124,22 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as exc:
         _build_parser().error(str(exc))
     args = parser.parse_args(argv)
+    if getattr(args, "web_url", None) is not None:
+        try:
+            args.web_url = _web_address(args.web_url)
+        except ValueError as exc:
+            args.usage_error(str(exc))
+        if args.command != "web":
+            args.browser_defaults = _browser_defaults(parser)
     if args.command == "web":
         with _debug_logging(args.debug):
-            return _run_web(parser, args.port, settings.providers, settings.path)
+            return _run_web(
+                parser,
+                args.port,
+                settings.providers,
+                settings.path,
+                web_address=args.web_url,
+            )
     if args.command in DESTINATION_COMMANDS:
         _check_destination(args)
     if args.command in ("roundtrip", "oneway"):

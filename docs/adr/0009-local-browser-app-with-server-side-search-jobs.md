@@ -5,20 +5,18 @@
 ## Context
 
 A search takes from seconds to minutes and sends many requests to Google
-Flights. The browser front end ([Browser](../behaviour.md#browser)) serves
-one user on one machine and reuses the Python search core (ADR 0006). It
-must show progress, allow cancelling, and add deep searches for single
-cities to a finished result. Routes are in
-[docs/architecture.md](../architecture.md).
+Flights. The [browser](../behaviour.md#browser) uses the Python search core
+(ADR 0006) for one user or a small group on a private network. It needs
+progress, cancellation and deep searches of individual cities.
 
 ## Decision
 
 - **Flask on Waitress, loopback only, no authentication.** The app is served
-  on loopback, accepts only the hosts `localhost` and `127.0.0.1`, limits
-  the request size, and every POST route rejects a request whose `Origin`
-  header names another origin; a request without `Origin` passes, as
-  browsers send one with every cross-origin POST. One process with plain
-  routes is testable in-process with the Flask test client.
+  on loopback and trusts `localhost`, `127.0.0.1` and the optional exact
+  DNS name or IPv4 address of a forwarder on the same machine. The app
+  limits request size and rejects every POST with a foreign `Origin`.
+  A request without `Origin` passes. Plain routes are testable in-process
+  with the Flask test client.
 - **Searches are background jobs the browser polls.** Starting a search
   validates, plans and starts a thread; the browser polls full snapshots
   (ADR 0010), which survive lost answers without connection handling.
@@ -43,13 +41,17 @@ cities to a finished result. Routes are in
 - **Keep only the last runs.** An open tab could lose its run.
 - **Client-only cancel** (stop polling). The server would keep sending
   requests.
-- **Shared multi-user server.** Would need auth and state isolation.
+- **Listening on the network.** A wrong configuration on a public host
+  could expose the app without a login.
+- **User accounts.** They require authentication and state isolation. Users
+  of the private network share configuration and cache.
 
 ## Consequences
 
 - Security rests on loopback, trusted hosts and the same-origin check; a
-  local non-browser client without `Origin` is let through. The app must
-  never bind to a public interface.
+  local non-browser client without `Origin` is let through. The forwarder
+  must admit only the intended private network. Everyone it admits can
+  search and see the results.
 - Memory grows with each search until restart.
 - Thread, lock and registry ownership stays in the browser adapter, not in
   the core (ADR 0006).

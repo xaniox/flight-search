@@ -154,6 +154,7 @@ def create_search_resources(
     cache_enabled: bool,
     request_limit: int | None,
     max_age: timedelta | None = None,
+    read_only: bool = False,
 ) -> tuple[FlightStore, RequestBudget]:
     """The store and the request budget of one job.
 
@@ -167,6 +168,7 @@ def create_search_resources(
         cache_dir or default_data_dir(),
         ttl=ttl if max_age is None else min(ttl, max_age),
         enabled=cache_enabled,
+        read_only=read_only,
     )
     return store, RequestBudget(request_limit)
 

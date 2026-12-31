@@ -21,6 +21,7 @@ from flight_search.transport import LegTransport
 if TYPE_CHECKING:
     # store imports this module for Direction and flight_airports; fallbacks
     # imports it for check_cancelled.
+    from flight_search.coverage import CacheCoverage
     from flight_search.fallbacks import Fallbacks
     from flight_search.store import FlightStore, LegQuery, Provider, StoredFetch
 
@@ -62,7 +63,8 @@ class LegResolution:
     """What the cache answers for a leg query and what still needs a request.
 
     ``rest`` names the trip destinations a request would still have to ask;
-    after ``fetch_leg_options`` it is empty. ``fallback_pending``: the query
+    after ``fetch_leg_options`` without ``coverage`` it is empty.
+    ``fallback_pending``: the query
     has one trip destination, no entry of it has flights, and an active
     provider was not asked yet; always False without fallbacks. While the
     destination is in ``rest``, it tells what holds once Google answers it
@@ -252,6 +254,15 @@ def cached_leg_options(
     return list(resolution.options)
 
 
+def cache_gaps(
+    query: LegQuery, resolution: LegResolution, fallbacks: Fallbacks | None
+) -> tuple[str, ...]:
+    """The trip destinations a search would still ask Google or a provider for."""
+    if resolution.fallback_pending and fallbacks and fallbacks.may_buy:
+        return query.trip_destinations
+    return resolution.rest
+
+
 def fetch_leg_options(
     query: LegQuery,
     *,
@@ -262,6 +273,7 @@ def fetch_leg_options(
     cancel: Event | None = None,
     before_acquire: Callable[[], None] | None = None,
     before_request: Callable[[], None] | None = None,
+    coverage: CacheCoverage | None = None,
 ) -> LegResolution:
     """Return what the cache answers for ``query`` and fetch only the rest.
 
@@ -274,9 +286,15 @@ def fetch_leg_options(
     Only for one trip destination Google answered empty, and only when
     ``fallbacks`` may buy, are its providers asked (ADR 0018); a paid request
     runs neither hook nor charges the budget.
+
+    With ``coverage`` it reads only the cache: it records there what stays
+    open and neither counts, fetches nor buys.
     """
     check_cancelled(cancel)
     resolution = resolve(query, store, fallbacks)
+    if coverage is not None:
+        coverage.record(query, cache_gaps(query, resolution, fallbacks))
+        return resolution
     store.count(hit=not resolution.rest)
     options = resolution.options
     if resolution.rest:

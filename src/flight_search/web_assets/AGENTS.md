@@ -10,7 +10,9 @@ Rules for the browser code in this folder, in addition to the root
   Playwright tests find elements by role and name. A `data-testid` only marks
   what no name for a user fits, such as a price.
 - Selectable matrix cells are buttons in the normal tab order, with
-  `aria-pressed` when selected; no roving tabindex, no native radios.
+  `aria-pressed`; no roving tabindex, no native radios.
+- `aria-pressed` and the check mark a flight the address names
+  (`store.isChecked`); `aria-current` marks one the page only shows.
 - Style controls through the app's classes (`outline`, `check`, `check-box`),
   not through container or element selectors such as `.price-matrix > button`.
 - `--red` marks errors and `--amber` warnings; do not reuse one for the other.

@@ -3,7 +3,7 @@ the combination panel.
 
 Both columns list the same compact card, a toggle button
 with ``aria-pressed``. The return column sticks while the
-outbound flights scroll; at its bottom the chosen
+outbound flights scroll; above its list the shown
 outbound and return flight form the combination ``#combination``, named by
 the pair of their ids. Below 700 px of
 window height the panel leaves out its segment lines.
@@ -34,12 +34,14 @@ from results_page import (
     PRICE,
     RETURN_FLIGHTS,
     area,
+    checked,
     city_group,
     combination,
     link,
     money,
     price_parts,
     run_data,
+    shown,
     stop_label,
     visible_segment_lines,
 )
@@ -69,8 +71,12 @@ def scroll_into_the_outbounds(page: Page) -> float:
 def test_a_chosen_outbound_and_return_form_the_combination(page: Page, app_url: str):
     """The line above the return flights names day and time of the chosen
     outbound flight; the combination shows price, stops and the links of both
-    chosen flights."""
+    chosen flights. The page shows a pair from the start, but only a flight the
+    user chose has a check."""
     open_outbound_first(page, app_url)
+    picker = page.locator("#picker")
+    expect(shown(picker)).to_have_count(2)
+    expect(checked(picker)).to_have_count(0)
     outbound = outbound_cards_in(city_group(page, OUTBOUND_FLIGHTS, "Rome")).nth(1)
     # Like `Fri 24 Mar · 18:40 – 20:35`.
     day, times = outbound.locator("strong").inner_text().split(" · ")
@@ -78,6 +84,8 @@ def test_a_chosen_outbound_and_return_form_the_combination(page: Page, app_url: 
     outbound.click()
 
     expect(outbound).to_have_attribute("aria-pressed", "true")
+    expect(checked(picker)).to_have_count(1)
+    expect(shown(picker)).to_have_count(2)
     context = page.locator("#selected-context")
     expect(context).to_contain_text(day)
     expect(context).to_contain_text(times[:5])
@@ -91,6 +99,7 @@ def test_a_chosen_outbound_and_return_form_the_combination(page: Page, app_url: 
     second.click()
 
     expect(second).to_have_attribute("aria-pressed", "true")
+    expect(checked(picker)).to_have_count(2)
     data = run_data(page)
     outbound_id, return_id = chosen_pair(page)
     departure = data["options"][outbound_id]["departure"]
@@ -146,7 +155,9 @@ def test_the_chosen_return_stays_with_another_outbound_that_offers_it(
 
     expect(target).to_have_attribute("aria-pressed", "true")
     assert run_data(page)["selected"] == other
-    expect(return_cards(page).nth(1)).to_have_attribute("aria-pressed", "true")
+    # Shown further on, but the address names only the new outbound flight.
+    expect(return_cards(page).nth(1)).to_have_attribute("aria-current", "true")
+    expect(return_cards(page).nth(1)).to_have_attribute("aria-pressed", "false")
     assert chosen_pair(page) == (other, chosen)
 
 
@@ -170,10 +181,10 @@ def test_the_return_column_stays_in_view_while_scrolling_the_outbounds(
     assert in_viewport(bounds(panel), DESKTOP), bounds(panel)
     for which in ("outbound", "return", "round"):
         assert in_viewport(bounds(link(panel, which)), DESKTOP)
-    # The combination follows the list of return flights in the column.
+    # The list of return flights follows the combination in the column.
     assert page.evaluate(
-        """() => Boolean(document.querySelector('#returns')
-            .compareDocumentPosition(document.querySelector('#combination'))
+        """() => Boolean(document.querySelector('#combination')
+            .compareDocumentPosition(document.querySelector('#returns'))
             & Node.DOCUMENT_POSITION_FOLLOWING)"""
     )
 

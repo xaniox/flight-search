@@ -23,6 +23,15 @@ const months = [
 
 export const countryName = (code) => countryNames.of(code);
 
+export const cabinOptions = [
+  { value: 'ECONOMY', label: 'Economy' },
+  { value: 'PREMIUM_ECONOMY', label: 'Premium Economy' },
+  { value: 'BUSINESS', label: 'Business' },
+  { value: 'FIRST', label: 'First' },
+];
+export const cabinLabel = (value) =>
+  cabinOptions.find((option) => option.value === value?.toUpperCase())?.label;
+
 // A whole amount has no cents, any other shows two decimals: €293, €293.50.
 export function money(value, currency) {
   const cents = Math.round(value * 100) % 100 !== 0;

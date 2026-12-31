@@ -76,6 +76,13 @@ links per direction and leg. A result whose price is
 [stale](#requests-failures-and-diagnostics) says `stale price`; a round trip
 counts the older fetch of its two flights.
 
+With [`web_url`](#browser) set, both search commands print a browser link
+even when the search finds no flights. JSON includes a `web_url` for the
+search and for each flight or pair. If the browser cannot reproduce the
+search, the search-level `web_url` is null, `web_url_reason` explains why and
+the flights have no link. Saved market comparisons can also be opened from
+their CLI output.
+
 ## One-way search
 
 `oneway` searches one-way flights from any airports, for example onward
@@ -158,11 +165,14 @@ at one credit per search; SerpApi charges an empty answer too
 ## Browser
 
 `flight-search web` serves the app on a local port (`--port`). It uses the
-defaults, configuration and cache of the command line. The server listens on
-`127.0.0.1` only, answers only the host names `localhost` and `127.0.0.1`,
-and refuses to start or cancel a job for a page of another origin, so other
-machines and other websites cannot spend your requests
-([ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md)).
+defaults, configuration and cache of the command line. It listens on
+`127.0.0.1` and refuses to start or cancel a job from a page at another origin.
+By default it answers the host names `localhost` and `127.0.0.1`.
+Set `--web-url` or `web_url` in the configuration to also accept the exact
+host of a private forwarder such as Tailscale Serve. Use an HTTP address
+with a DNS name or IPv4 address and an optional port. A trailing slash is
+allowed. The forwarder's port is independent of `--port`.
+See [ADR 0009](adr/0009-local-browser-app-with-server-side-search-jobs.md).
 
 ### Form and link
 
@@ -170,9 +180,12 @@ machines and other websites cannot spend your requests
   **Airports** adds airports like `--add-dest`, each fetched alone per day
   and direction.
 - The address bar mirrors the form as a link with the snake_case names of the
-  CLI options. An opened link fills the form but does not search. A field the
-  link leaves out does not take your configured default
+  CLI options. Opening or reloading a link fills the form and shows what
+  the cache answers, with a notice for missing answers. A field the link
+  leaves out does not take your configured default
   ([ADR 0007](adr/0007-cli-option-names-are-the-one-field-vocabulary.md)).
+  Use **Search flights** to ask providers. An explicitly chosen flight can be
+  shared in the link.
 - Each mode keeps its own form across reloads and server restarts at the same
   address and port.
 - The form predicts the Google requests of the search, counting only what the
@@ -285,8 +298,8 @@ The config file `~/.config/flight-search/config.toml` (or
   `add_dest`, `exclude`, `exclude_countries` and `include_small`, and
   `airlines`, `allow_codeshare`, `max_requests`, the cache keys
   `cache_dir`, `cache_ttl`, `stale_after` and `cache`, and the market keys
-  `currency`, `country` and `language`, plus the file's regions and `home`;
-  `home_airports` does not apply.
+  `currency`, `country` and `language`. It also takes `web_url`, the file's
+  regions and `home`. `home_airports` does not apply.
 - `compare-markets` takes every key named like one of its options, among them
   `adults` and `cabin`.
 - The browser server takes the defaults of its form from the keys of
