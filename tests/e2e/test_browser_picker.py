@@ -162,6 +162,7 @@ def test_escape_clears_the_search_text_first_and_closes_the_list_second(
 
 @pytest.mark.parametrize("leave", ["Tab", "outside click"])
 def test_leaving_the_field_closes_the_list(page: Page, app_url: str, leave: str):
+    page.set_viewport_size({"width": 1000, "height": 750})
     open_app(page, app_url)
     box = combobox(page, "Origins")
     box.click(timeout=5000)
@@ -169,7 +170,7 @@ def test_leaving_the_field_closes_the_list(page: Page, app_url: str, leave: str)
 
     if leave == "Tab":
         box.press("Tab")
-        expect(page.get_by_label("Start", exact=True)).to_be_focused()
+        expect(combobox(page, "Destinations")).to_be_focused()
     else:
         page.get_by_role("heading", name="Flight search", exact=True).click()
 

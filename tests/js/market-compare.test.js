@@ -15,11 +15,15 @@ import {
   closeMarketCompare,
   createStore,
   currentRun,
+  emptyForm,
   openMarketCompare,
   reopenMarketCompare,
+  saveForm,
+  searchFields,
   setMarketCompareAdults,
   setMarketCompareThorough,
   startMarketCompare,
+  switchMode,
   comparisonInTheWay,
 } from '../../src/flight_search/web_assets/store.js';
 import {
@@ -32,6 +36,7 @@ import {
   runState,
   searched,
   serveRun,
+  writtenAddress,
 } from './fakes.js';
 
 // The market comparison: its result and its progress, then its dialog.
@@ -170,6 +175,11 @@ test('a result without a cheaper market or without an own price says so', () => 
   assert.equal(resultView(compared(own)).notice, 'No cheaper market found');
 
   const unpriced = { ...own, status: 'not_seen', best_total: null };
+  // A market nobody asked could still be cheaper.
+  for (const cut of [{ status: 'cancelled' }, { shopping_error: 'aborted' }])
+    for (const market of [own, unpriced])
+      assert.equal(resultView({ ...compared(market), ...cut }).notice, null);
+
   const view = resultView(compared(cheaper, unpriced));
   assert.equal(view.notice, 'No price for Germany. Savings are unavailable.');
   assert.equal(view.own, null);
@@ -453,6 +463,10 @@ test('the notice of an ended comparison says what its dialog says', () => {
     told(null, { ...own, best_total: null }),
     'no market with a price',
   );
+  assert.equal(
+    winnerText({ ...compared(own), winner: 'DE', shopping_error: 'aborted' }),
+    'not all markets were checked',
+  );
 });
 
 // The dialog of a comparison, opened from a card or from the notice of the
@@ -576,6 +590,41 @@ for (const [fields, target] of [
     closeMarketCompare(store);
     await openMarketCompare(store, fields);
     assert.equal(openDialog(store).thorough, true);
+  });
+}
+
+// After the dialog closes, the address names its flight only beside the search
+// that found it: a link with another search could not show the flight.
+const editForm = (store) => {
+  store.forms.roundtrip.adults = '3';
+  saveForm(store);
+};
+const showOneway = (store) => switchMode(store, 'oneway');
+for (const [name, { before = () => {}, after = () => {} }, flight] of [
+  ['of the unchanged search', {}, 'row'],
+  ['after the form was edited', { before: editForm }, null],
+  ['before a switch to the other mode', { after: showOneway }, null],
+]) {
+  test(`closing the dialog ${name} ${flight ? 'keeps the' : 'leaves no'} flight in the address`, async (t) => {
+    const address = writtenAddress(t);
+    serveRun(t);
+    const store = createStore();
+    for (const mode of ['roundtrip', 'oneway'])
+      store.forms[mode] = { ...emptyForm(), adults: '1', start: '2027-03-20' };
+    const fields = searchFields(store.forms.roundtrip, 'roundtrip');
+    await searched(store, result(1, 'Rome'), 'aaaa', fields);
+
+    before(store);
+    await openMarketCompare(store, { ...PAIR, mode: 'roundtrip' });
+    assert.equal(address().get('flight'), 'row');
+    assert.equal(address().get('compare'), 'true');
+    closeMarketCompare(store);
+    after(store);
+
+    assert.equal(address().get('compare'), null);
+    assert.equal(address().get('mode'), store.mode);
+    assert.equal(address().get('adults'), store.forms[store.mode].adults);
+    assert.equal(address().get('flight'), flight);
   });
 }
 

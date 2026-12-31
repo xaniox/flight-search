@@ -14,15 +14,21 @@ import {
   searchFields,
   submitSearch,
 } from '../../src/flight_search/web_assets/store.js';
-import { held } from './fakes.js';
+import { held, writtenAddress } from './fakes.js';
 
 // The form as a link, in storage, in the address and in the request. The
 // shareable link and the saved form share one query, `?mode=<mode>&` plus the
 // fields under the names of the CLI options in snake_case, lists separated by
-// commas, empty fields left out. The destination is the three lists region,
+// commas, empty fields left out. Blank travel settings stay in it, because a
+// missing one means the CLI default. The destination is the three lists region,
 // countries and dest.
 
+const LINK_DEFAULTS = { adults: '1', max_stops: 'ANY', cabin: 'ECONOMY' };
+const TRAVEL_FIELDS = { adults: '3', max_stops: '0', cabin: 'BUSINESS' };
+
 const DEFAULTS = {
+  ...TRAVEL_FIELDS,
+  linkSettings: LINK_DEFAULTS,
   origin: ['FRA', 'STR'],
   region: ['europe'],
   countries: [],
@@ -92,15 +98,16 @@ function opened(search, saved = {}) {
 
 const SHARED =
   '&region=europe&countries=IT&dest=ATH&airlines=A3,LH&depart_days=thu,fri';
+const TRAVEL_QUERY = new URLSearchParams(TRAVEL_FIELDS).toString();
 const LINKS = {
   roundtrip:
     '?mode=roundtrip&origin=BCN,FRA&start=2026-12-05&end=2026-12-21' +
-    `${SHARED}&return_days=mon,sun&min_nights=1&max_nights=4` +
+    `${SHARED}&return_days=mon,sun&min_nights=1&max_nights=4&${TRAVEL_QUERY}` +
     '&depart_after=07:30&depart_before=20:00&return_depart_after=15:35' +
     '&return_arrive_before=22:00&allow_codeshare=true',
   oneway:
     '?mode=oneway&origin=BCN,FRA&start=2026-12-05&end=2026-12-21' +
-    `${SHARED}&depart_after=07:30&depart_before=20:00&allow_codeshare=true`,
+    `${SHARED}&${TRAVEL_QUERY}&depart_after=07:30&depart_before=20:00&allow_codeshare=true`,
 };
 
 test('a link fills every field and goes before the saved form', () => {
@@ -111,6 +118,7 @@ test('a link fills every field and goes before the saved form', () => {
   assert.deepEqual(
     { ...form },
     {
+      ...TRAVEL_FIELDS,
       origin: ['BCN', 'FRA'],
       start: '2026-12-05',
       end: '2026-12-21',
@@ -151,18 +159,31 @@ test('a one-way link leaves the fields of a round trip out', () => {
   assert.equal(formLink(opened(LINKS.roundtrip), 'oneway'), LINKS.oneway);
 });
 
-test('a field missing in a link or saved form is empty, not the default, and an unknown one is ignored', () => {
+test('a link or saved form fills omitted travel settings from the built-in defaults and ignores unknown fields', () => {
   const query =
     'mode=roundtrip&origin=BCN&max_nights=4&allow_codeshare=false&watchlist=1';
 
   for (const form of [opened(`?${query}`), restored({ roundtrip: query })])
     assert.deepEqual(
       { ...form },
-      { ...emptyForm(), origin: ['BCN'], max_nights: '4' },
+      { ...emptyForm(), ...LINK_DEFAULTS, origin: ['BCN'], max_nights: '4' },
     );
   const { allow_codeshare, ...others } = emptyForm();
   assert.equal(allow_codeshare, false);
   assert.ok(Object.values(others).every((value) => !value.length));
+});
+
+test('a link keeps explicit blank travel settings for field validation', () => {
+  const query = 'mode=roundtrip&origin=BCN&adults=&max_stops=&cabin=';
+  const form = opened(`?${query}`);
+  const request = searchFields(form);
+  const reopened = opened(formLink(form, 'roundtrip'));
+
+  for (const field of Object.keys(LINK_DEFAULTS)) {
+    assert.equal(form[field], '');
+    assert.equal(request[field], '');
+    assert.equal(reopened[field], '');
+  }
 });
 
 test('an address without a valid mode is no link', () => {
@@ -177,6 +198,7 @@ test('without a saved form, or with one that is no form, the form takes the defa
     assert.deepEqual(
       { ...restored(saved) },
       {
+        ...TRAVEL_FIELDS,
         origin: ['FRA', 'STR'],
         start: '2026-12-04',
         end: '2026-12-20',
@@ -202,10 +224,10 @@ test('without a saved form, or with one that is no form, the form takes the defa
 // searching the rest unseen (ADR 0016 decision 5): an origin, a country, a
 // destination airport, an airline. These codes restore upper-cased and
 // trimmed, as server and CLI read them. An unknown region drops.
-test('a link or saved form keeps unknown codes upper-cased but drops unknown regions', () => {
+test('a link or saved form reads codes in any case, keeps unknown ones and drops unknown regions', () => {
   const query =
     'mode=oneway&origin=XXX,fra&region=europe,nowhere&countries=ZZ, it' +
-    '&dest=qqq&airlines=xx,lh';
+    '&dest=qqq&airlines=xx,lh&cabin=business';
 
   for (const form of [
     opened(`?${query}`),
@@ -216,6 +238,7 @@ test('a link or saved form keeps unknown codes upper-cased but drops unknown reg
     assert.deepEqual(form.countries, ['ZZ', 'IT']);
     assert.deepEqual(form.dest, ['QQQ']);
     assert.deepEqual(form.airlines, ['XX', 'LH']);
+    assert.equal(form.cabin, 'BUSINESS');
   }
 });
 
@@ -244,15 +267,7 @@ test('a linked or saved time is completed, and an invalid one dropped', () => {
 for (const refused of [false, true]) {
   test(`Search flights writes the address anew${refused ? ' once the browser takes the refused update' : ''}`, (t) => {
     let refusing = refused;
-    let address = '?mode=roundtrip&start=2020-01-01';
-    // Node has no `history` a mock could replace.
-    globalThis.history = {
-      replaceState(state, title, url) {
-        if (refusing) throw new Error('SecurityError: too many calls');
-        address = url;
-      },
-    };
-    t.after(() => delete globalThis.history);
+    const address = writtenAddress(t, () => refusing);
     t.mock.method(globalThis, 'fetch', () => held().response);
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const store = createStore();
@@ -263,12 +278,14 @@ for (const refused of [false, true]) {
     refusing = false;
     t.mock.timers.tick(refused ? 10_000 : 0);
 
-    assert.equal(address, formLink(store.forms.roundtrip, 'roundtrip'));
+    const link = formLink(store.forms.roundtrip, 'roundtrip');
+    assert.deepEqual(address(), new URLSearchParams(link));
   });
 }
 
 test('the request body names every field, an empty one as an empty list or null', () => {
   const body = {
+    ...LINK_DEFAULTS,
     start: '2026-12-05',
     end: '2026-12-21',
     origin: ['BCN'],

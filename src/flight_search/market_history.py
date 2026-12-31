@@ -26,6 +26,7 @@ from flight_search.market_compare import (
     comparison_payload,
     departure_hour_restriction,
     matches_physical,
+    target_for_flights,
     winner_code,
 )
 from flight_search.store import (
@@ -197,44 +198,117 @@ def stored_comparison(
     for head in history.market_rows(
         "market_comparisons",
         **_route(target),
-        adults=settings.adults,
-        cabin=settings.cabin,
-        country=settings.country,
-        currency=settings.currency,
-        min_format=MIN_READABLE_FORMAT,
+        **_selection(settings),
     ):
         try:
             if not _same_flights(target, head):
                 continue
             results = _stored_results(history, head["id"], settings.currency)
         except ValueError as exc:
-            cause = type(exc).__name__
-            logger.debug("Unreadable market comparison %d: %s", head["id"], cause)
+            _log_unreadable(head, exc)
             continue
         if winner_code(results) is None:
             continue
-        payload = comparison_payload(
-            target,
-            results,
-            settings,
-            status="done",
-            finished_at=datetime.fromtimestamp(head["finished_at"], UTC),
-            passes=2 if head["thorough"] else 1,
-            error=head["error"],
-            vendor_error=head["vendor_error"],
-        )
-        return {**payload, "stored_at": payload["checked_at"]}
+        return _stored_payload(head, target, results, settings)
     return None
+
+
+def _log_unreadable(head: sqlite3.Row, exc: ValueError) -> None:
+    cause = type(exc).__name__
+    logger.debug("Unreadable market comparison %d: %s", head["id"], cause)
+
+
+def _selection(settings: SearchSettings) -> dict:
+    return {
+        "adults": settings.adults,
+        "cabin": settings.cabin,
+        "country": settings.country,
+        "currency": settings.currency,
+        "min_format": MIN_READABLE_FORMAT,
+    }
+
+
+def _id_day(flight_id: str) -> str:
+    return flight_id.split("@", 1)[1][:10]
+
+
+def cached_flight(
+    history: FlightStore, flight_id: str, settings: SearchSettings
+) -> FlightOption | None:
+    for row in history.market_rows(
+        "flight_options_on", day=_id_day(flight_id), **_selection(settings)
+    ):
+        try:
+            option = OPTION_ADAPTER.validate_json(row["payload"])
+        except ValueError:
+            continue
+        if option.identity == flight_id:
+            return option
+    return None
+
+
+def stored_comparison_by_id(
+    history: FlightStore,
+    outbound_id: str,
+    return_id: str | None,
+    settings: SearchSettings,
+) -> dict | None:
+    for head in history.market_rows(
+        "market_comparisons_on",
+        out_day=_id_day(outbound_id),
+        ret_day=_id_day(return_id) if return_id is not None else None,
+        **_selection(settings),
+    ):
+        try:
+            outbound = OPTION_ADAPTER.validate_json(head["target_out"])
+            if outbound.identity != outbound_id:
+                continue
+            returning = (
+                OPTION_ADAPTER.validate_json(head["target_ret"])
+                if return_id is not None
+                else None
+            )
+            if returning is not None and returning.identity != return_id:
+                continue
+            results = _stored_results(history, head["id"], settings.currency)
+        except ValueError as exc:
+            _log_unreadable(head, exc)
+            continue
+        if winner_code(results) is not None:
+            target = target_for_flights(outbound, returning, adults=settings.adults)
+            return _stored_payload(head, target, results, settings)
+    return None
+
+
+def _stored_payload(
+    head: sqlite3.Row,
+    target: ComparisonTarget,
+    results: list[MarketResult],
+    settings: SearchSettings,
+) -> dict:
+    payload = comparison_payload(
+        target,
+        results,
+        settings,
+        status="done",
+        finished_at=datetime.fromtimestamp(head["finished_at"], UTC),
+        passes=2 if head["thorough"] else 1,
+        error=head["error"],
+        vendor_error=head["vendor_error"],
+        vendor_forms=False,
+    )
+    return {**payload, "stored_at": payload["checked_at"]}
 
 
 def _same_flights(target: ComparisonTarget, head: sqlite3.Row) -> bool:
     flights = [(target.outbound, head["target_out"])]
     if target.return_option is not None:
         flights.append((target.return_option, head["target_ret"]))
-    return all(
-        matches_physical(flight, OPTION_ADAPTER.validate_json(stored))
-        for flight, stored in flights
-    )
+    for flight, payload in flights:
+        stored = OPTION_ADAPTER.validate_json(payload)
+        if flight.identity != stored.identity and not matches_physical(flight, stored):
+            return False
+    return True
 
 
 def _stored_results(

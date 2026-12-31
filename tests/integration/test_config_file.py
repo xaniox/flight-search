@@ -403,15 +403,19 @@ def test_help_without_a_file_shows_the_built_in_defaults(capsys, command):
     assert on == ["--cache", "--searchapi-fallback", "--serpapi-fallback"]
 
 
-def test_every_roundtrip_switch_has_a_negative_form(capsys):
+@pytest.mark.parametrize(
+    ("command", "switch"),
+    [("roundtrip", "--include-small"), ("compare-markets", "--stored")],
+)
+def test_every_switch_has_a_negative_form(capsys, command, switch):
     """So the command line can switch off what the file switched on."""
-    entries = help_options(capsys, "roundtrip")
+    entries = help_options(capsys, command)
     # An option with a value shows it one space after its name.
     switches = {
         option: entry
         for option, entry in entries.items()
         if not re.match(r"  --[\w-]+ \S", entry)
     }
-    assert "--include-small" in switches
+    assert switch in switches
     for option, entry in switches.items():
         assert f"{option}, --no-{option.removeprefix('--')}" in entry

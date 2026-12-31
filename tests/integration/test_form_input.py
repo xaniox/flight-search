@@ -82,6 +82,9 @@ SHARED = {
     "depart_before": "21",
     "airlines": ["LH"],
     "allow_codeshare": True,
+    "adults": 3,
+    "max_stops": "0",
+    "cabin": "BUSINESS",
 }
 ROUNDTRIP_ONLY = {
     "return_days": ["sat", "mon", "wed"],
@@ -97,7 +100,7 @@ THURSDAYS = {date(2027, 3, 4), date(2027, 3, 11)}
 def test_every_field_of_the_form_reaches_the_search(monkeypatch, mode):
     """The route, days and time bounds show in the requests to Google, the
     airline rule in the flights of the answer. That also names the currency and
-    the adults of the server, which the page shows and a comparison starts from."""
+    the selected number of adults, which a comparison starts from."""
     asked = {"out": [], "ret": []}
 
     def search(origins, destinations, day, restrictions, *_args, **_kwargs):
@@ -129,7 +132,7 @@ def test_every_field_of_the_form_reaches_the_search(monkeypatch, mode):
 
     _, result = finished_search(client, mode=mode, **fields)
 
-    assert (result["currency"], result["adults"]) == ("CHF", 2)
+    assert (result["currency"], result["adults"]) == ("CHF", SHARED["adults"])
 
     def together(requests):
         homes, places, days, bounds = zip(*requests, strict=True)
@@ -189,6 +192,9 @@ def rejected(monkeypatch, fields, **query):
         ({"min_nights": 3, "max_nights": 1}, "max_nights", ""),
         # Friday departures and Sunday returns with exactly zero nights.
         ({"min_nights": 0, "max_nights": 0}, None, ""),
+        ({"adults": 0}, "adults", "adults"),
+        ({"max_stops": "many"}, "max_stops", "max_stops"),
+        ({"cabin": "luxury"}, "cabin", "cabin"),
         ({"airlines": ["XYZ"]}, "airlines", "XYZ"),
         ({"airlines": ["XX"]}, "airlines", unknown_airline_message("XX")),
         (
@@ -212,6 +218,9 @@ def rejected(monkeypatch, fields, **query):
         "unknown-region",
         "nights-reversed",
         "no-date-pair",
+        "too-few-adults",
+        "unknown-stop-limit",
+        "unknown-cabin",
         "malformed-airline",
         "only-an-unknown-airline",
         "past-start",
@@ -225,11 +234,3 @@ def test_an_invalid_input_starts_nothing_and_names_its_form_field(
     assert answer.get("field") == field
     assert answer["error"]
     assert named in answer["error"]
-
-
-@pytest.mark.parametrize("mode", ["roundtrip", "oneway"])
-def test_an_invalid_setting_of_the_server_has_no_form_field(monkeypatch, mode):
-    """The form does not show the number of adults, so the text names it alone."""
-    answer = rejected(monkeypatch, {"mode": mode}, settings=SearchSettings(adults=0))
-    assert answer.keys() == {"error"}
-    assert answer["error"].startswith("adults: ")

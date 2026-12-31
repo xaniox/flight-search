@@ -5,6 +5,7 @@ import {
   cancelSearch,
   deepSearchChoices,
   estimateSearch,
+  json,
   marketCompareEstimate,
   pollSearch,
   pollWhile,
@@ -43,6 +44,7 @@ const timeNames = timeFields.map(({ name }) => name);
 // order of the link and of the destination picker.
 const destinationFields = ['region', 'countries', 'dest'];
 const pickerFields = ['origin', ...destinationFields, 'airlines'];
+const travelFields = ['adults', 'max_stops', 'cabin'];
 const textFields = ['start', 'end', 'min_nights', 'max_nights'];
 const commonFields = [
   ...pickerFields,
@@ -51,6 +53,7 @@ const commonFields = [
   'depart_after',
   'depart_before',
   'allow_codeshare',
+  ...travelFields,
 ];
 export const roundtripOnly = new Set([
   'return_days',
@@ -70,13 +73,15 @@ const fieldOrder = [
   'return_days',
   'min_nights',
   'max_nights',
+  ...travelFields,
   ...timeNames,
 ];
 
 export function emptyForm() {
   const form = { allow_codeshare: false };
   for (const name of fieldOrder) form[name] = [];
-  for (const name of [...textFields, ...timeNames]) form[name] = '';
+  for (const name of [...textFields, ...travelFields, ...timeNames])
+    form[name] = '';
   return form;
 }
 
@@ -124,9 +129,15 @@ function restoredForm(mode, defaults, choices, saved, source) {
         : saved.getAll(name).filter((value) => offered.has(value))
       : [...defaults[name]];
   }
-  // A field the saved entries leave out is empty.
+  // Omitted text and time fields are empty. Travel settings use the CLI defaults (ADR 0007).
   for (const name of textFields)
     form[name] = text(saved ? saved.get(name) : defaults[name]);
+  for (const name of travelFields)
+    form[name] = text(
+      saved
+        ? (saved.get(name) ?? defaults.linkSettings?.[name])
+        : defaults[name],
+    );
   for (const name of timeNames)
     form[name] = timeValue(saved ? saved.get(name) : defaults[name]);
   for (const name of ['depart_days', 'return_days'])
@@ -189,8 +200,8 @@ export function saveForm(store) {
 
 // The saved form and the shareable link share one query (ADR 0007):
 // `mode` and the fields under the names of the CLI
-// options in snake_case, lists separated by commas, empty fields left out. A
-// field the query leaves out is empty, not the default.
+// options in snake_case and lists separated by commas. An absent travel
+// setting uses the CLI default. An explicit blank stays invalid (ADR 0007).
 
 // The query of `form` in `mode` as a link, `?mode=…&origin=…`. Commas and
 // colons stay unescaped, so that the address reads like the CLI.
@@ -198,8 +209,13 @@ export function formLink(form, mode) {
   const params = [['mode', mode]];
   for (const name of fieldOrder) {
     if (mode === 'oneway' && roundtripOnly.has(name)) continue;
-    const values = [form[name]].flat().map(String).filter(Boolean);
-    if (values.length) params.push([name, values.join(',')]);
+    const values = [form[name]].flat().filter((value) => value != null);
+    if (travelFields.includes(name)) {
+      if (values.length) params.push([name, values[0]]);
+    } else {
+      const field = values.map(String).filter(Boolean).join(',');
+      if (field) params.push([name, field]);
+    }
   }
   // Codeshares are `allow_codeshare=true` while allowed.
   if (form.allow_codeshare) params.push(['allow_codeshare', 'true']);
@@ -216,6 +232,12 @@ export function linkedForm(search) {
   if (!Object.hasOwn(formKeys, mode)) return null;
   const entries = new URLSearchParams();
   for (const name of fieldOrder) {
+    if (travelFields.includes(name)) {
+      const value = params.get(name);
+      // Upper-cased, as server and CLI read them.
+      if (value !== null) entries.set(name, value.trim().toUpperCase());
+      continue;
+    }
     const values = params.getAll(name).flatMap((list) => list.split(','));
     for (const value of values.map((value) => value.trim()))
       if (value) entries.append(name, value);
@@ -236,12 +258,40 @@ export const mirrored = { formLink: 'mirrored' };
 const LINK_RETRY_MS = 1000;
 const linkRetries = new WeakMap();
 
+function linkedFlight(dialog) {
+  return (
+    dialog?.flight ??
+    (dialog?.kind === 'combination'
+      ? [dialog.outbound, dialog.return].join(',')
+      : dialog?.row)
+  );
+}
+
 function showLink(store) {
   const form = store.forms[store.mode];
   // Without history, as in tests, there is no address to mirror.
   if (!form || typeof history === 'undefined') return;
   try {
-    history.replaceState(mirrored, '', formLink(form, store.mode));
+    const dialog = store.marketDialog;
+    const comparisonForm = dialog?.submitted ?? form;
+    const search =
+      dialog?.standaloneQuery ??
+      formLink(comparisonForm, dialog?.mode ?? store.mode);
+    const closed = store.closedComparison;
+    const flight =
+      linkedFlight(dialog) ??
+      (closed?.search === search ? closed.flight : undefined);
+    let query = search;
+    if (flight && !dialog?.standaloneQuery) {
+      query += `&flight=${encodeURIComponent(flight)}`;
+      if (dialog) {
+        query += '&compare=true';
+        if (dialog.adults !== Number(comparisonForm.adults)) {
+          query += `&compare_adults=${encodeURIComponent(dialog.adults)}`;
+        }
+      }
+    }
+    history.replaceState(mirrored, '', query);
   } catch {
     if (linkRetries.has(store)) return;
     const retry = () => {
@@ -293,6 +343,7 @@ export function searchFields(form, mode = 'roundtrip') {
     fields.min_nights = form.min_nights === '' ? null : Number(form.min_nights);
     fields.max_nights = form.max_nights === '' ? null : Number(form.max_nights);
   }
+  for (const name of travelFields) fields[name] = form[name];
   for (const name of destinationFields) fields[name] = [...form[name]];
   for (const name of timeNames) {
     if (mode === 'roundtrip' || !roundtripOnly.has(name))
@@ -354,6 +405,8 @@ export function createStore() {
     dialog: null,
     // The open market-comparison dialog: { mode, url, kind, ... }.
     marketDialog: null,
+    // The flight of the last closed comparison and the link of its search.
+    closedComparison: null,
     switchingSearch: false,
     // Counts the ends the store sets on runs, deep searches, refreshes and
     // market comparisons; the menu asks the status again on each
@@ -537,6 +590,7 @@ const activeSearches = new WeakMap();
 export async function submitSearch(store, fields, confirmCancellation) {
   const mode = store.mode;
   // After Search flights the address holds the search.
+  store.closedComparison = null;
   showLink(store);
   const previous = activeSearches.get(store);
   if (store.switchingSearch || previous?.mode === mode) return;
@@ -1046,10 +1100,35 @@ export async function setMarketCompareAdults(store, value) {
   // changing.
   if (dialog.adults === adults || dialog.starting) return;
   dialog.adults = adults;
+  showLink(store);
   // The old estimate belongs to the old count; drop it so no total or
   // start button stands for the wrong party size while the new one loads.
   dialog.estimate = null;
   await refreshMarketEstimate(store, dialog);
+}
+
+export async function openLinkedMarketComparison(store, search) {
+  const params = new URLSearchParams(search);
+  const flight = params.get('flight')?.replaceAll(' ', '+');
+  if (params.get('compare') !== 'true' || !flight) return;
+  const adults = params.get('compare_adults') ?? params.get('adults');
+  const cabin = params.get('cabin');
+  const fields = new URLSearchParams({ flight });
+  if (adults !== null) fields.set('adults', adults);
+  if (cabin !== null) fields.set('cabin', cabin);
+  params.set('flight', flight);
+  store.marketDialog = {
+    standaloneQuery: `?${params}`,
+    flight,
+    adults: Number(adults ?? 1),
+  };
+  const dialog = store.marketDialog;
+  try {
+    const stored = await json(`/api/market-comparison?${fields}`);
+    if (store.marketDialog === dialog) dialog.estimate = { stored };
+  } catch (error) {
+    if (store.marketDialog === dialog) dialog.error = error.message;
+  }
 }
 
 export async function openMarketCompare(store, fields) {
@@ -1070,6 +1149,7 @@ export async function openMarketCompare(store, fields) {
   store.marketDialog = {
     mode,
     url: run.url,
+    submitted: run.submitted ? JSON.parse(run.submitted) : null,
     kind: fields.kind,
     row: fields.row,
     outbound: fields.outbound,
@@ -1083,6 +1163,7 @@ export async function openMarketCompare(store, fields) {
     target: null,
   };
   const dialog = store.marketDialog;
+  showLink(store);
   // The itinerary does not depend on the adult count. Keep its summary so the
   // header and route stay while a new count loads; a comparison for this row
   // can supply it before the first estimate arrives.
@@ -1096,7 +1177,16 @@ export async function openMarketCompare(store, fields) {
 }
 
 export function closeMarketCompare(store) {
+  const dialog = store.marketDialog;
+  // A dialog opened by a link alone belongs to no search.
+  store.closedComparison = dialog?.submitted
+    ? {
+        flight: linkedFlight(dialog),
+        search: formLink(dialog.submitted, dialog.mode),
+      }
+    : null;
   store.marketDialog = null;
+  showLink(store);
 }
 
 export async function setMarketCompareThorough(store, value) {

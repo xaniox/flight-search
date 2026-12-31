@@ -17,9 +17,12 @@ out of order, and the user's selection must survive each refresh.
   cells with their state, and round-trip estimates. The browser sorts,
   groups, pages, switches views and ranks the combinations it derives within
   that frame. Each rule exists once and is tested offline with pytest.
-- **IDs from content.** A flight's id is a hash of its content without the
-  price, and pair ids derive the same way, so a refetch is idempotent and a
-  selection survives a new snapshot. A list holds each flight once; the newer
+- **Readable flight IDs.** CLI and browser use the same ID. Each segment uses
+  the two-character selling airline code followed by the flight number. The
+  first local departure date and any change of date use `@YYYY-MM-DD`.
+  Segments join with `+`, as in `A3803@2027-03-05+OA90@2027-03-06`. A pair
+  joins the outbound and return IDs with a comma. CLI JSON includes the ID
+  as `flight` on each direction. A list holds each flight once and the newer
   fetch wins. Search ids stay random.
 - **Revisions and full snapshots.** Every answer is a complete snapshot, and
   a run raises its revision each time it publishes a result. The browser
@@ -44,7 +47,11 @@ out of order, and the user's selection must survive each refresh.
 
 - The JSON payload is a contract between the Python view model and the
   browser; changing its shape changes both sides.
-- A changed price keeps the id, so the selection stays with its flight; it
-  falls back to the city's best row only when the flight is gone.
+- Price and time changes on the same local dates keep the ID, so a selection
+  stays with its flight and falls back to the city's best row when the flight
+  is gone.
+- If a flight number serves two routes on the same local day, the ID cannot
+  distinguish those segments. Such options can collide when their complete
+  IDs match.
 - Enforced by `tests/integration/test_results_view.py` and the `node --test` suite in
   `tests/js/`.

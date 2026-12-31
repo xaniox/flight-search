@@ -20,9 +20,9 @@ Any departure time
         Fri 05.03.  FRA → BCN  07:10 – 08:53  VY
 
 Google Flights links:
-1. https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDQ0lBKgJWWTIDNTIyagcIARIDRlJBcgcIARIDQ0lBQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
-2. https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDUE1JKgJMSDIDNTQ3agcIARIDRlJBcgcIARIDUE1JQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
-3. https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDTElTKgJWWTIDNTQ5agcIARIDRlJBcgcIARIDTElTQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
-4. https://www.google.com/travel/flights/booking?tfs=CBwQAho_EgoyMDI3LTAzLTA1Ih8KA0ZSQRIKMjAyNy0wMy0wNRoDQkNOKgJWWTIDNTI4agcIARIDRlJBcgcIARIDQkNOQAFIAXABggELCP___________wGYAQI&curr=EUR&hl=de-DE&gl=DE
+1. https://www.google.com/travel/flights/booking?tfs=CBwQAhpJEgoyMDI3LTAzLTA1IikKA0ZSQRIKMjAyNy0wMy0wNRoDQ0lBKgJWWTINOTUyODI1MDQyMDAwMGoHCAESA0ZSQXIHCAESA0NJQUABSAFwAYIBCwj___________8BmAEC&curr=EUR&hl=de-DE&gl=DE
+2. https://www.google.com/travel/flights/booking?tfs=CBwQAhpJEgoyMDI3LTAzLTA1IikKA0ZSQRIKMjAyNy0wMy0wNRoDUE1JKgJMSDINOTUyODQyMDQyMDAwMGoHCAESA0ZSQXIHCAESA1BNSUABSAFwAYIBCwj___________8BmAEC&curr=EUR&hl=de-DE&gl=DE
+3. https://www.google.com/travel/flights/booking?tfs=CBwQAhpJEgoyMDI3LTAzLTA1IikKA0ZSQRIKMjAyNy0wMy0wNRoDTElTKgJWWTINOTUyODM2NzI0MDAwMGoHCAESA0ZSQXIHCAESA0xJU0ABSAFwAYIBCwj___________8BmAEC&curr=EUR&hl=de-DE&gl=DE
+4. https://www.google.com/travel/flights/booking?tfs=CBwQAhpJEgoyMDI3LTAzLTA1IikKA0ZSQRIKMjAyNy0wMy0wNRoDQkNOKgJWWTINOTUyODIzNTQzMDAwMGoHCAESA0ZSQXIHCAESA0JDTkABSAFwAYIBCwj___________8BmAEC&curr=EUR&hl=de-DE&gl=DE
 --- stderr ---
 One-way search: 6/6

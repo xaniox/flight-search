@@ -8,17 +8,19 @@ outside a window; the tool drops them. What Google is asked is tested in
 from __future__ import annotations
 
 from cli_runs import run_json, timetable, weekend_args
-from fake_flights import direct_flight
+from fake_flights import direct_flight, fixture_flight_number
 
 
 def flight(route, departure, arrival, price):
     """A direct flight on 5 to 8 March 2027; both times as ``day HH:MM``."""
     origin, destination = route.split("-")
+    hours, minutes = map(int, departure.split()[1].split(":"))
     return direct_flight(
         origin,
         destination,
         *(f"2027-03-0{when.replace(' ', 'T')}:00" for when in (departure, arrival)),
         price=price,
+        number=fixture_flight_number(origin, destination, 60 * hours + minutes),
     )
 
 

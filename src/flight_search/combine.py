@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
+from flight_search.flight_id import format_flight_id
 from flight_search.windows import DepartureWindow, ReturnWindow
 
 
@@ -61,20 +62,10 @@ class FlightOption:
         return self.legs[-1].destination if self.legs else ""
 
     @property
-    def signature(self) -> tuple[str, ...]:
-        return tuple(
-            f"{leg.airline}{leg.flight_number}@{leg.departure}" for leg in self.legs
-        )
-
-    @property
-    def identity(self) -> tuple[str, str, str, str, tuple[str, ...]]:
-        """What makes two options the same flight, whatever their price."""
-        return (
-            self.origin,
-            self.destination,
-            self.departure,
-            self.arrival,
-            self.signature,
+    def identity(self) -> str:
+        """The flight numbers and local departure days, even after rescheduling."""
+        return format_flight_id(
+            (leg.airline, leg.flight_number, leg.departure[:10]) for leg in self.legs
         )
 
     @property
@@ -136,11 +127,12 @@ def one_offer_per_flight(options: Iterable[FlightOption]) -> list[FlightOption]:
     The newer fetch wins, at the same fetch time the cheaper option; one
     without a fetch time counts as older than any with one.
     """
-    kept: dict[tuple, FlightOption] = {}
+    kept: dict[str, FlightOption] = {}
     for option in options:
-        current = kept.get(option.identity)
+        flight_id = option.identity
+        current = kept.get(flight_id)
         if current is None or _supersedes(option, current):
-            kept[option.identity] = option
+            kept[flight_id] = option
     return list(kept.values())
 
 
@@ -314,13 +306,14 @@ class Itinerary:
 
 
 def direction_dict(option: FlightOption) -> dict[str, Any]:
-    """The option's dict plus its segment count and connections, before its legs.
+    """The option's dict with its ID, segment count and connections.
 
-    Both are derived here at output time, so the stored option format
+    These are derived here at output time, so the stored option format
     (``OPTION_ADAPTER``, also the cache payload) does not change for them.
     """
     data = OPTION_ADAPTER.dump_python(option, mode="json")
     legs = data.pop("legs")
+    data["flight"] = option.identity
     data["segments"] = len(option.legs)
     data["layovers"] = [
         {"airport": airport, "minutes": minutes} for airport, minutes in option.layovers

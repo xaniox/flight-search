@@ -30,6 +30,7 @@ export default {
     // The field text while nothing is chosen.
     placeholder: String,
     single: Boolean,
+    selectOnly: Boolean,
     // The form field it stands for, and its error, shown below the field;
     // without an error, its `warning` stands there as a hint.
     name: { type: String, default: null },
@@ -74,10 +75,24 @@ export default {
     );
     // Options that arrive later relabel the value of a single picker.
     watch(source, () => send({ type: 'set', value: selection() }));
+    // After correcting a field error, keep focus but clear its popup so it
+    // cannot cover the form's next action (ADR 0012).
+    watch(
+      () => props.error,
+      (error, previous) => {
+        if (previous && !error && state.value.open) send({ type: 'blur' });
+      },
+    );
 
     function onKeydown(event) {
       if (event.isComposing) return;
-      if (send({ type: 'key', key: event.key })) event.preventDefault();
+      const key = props.selectOnly && event.key === ' ' ? 'Enter' : event.key;
+      if (props.selectOnly && key === 'Enter' && !state.value.open) {
+        event.preventDefault();
+        send({ type: 'focus' });
+        return;
+      }
+      if (send({ type: 'key', key })) event.preventDefault();
     }
 
     function onFocus() {
@@ -88,6 +103,11 @@ export default {
     function reopen() {
       if (document.activeElement !== input.value) input.value.focus();
       else if (!state.value.open) send({ type: 'focus' });
+    }
+
+    function toggle() {
+      input.value.focus();
+      send({ type: state.value.open ? 'blur' : 'focus' });
     }
 
     // A press on a chip or the free space of the field keeps the focus in
@@ -166,6 +186,7 @@ export default {
       onKeydown,
       onFocus,
       reopen,
+      toggle,
       onFieldDown,
       remove,
       clear,
@@ -173,7 +194,7 @@ export default {
     };
   },
   template: /* HTML */ `
-    <div class="picker-field">
+    <div class="picker-field" :class="{ 'select-only': selectOnly }">
       <span class="picker-label" :id="labelId">{{ label }}</span>
       <div
         class="combo-field"
@@ -197,7 +218,26 @@ export default {
         ></span>
         <!-- No name: typing a filter stays out of the form's onEdit and of
              FormData; only the chosen chips are values. -->
+        <button
+          v-if="selectOnly"
+          ref="input"
+          class="picker-trigger"
+          type="button"
+          role="combobox"
+          :aria-expanded="String(state.open)"
+          :aria-controls="listId"
+          :aria-activedescendant="activeDescendant"
+          :aria-labelledby="labelId"
+          :aria-invalid="error ? 'true' : null"
+          :aria-describedby="errorId || warningId"
+          @keydown="onKeydown"
+          @blur="send({ type: 'blur' })"
+          @click="toggle"
+        >
+          {{ shown.text || placeholder }}
+        </button>
         <input
+          v-else
           ref="input"
           role="combobox"
           aria-autocomplete="list"

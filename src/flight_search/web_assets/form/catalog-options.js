@@ -88,7 +88,7 @@ export function fromCatalogs(data) {
   return {
     groups,
     choices,
-    formDefaults: defaults,
+    formDefaults: { ...defaults, linkSettings: data.link_defaults },
     unknownMessages: data.unknown_code_messages,
   };
 }

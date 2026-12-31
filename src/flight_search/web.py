@@ -27,7 +27,6 @@ from flight_search import (
 )
 from flight_search import store as flight_store
 from flight_search.airports import AirportDataError, load_airports
-from flight_search.booking_browser import MEAN_PAUSE_SECONDS
 from flight_search.combine import StaleCheck
 from flight_search.config import Region, SearchSettings
 from flight_search.deep_search import (
@@ -38,8 +37,17 @@ from flight_search.deep_search import (
 )
 from flight_search.destinations import resolve_regions, unknown_code_message
 from flight_search.fallbacks import PAID_CLIENTS, Fallbacks, label
-from flight_search.fli_api import RequestBudget
+from flight_search.fli_api import RequestBudget, normalize_stop_limit
+from flight_search.flight_id import normalize_flight_id
 from flight_search.leg_options import SearchCancelled
+from flight_search.market_comparison import (
+    ComparisonBusy,
+    comparison_slot,
+    run_market_comparison,
+)
+from flight_search.market_comparison import (
+    estimated_seconds as comparison_seconds,
+)
 from flight_search.oneway import (
     OnewayPlan,
     OnewayQuery,
@@ -521,11 +529,6 @@ _PHASE_PROGRESS = {
 }
 
 
-def _estimated_seconds(vendor_requests: int) -> int:
-    """A minute for the shopping requests, then the pauses between the pages."""
-    return 60 + round(vendor_requests * MEAN_PAUSE_SECONDS)
-
-
 def _plan_concurrency(plan: RoundtripPlan | OnewayPlan) -> int:
     """The search run's ``--concurrency``, also used by a comparison."""
     if isinstance(plan, OnewayPlan):
@@ -577,6 +580,14 @@ def _input_error(exc: ValueError) -> dict[str, str]:
     return answer
 
 
+def _travel_defaults(settings: SearchSettings) -> dict[str, int | str]:
+    return {
+        "adults": settings.adults,
+        "max_stops": settings.max_stops,
+        "cabin": settings.cabin,
+    }
+
+
 def _json_defaults(defaults: RoundtripQuery) -> dict:
     """The form defaults under the names of the request body."""
     fields = {
@@ -594,6 +605,7 @@ def _json_defaults(defaults: RoundtripQuery) -> dict:
     choice = defaults.destination
     return {
         **fields,
+        **_travel_defaults(defaults.settings),
         "region": list(choice.regions),
         "countries": sorted(choice.countries),
         "dest": list(dict.fromkeys(code.upper() for code in choice.codes)),
@@ -608,6 +620,7 @@ def _parse_fields(
     mode: str,
 ) -> RoundtripQuery:
     changes = {}
+    travel = {}
     for name, value in fields.items():
         if mode == "oneway" and name in _ROUNDTRIP_FIELDS:
             raise ValueError(f"Unknown search field: {name}.")
@@ -629,6 +642,20 @@ def _parse_fields(
             if type(value) is not int or value < 0:
                 raise ValueError(f"{name} must be a non-negative integer.")
             changes[name] = value
+        elif name == "adults":
+            try:
+                travel[name] = _adults_field(value, defaults.settings.adults)
+            except ValueError as exc:
+                raise search_setup.SearchInputError(str(exc), field=name) from exc
+        elif name in {"max_stops", "cabin"}:
+            if not isinstance(value, str) or not value.strip():
+                raise search_setup.SearchInputError(
+                    f"{name} must be a non-empty string.", field=name
+                )
+            code = value.strip()
+            travel[name] = (
+                normalize_stop_limit(code) if name == "max_stops" else code.upper()
+            )
         elif name == "allow_codeshare":
             if not isinstance(value, bool):
                 raise ValueError(f"{name} must be true or false.")
@@ -657,7 +684,7 @@ def _parse_fields(
                 choice, codes=tuple(dict.fromkeys(c.upper() for c in codes))
             )
         changes["destination"] = choice
-    return replace(defaults, **changes)
+    return replace(defaults, settings=replace(defaults.settings, **travel), **changes)
 
 
 def _oneway_query(query: RoundtripQuery) -> OnewayQuery:
@@ -834,6 +861,7 @@ def create_app(
                 "dest": unknown_code_message("destination", "{code}"),
                 "airlines": search_setup.unknown_airline_message("{code}"),
             },
+            link_defaults=_travel_defaults(SearchSettings()),
             defaults={
                 **default_fields,
                 "start": query_defaults.start,
@@ -1210,11 +1238,54 @@ def create_app(
             over_limit=plan.requests > run.max_requests,
             vendor_requests=vendor_requests,
             vendor_requests_max=plan.vendor_requests_max,
-            estimated_seconds=_estimated_seconds(vendor_requests),
+            estimated_seconds=comparison_seconds(vendor_requests),
             passes=plan.passes,
             thorough=thorough,
             stored=stored_comparison(target, settings),
         )
+
+    @app.get("/api/market-comparison")
+    def linked_market_comparison():
+        try:
+            values = request.args.get("flight", "").replace(" ", "+").split(",")
+            if len(values) not in (1, 2):
+                raise ValueError("Invalid flight ID.")
+            flights = [normalize_flight_id(value) for value in values]
+            fields = {
+                name: request.args[name]
+                for name in ("adults", "cabin")
+                if name in request.args
+            }
+            # What a link leaves out is the CLI's default, not the config's (ADR 0007).
+            built_in = SearchSettings()
+            link_defaults = replace(
+                defaults.settings, adults=built_in.adults, cabin=built_in.cabin
+            )
+            settings = _parse_fields(
+                fields,
+                replace(defaults, settings=link_defaults),
+                known_regions,
+                mode="oneway",
+            ).settings
+            fli_api.validate_settings(settings)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        try:
+            history, _ = open_resources()
+            try:
+                payload = market_history.stored_comparison_by_id(
+                    history,
+                    flights[0],
+                    flights[1] if len(flights) == 2 else None,
+                    settings,
+                )
+            finally:
+                _close_store(history)
+        except StoreError as exc:
+            return jsonify(error=str(exc)), 500
+        if payload is None:
+            return jsonify(error="No stored comparison for this flight."), 404
+        return jsonify(payload)
 
     @app.post("/api/searches/<search_id>/market-comparison")
     def start_market_comparison(search_id: str):
@@ -1238,7 +1309,7 @@ def create_app(
         all_markets = _flag(fields.get("all_markets"))
         plan = market_compare.plan_market_comparison(target, markets, thorough=thorough)
         vendor_requests = plan.vendor_requests
-        estimated_seconds = _estimated_seconds(vendor_requests)
+        estimated_seconds = comparison_seconds(vendor_requests)
         with comparison_lock:
             if comparison_owner is not None:
                 return jsonify(error="A market comparison is already running."), 409
@@ -1257,6 +1328,15 @@ def create_app(
         except StoreError as exc:
             release_slot()
             return jsonify(error=str(exc)), 500
+        slot = comparison_slot(history)
+        try:
+            slot.__enter__()
+        except (ComparisonBusy, StoreError) as exc:
+            _close_store(history)
+            release_slot()
+            return jsonify(error=str(exc)), 409 if isinstance(
+                exc, ComparisonBusy
+            ) else 500
         cancel = run.begin_comparison(
             target.summary(),
             len(markets),
@@ -1268,128 +1348,30 @@ def create_app(
         )
         started_at = datetime.now(UTC)
 
-        def save_history(
-            results: Sequence[market_compare.MarketResult],
-            status: str,
-            finished_at: datetime,
-            errors: dict[str, str | None],
-        ) -> bool:
-            """Append the comparison once; False when that failed (logged)."""
-            if not results:
-                return True
-            try:
-                history.put_market_comparison(
-                    *market_history.comparison_rows(
-                        target,
-                        results,
-                        settings,
-                        status=status,
-                        thorough=thorough,
-                        started_at=started_at,
-                        finished_at=finished_at,
-                        planned_markets=len(markets),
-                        errors=errors,
-                    )
-                )
-            except Exception:
-                logger.exception("Market comparison not saved to history")
-                return False
-            return True
-
         def execute() -> None:
             try:
-                status = "done"
-                error = None
-                vendor_error = None
-                shopping_error = None
-                stopped = False
-                job: market_compare.MarketComparisonJob | None = None
-                try:
-                    concurrency = _plan_concurrency(run.plan)
-                    job = market_compare.MarketComparisonJob(
-                        plan,
-                        settings,
-                        workers=concurrency,
-                        browser_concurrency=concurrency,
-                        thorough=thorough,
-                        all_markets=all_markets,
-                    )
-                    job.run(cancel=cancel, on_phase=run.comparison_phase)
-                    if run.settle_comparison():
-                        status = "cancelled"
-                    elif job.stopped_at_own_market:
-                        stopped = True
-                    elif job.results and all(
-                        result.status == "failed" for result in job.results
-                    ):
-                        status = "error"
-                        error = "No market could be compared."
-                except Exception as exc:
-                    logger.exception("Market comparison failed")
-                    run.settle_comparison()
-                    status = "error"
-                    error = _error_text(exc)
-                # Also what it accepted before an error, a confirmed outbound of
-                # an unfinished market too.
-                results = []
-                if job is not None:
-                    results = job.results
-                    vendor_error = job.vendor_error
-                    shopping_error = job.shopping_error
-                finished_at = datetime.now(UTC)
-
-                try:
-                    payload: dict[str, Any] = market_compare.comparison_payload(
-                        target,
-                        results,
-                        settings,
-                        status=status,
-                        finished_at=finished_at,
-                        passes=plan.passes,
-                        error=error,
-                        vendor_error=vendor_error,
-                        shopping_error=shopping_error,
-                        stopped=stopped,
-                    )
-                except Exception as exc:
-                    logger.exception("Market comparison finalisation failed")
-                    # Browser and history both end as error.
-                    status = "error"
-                    error = _error_text(exc)
-                    payload = {
-                        "status": "error",
-                        "phase": "done",
-                        "error": error,
-                        "winner": None,
-                        "current": settings.country,
-                        "checked_at": finished_at.isoformat(),
-                    }
-
-                if history.active:
-                    saved = save_history(
-                        results,
-                        status,
-                        finished_at,
-                        {
-                            "error": error,
-                            "shopping_error": (
-                                market_compare.OWN_MARKET_STOP
-                                if stopped
-                                else shopping_error
-                            ),
-                            "vendor_error": vendor_error,
-                        },
-                    )
-                    payload["history_save_failed"] = not saved
+                outcome = run_market_comparison(
+                    plan,
+                    settings,
+                    history=history,
+                    started_at=started_at,
+                    concurrency=_plan_concurrency(run.plan),
+                    thorough=thorough,
+                    all_markets=all_markets,
+                    cancel=cancel,
+                    on_phase=run.comparison_phase,
+                    settle=run.settle_comparison,
+                )
                 # A finished job holds no connection (ADR 0009), so the store
                 # closes before the comparison shows its end. A failing close
                 # is only logged: the browser keeps the status of the stored
                 # head.
                 _close_store(history)
-                run.comparison_finish(payload)
+                run.comparison_finish(outcome.payload)
             finally:
                 # Closed already unless the job broke off before its end.
                 _close_store(history)
+                slot.__exit__(None, None, None)
                 release_slot()
 
         try:
@@ -1411,6 +1393,7 @@ def create_app(
                     "current": settings.country,
                 }
             )
+            slot.__exit__(None, None, None)
             release_slot()
             return jsonify(error="The market comparison could not start."), 500
         return jsonify(

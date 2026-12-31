@@ -115,12 +115,19 @@ function priceGroup(markets, { own, currency, first = false }) {
   };
 }
 
-function resultNotice({ markets, current, error }, own, groups) {
+// Markets that were not asked could still have a price or a lower one.
+const askedAll = ({ status, shopping_error: shoppingError }) =>
+  status === 'done' && !shoppingError;
+
+function resultNotice(comparison, own, groups) {
+  const { markets, current, error } = comparison;
   if (!markets.length) return error ? null : 'No market was checked.';
-  if (!own && !groups.length) return 'No market has a price for these flights.';
-  if (!own)
-    return `No price for ${countryName(current)}. Savings are unavailable.`;
-  return groups.length ? null : NO_CHEAPER_MARKET;
+  if (groups.length)
+    return own
+      ? null
+      : `No price for ${countryName(current)}. Savings are unavailable.`;
+  if (!askedAll(comparison)) return null;
+  return own ? NO_CHEAPER_MARKET : 'No market has a price for these flights.';
 }
 
 // The markets that are not cheaper, only by name: per section the prices, then
@@ -310,8 +317,10 @@ export function missingFlights({ target, markets, current }) {
 // The notice of an ended comparison, in the words of its result.
 export function winnerText(comparison) {
   if (comparison.stopped) return missingFlights(comparison).title;
-  if (!comparison.winner) return 'no market with a price';
   const { groups, own } = resultView(comparison);
+  if (!groups.length && !askedAll(comparison))
+    return 'not all markets were checked';
+  if (!comparison.winner) return 'no market with a price';
   if (own && !groups.length) return NO_CHEAPER_MARKET;
   const saving = groups[0]?.saving ? ` · ${groups[0].saving}` : '';
   return `Cheapest market: ${countryName(comparison.winner)}${saving}`;

@@ -297,17 +297,38 @@ form {
 
 .fields {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
-#search > .fields {
+.search-fields {
   align-items: start;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.search-mode-fields {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.destination-field {
+  grid-column: span 2;
+}
+
+.advanced-fields,
+.direction-filters,
+.night-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
 }
 
 .advanced-fields {
   margin: 12px 0 3px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 label {
@@ -387,6 +408,25 @@ input {
   color: var(--blue);
   font-size: 0.88rem;
   width: fit-content;
+}
+
+.filter-digest {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-inline-start: 4px;
+  vertical-align: middle;
+}
+
+.filter-digest-value {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--selected);
+  font-size: 0.77rem;
+}
+
+.form-footer details[open] .filter-digest {
+  display: none;
 }
 
 .form-actions {
@@ -485,9 +525,43 @@ input {
   border-color: var(--line);
 }
 
+.trip-label {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
 .mode-tabs {
-  width: fit-content;
-  margin-bottom: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.mode-tabs .tab {
+  min-height: 34px;
+  padding: 4px 2px;
+  white-space: nowrap;
+  font-size: clamp(0.75rem, 3.3vw, 0.88rem);
+}
+
+.mode-tabs .tab[aria-pressed='true'] {
+  border-color: var(--selected-border);
+  background: var(--selected);
+}
+
+.travel-filters {
+  display: grid;
+  grid-template-columns: clamp(64px, 16vw, 96px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  margin-top: 12px;
+}
+
+.stop-filter.weekdays {
+  grid-column: auto;
 }
 
 .sr-only {
@@ -812,16 +886,40 @@ dialog .menu-about {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
-@media (width <= 820px) {
-  .fields {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (width < 920px) {
+  .search-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .search-fields .origin-field,
+  .search-fields .airline-field {
+    grid-column: span 2;
+  }
+}
+
+@media (width >= 920px) {
+  .search-form {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .search-mode-fields {
+    grid-template-columns: 196px 176px;
+    margin-bottom: 16px;
+  }
+
+  .search-card {
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
   }
 }
 
 @media (width <= 540px) {
-  .fields,
   .advanced-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
   }
 
   form {
@@ -855,6 +953,11 @@ dialog .menu-about {
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
+}
+
+.stop-filter .day-options {
+  min-height: 42px;
+  align-items: center;
 }
 
 .day-options label {
@@ -927,6 +1030,26 @@ dialog .menu-about {
 
 .combo-field.has-text::after {
   visibility: hidden;
+}
+
+.select-only .combo-field {
+  padding: 0;
+}
+
+.picker-trigger {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 27px 8px 9px;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  outline: none;
 }
 
 .combo-field:focus-within {
@@ -1053,10 +1176,19 @@ input[aria-invalid='true'] {
   color: var(--text);
 }
 
+.select-only .listbox {
+  width: 100%;
+}
+
 @media (width <= 540px) {
-  .destination-field .listbox {
+  .destination-field .listbox,
+  .select-only .listbox {
     left: auto;
     right: 0;
+  }
+
+  .select-only .listbox {
+    width: max(100%, 12rem);
   }
 }
 

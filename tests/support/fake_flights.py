@@ -142,12 +142,17 @@ def direct_flight(
     return flight_option([leg], price)
 
 
+def fixture_flight_number(origin: str, destination: str, service: int) -> str:
+    """Give each synthetic route and service a stable distinct number (ADR 0010)."""
+    return str(int(origin + destination, 36) * 10_000 + service)
+
+
 def fake_option(origin, destination, price, when, slot) -> FlightOption:
     """A direct option whose airline, duration and number follow from the codes."""
     code_sum = sum(ord(ch) for ch in origin + destination)
     airline = AIRLINES[code_sum % len(AIRLINES)]
     minutes = 95 + code_sum % 60
-    number = str(100 + code_sum % 800 + slot)
+    number = fixture_flight_number(origin, destination, slot)
     return flight_option(
         [flight_leg(origin, destination, when, minutes, airline, number)], price
     )

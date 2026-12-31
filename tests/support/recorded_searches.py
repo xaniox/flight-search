@@ -11,6 +11,7 @@ from datetime import date, datetime, time, timedelta
 
 from fake_flights import (
     fake_detail_results,
+    fixture_flight_number,
     flight_leg,
     flight_option,
     use_provider,
@@ -75,12 +76,15 @@ def _row_option(origin: str, destination: str, day: date, row: Row) -> FlightOpt
     """The flight of ``row`` with two hours per leg and one hour between two."""
     points = [origin, *VIAS[: row.stops], destination]
     start = datetime.combine(day, time.fromisoformat(row.departs))
+    service = (start.hour * 60 + start.minute) * (len(VIAS) + 1)
     legs = [
         flight_leg(
             points[index],
             points[index + 1],
             start + timedelta(hours=3 * index),
-            number=f"{row.departs[:2]}{index}",
+            number=fixture_flight_number(
+                points[index], points[index + 1], service + index
+            ),
         )
         for index in range(row.stops + 1)
     ]

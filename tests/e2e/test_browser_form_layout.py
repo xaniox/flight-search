@@ -13,8 +13,10 @@ def desktop_form(page: Page, app_url: str) -> Page:
     return page
 
 
-def test_dates_and_pickers_start_on_the_same_line(desktop_form: Page):
-    page = desktop_form
+@pytest.mark.parametrize("width", [402, 1000], ids=["phone", "desktop"])
+def test_destinations_has_room_for_its_chips(page: Page, app_url: str, width: int):
+    page.set_viewport_size({"width": width, "height": 750})
+    open_app(page, app_url)
     controls = {
         "Origins": field(page, "Origins"),
         "Start": page.get_by_label("Start", exact=True),
@@ -23,8 +25,34 @@ def test_dates_and_pickers_start_on_the_same_line(desktop_form: Page):
         "Airlines": field(page, "Airlines"),
     }
     boxes = {label: bounds(control) for label, control in controls.items()}
-    tops = {label: box["y"] for label, box in boxes.items()}
-    assert max(tops.values()) - min(tops.values()) <= 1, tops
+    origins, start, end, destinations, airlines = boxes.values()
+    trip_type = bounds(page.get_by_role("button", name="Round trip", exact=True))
+    cabin = bounds(combobox(page, "Cabin"))
+    assert trip_type["y"] + trip_type["height"] <= origins["y"], boxes
+    assert cabin["y"] + cabin["height"] <= origins["y"], boxes
+
+    if width == 1000:
+        assert abs(origins["y"] - destinations["y"]) <= 1, boxes
+        assert abs(start["y"] - end["y"]) <= 1, boxes
+        assert abs(start["y"] - airlines["y"]) <= 1, boxes
+        assert origins["y"] + origins["height"] <= start["y"], boxes
+        assert abs(origins["x"] - start["x"]) <= 1, boxes
+        assert origins["x"] + origins["width"] <= destinations["x"], boxes
+        assert destinations["width"] > origins["width"], boxes
+        assert (
+            abs(
+                destinations["x"]
+                + destinations["width"]
+                - (airlines["x"] + airlines["width"])
+            )
+            <= 1
+        ), boxes
+    else:
+        assert abs(start["y"] - end["y"]) <= 1, boxes
+        left = min(box["x"] for box in (origins, start, end, airlines))
+        right = max(box["x"] + box["width"] for box in (origins, start, end, airlines))
+        assert abs(destinations["x"] - left) <= 1, boxes
+        assert abs(destinations["x"] + destinations["width"] - right) <= 1, boxes
 
     single_line_heights = {
         label: boxes[label]["height"]
@@ -35,8 +63,10 @@ def test_dates_and_pickers_start_on_the_same_line(desktop_form: Page):
     )
 
 
-def test_wrapped_destination_chip_leaves_space_to_its_right(desktop_form: Page):
-    summary = field(desktop_form, "Destinations")
+def test_wrapped_destination_chip_leaves_space_to_its_right(page: Page, app_url: str):
+    page.set_viewport_size({"width": 280, "height": 750})
+    open_app(page, app_url)
+    summary = field(page, "Destinations")
     chip = summary.get_by_text("Europe and neighbouring countries", exact=True)
     assert chip.evaluate(
         """chip => {

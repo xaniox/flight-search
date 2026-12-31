@@ -28,6 +28,21 @@ export async function settle() {
     await new Promise((resolve) => setImmediate(resolve));
 }
 
+// The parameters of the address the store writes until the end of the test.
+// While `refused()` holds, the browser takes no update.
+export function writtenAddress(t, refused = () => false) {
+  let address = '';
+  // Node has no `history` a mock could replace.
+  globalThis.history = {
+    replaceState(state, title, url) {
+      if (refused()) throw new Error('SecurityError: too many calls');
+      address = url;
+    },
+  };
+  t.after(() => delete globalThis.history);
+  return () => new URLSearchParams(address);
+}
+
 // The result of a round trip without a confirmed pair; `city` is left to
 // confirm, under its name in lower case.
 export function result(revision, city, changes = {}) {
@@ -46,7 +61,12 @@ export function result(revision, city, changes = {}) {
 // Searches with `store` in its mode and lets the server answer `found`, so
 // that the run `/api/searches/<id>` shows it. Every other request goes to the
 // `fetch` in place before.
-export async function searched(store, found = result(1, 'Rome'), id = 'aaaa') {
+export async function searched(
+  store,
+  found = result(1, 'Rome'),
+  id = 'aaaa',
+  fields = {},
+) {
   const others = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
     if (url === '/api/searches') return answer({ id });
@@ -55,7 +75,7 @@ export async function searched(store, found = result(1, 'Rome'), id = 'aaaa') {
     return others(url, options);
   };
   try {
-    await submitSearch(store, {}, () => true);
+    await submitSearch(store, fields, () => true);
   } finally {
     globalThis.fetch = others;
   }
